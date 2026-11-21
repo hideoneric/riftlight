@@ -1,0 +1,8 @@
+{
+  "gameId": 7212300001, "gameLength": 1854, "gameMode": "CLASSIC", "gameType": "MATCHED_GAME", "queueType": "RANKED_SOLO_5x5", "ranked": true, "endOfGameTimestamp": 1732101900000, "invalid": false,
+  "localPlayer": {"botPlayer": false, "championId": 64, "championName": "Lee Sin", "items": [6692, 3047, 3071, 0, 1036, 3134, 3364], "isLocalPlayer": true, "leaver": false, "level": 16, "profileIconId": 5367, "puuid": "11111111-aaaa-bbbb-cccc-000000000002", "riotIdGameName": "Local Me", "riotIdTagLine": "0001", "selectedPosition": "JUNGLE", "detectedTeamPosition": "JUNGLE", "spell1Id": 11, "spell2Id": 4, "stats": {"ASSISTS": 9, "CHAMPIONS_KILLED": 7, "NUM_DEATHS": 3, "GOLD_EARNED": 13250, "MINIONS_KILLED": 24, "NEUTRAL_MINIONS_KILLED": 168, "WIN": 1}, "summonerId": 1002, "summonerName": "", "teamId": 100},
+  "teams": [
+    {"isBottomTeam": false, "isPlayerTeam": true, "isWinningTeam": true, "teamId": 100, "stats": {"CHAMPIONS_KILLED": 30}, "players": [{"championId": 64, "puuid": "11111111-aaaa-bbbb-cccc-000000000002", "items": [6692], "stats": {"CHAMPIONS_KILLED": 7}, "teamId": 100}]},
+    {"isBottomTeam": true, "isPlayerTeam": false, "isWinningTeam": false, "teamId": 200, "stats": {}, "players": []}
+  ]
+}

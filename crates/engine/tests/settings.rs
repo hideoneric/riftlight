@@ -1,0 +1,164 @@
+//! Settings persistence tests.
+
+use std::path::PathBuf;
+
+use rl_engine::Paths;
+use rl_engine::riot_api::Platform;
+use rl_engine::settings::{
+    ApiKey, DEFAULT_PAGE_PREFIX, FlashKey, MAX_ACCEPT_DELAY_MS, Settings, resolve_api_key,
+};
+
+/// A fresh directory under the target dir, removed first if it exists.
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("rl-engine-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn missing_file_gives_defaults() {
+    let dir = temp_dir("missing");
+    let settings = Settings::load(&dir.join("settings.toml")).expect("load");
+    assert_eq!(settings, Settings::default());
+}
+
+#[test]
+fn round_trip() {
+    let paths = Paths::under(&temp_dir("roundtrip"));
+    let file = paths.settings_file();
+    let settings = Settings {
+        auto_accept: true,
+        accept_delay_ms: 3_500,
+        auto_import_items: false,
+        flash_key: FlashKey::D,
+        rune_page_prefix: "RL".into(),
+        replace_selected_page_when_full: true,
+        platform: Platform::Euw1,
+        riot_api_key: Some(ApiKey("RGAPI-file-key".into())),
+        locale: "de_DE".into(),
+        crawler_enabled: true,
+        ..Settings::default()
+    };
+    settings.save(&file).expect("save");
+    assert_eq!(Settings::load(&file).expect("load"), settings);
+
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(text.contains("platform = \"EUW1\""), "{text}");
+    assert!(text.contains("flash_key = \"D\""), "{text}");
+
+    // No temp file is left behind.
+    let leftovers: Vec<_> = std::fs::read_dir(&paths.config_dir)
+        .expect("dir")
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name())
+        .collect();
+    assert_eq!(leftovers, vec![std::ffi::OsString::from("settings.toml")]);
+
+    // Saving again replaces the file.
+    let changed = Settings {
+        auto_accept: false,
+        ..settings
+    };
+    changed.save(&file).expect("save again");
+    assert_eq!(Settings::load(&file).expect("load"), changed);
+}
+
+#[test]
+fn partial_file_uses_defaults_and_ignores_unknown_keys() {
+    let dir = temp_dir("partial");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    std::fs::write(
+        &file,
+        "auto_accept = true\nsome_future_key = 5\n[overlay]\nenabled = true\n",
+    )
+    .expect("write");
+    let settings = Settings::load(&file).expect("load");
+    assert!(settings.auto_accept);
+    assert!(settings.overlay.enabled);
+    assert!(settings.overlay.objective_timers, "default kept");
+    assert_eq!(settings.locale, "en_US");
+    assert_eq!(settings.riot_api_key, None);
+}
+
+#[test]
+fn invalid_file_is_an_error() {
+    let dir = temp_dir("invalid");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    std::fs::write(&file, "auto_accept = \"yes please\"\n").expect("write");
+    assert!(Settings::load(&file).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn file_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir("private");
+    let file = dir.join("settings.toml");
+    // A world-readable file from elsewhere becomes 0600 after a save.
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(&file, "").expect("write");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    Settings::default().save(&file).expect("save");
+    let mode = std::fs::metadata(&file).expect("meta").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
+#[test]
+fn env_key_overrides_file_key() {
+    let file_key = ApiKey("RGAPI-file".into());
+    assert_eq!(
+        resolve_api_key(Some("RGAPI-env"), Some(&file_key)).as_deref(),
+        Some("RGAPI-env")
+    );
+    assert_eq!(
+        resolve_api_key(Some("  "), Some(&file_key)).as_deref(),
+        Some("RGAPI-file")
+    );
+    assert_eq!(
+        resolve_api_key(None, Some(&file_key)).as_deref(),
+        Some("RGAPI-file")
+    );
+    assert_eq!(
+        resolve_api_key(Some(" RGAPI-env \n"), None).as_deref(),
+        Some("RGAPI-env")
+    );
+    assert_eq!(resolve_api_key(None, Some(&ApiKey(" ".into()))), None);
+    assert_eq!(resolve_api_key(None, None), None);
+}
+
+#[test]
+fn env_key_is_never_saved() {
+    // The environment key is only read through `api_key()` and never stored
+    // in `Settings`, so a save writes exactly the file key.
+    let file = temp_dir("envsave").join("settings.toml");
+    let settings = Settings::default();
+    settings.save(&file).expect("save");
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(!text.contains("RGAPI"), "{text}");
+    assert!(!text.contains("riot_api_key"), "{text}");
+}
+
+#[test]
+fn api_key_debug_is_redacted() {
+    let settings = Settings {
+        riot_api_key: Some(ApiKey("RGAPI-secret".into())),
+        ..Settings::default()
+    };
+    assert!(!format!("{settings:?}").contains("RGAPI-secret"));
+}
+
+#[test]
+fn helpers_clamp_values() {
+    let settings = Settings {
+        rune_page_prefix: "   ".into(),
+        accept_delay_ms: 60_000,
+        ..Settings::default()
+    };
+    assert_eq!(settings.page_prefix(), DEFAULT_PAGE_PREFIX);
+    assert_eq!(
+        settings.accept_delay().as_millis(),
+        MAX_ACCEPT_DELAY_MS as u128
+    );
+}

@@ -1,0 +1,820 @@
+{
+ "metadata": {
+  "dataVersion": "2",
+  "matchId": "EUW1_1001",
+  "participants": [
+   "puuid-01",
+   "puuid-02",
+   "puuid-03",
+   "puuid-04",
+   "puuid-05",
+   "puuid-06",
+   "puuid-07",
+   "puuid-08",
+   "puuid-09",
+   "puuid-10"
+  ]
+ },
+ "info": {
+  "gameId": 1001,
+  "gameCreation": 1731999970000,
+  "gameDuration": 1800,
+  "gameStartTimestamp": 1732000000000,
+  "gameEndTimestamp": 1732001800000,
+  "gameVersion": "14.23.636.6528",
+  "gameMode": "CLASSIC",
+  "gameType": "MATCHED_GAME",
+  "queueId": 420,
+  "mapId": 11,
+  "platformId": "EUW1",
+  "endOfGameResult": "GameComplete",
+  "participants": [
+   {
+    "participantId": 1,
+    "puuid": "puuid-01",
+    "championId": 266,
+    "championName": "Champ266",
+    "teamId": 100,
+    "teamPosition": "TOP",
+    "individualPosition": "TOP",
+    "win": true,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 2,
+    "puuid": "puuid-02",
+    "championId": 64,
+    "championName": "Champ64",
+    "teamId": 100,
+    "teamPosition": "JUNGLE",
+    "individualPosition": "JUNGLE",
+    "win": true,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 3,
+    "puuid": "puuid-03",
+    "championId": 103,
+    "championName": "Champ103",
+    "teamId": 100,
+    "teamPosition": "MIDDLE",
+    "individualPosition": "MIDDLE",
+    "win": true,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 4,
+    "puuid": "puuid-04",
+    "championId": 222,
+    "championName": "Champ222",
+    "teamId": 100,
+    "teamPosition": "BOTTOM",
+    "individualPosition": "BOTTOM",
+    "win": true,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 5,
+    "puuid": "puuid-05",
+    "championId": 412,
+    "championName": "Champ412",
+    "teamId": 100,
+    "teamPosition": "UTILITY",
+    "individualPosition": "UTILITY",
+    "win": true,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 6,
+    "puuid": "puuid-06",
+    "championId": 122,
+    "championName": "Champ122",
+    "teamId": 200,
+    "teamPosition": "TOP",
+    "individualPosition": "TOP",
+    "win": false,
+    "summoner1Id": 14,
+    "summoner2Id": 4,
+    "perks": {
+     "statPerks": {
+      "defense": 5001,
+      "flex": 5008,
+      "offense": 5008
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8100,
+       "selections": [
+        {
+         "perk": 8112,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8139,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8138,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8135,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8300,
+       "selections": [
+        {
+         "perk": 8345,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8347,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 7,
+    "puuid": "puuid-07",
+    "championId": 62,
+    "championName": "Champ62",
+    "teamId": 200,
+    "teamPosition": "JUNGLE",
+    "individualPosition": "JUNGLE",
+    "win": false,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 8,
+    "puuid": "puuid-08",
+    "championId": 1,
+    "championName": "Champ1",
+    "teamId": 200,
+    "teamPosition": "MIDDLE",
+    "individualPosition": "MIDDLE",
+    "win": false,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 9,
+    "puuid": "puuid-09",
+    "championId": 51,
+    "championName": "Champ51",
+    "teamId": 200,
+    "teamPosition": "BOTTOM",
+    "individualPosition": "BOTTOM",
+    "win": false,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   },
+   {
+    "participantId": 10,
+    "puuid": "puuid-10",
+    "championId": 89,
+    "championName": "Champ89",
+    "teamId": 200,
+    "teamPosition": "UTILITY",
+    "individualPosition": "UTILITY",
+    "win": false,
+    "summoner1Id": 4,
+    "summoner2Id": 12,
+    "perks": {
+     "statPerks": {
+      "defense": 5011,
+      "flex": 5008,
+      "offense": 5005
+     },
+     "styles": [
+      {
+       "description": "primaryStyle",
+       "style": 8000,
+       "selections": [
+        {
+         "perk": 8010,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9111,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 9104,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8299,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      },
+      {
+       "description": "subStyle",
+       "style": 8400,
+       "selections": [
+        {
+         "perk": 8473,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        },
+        {
+         "perk": 8242,
+         "var1": 0,
+         "var2": 0,
+         "var3": 0
+        }
+       ]
+      }
+     ]
+    },
+    "item0": 0,
+    "item1": 0,
+    "item2": 0,
+    "item3": 0,
+    "item4": 0,
+    "item5": 0,
+    "item6": 3340
+   }
+  ],
+  "teams": [
+   {
+    "teamId": 100,
+    "win": true,
+    "bans": [
+     {
+      "championId": 157,
+      "pickTurn": 1
+     },
+     {
+      "championId": -1,
+      "pickTurn": 2
+     }
+    ]
+   },
+   {
+    "teamId": 200,
+    "win": false,
+    "bans": [
+     {
+      "championId": 777,
+      "pickTurn": 6
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,151 @@
+{
+  "data": [
+    {
+      "champion_id": 103,
+      "patch": "99.1",
+      "individual_position": "MIDDLE",
+      "queue_id": 420,
+      "rank_plus": "PLATINUM",
+      "build_tier": "Standard",
+      "name_tags": ["AP", "Burst"],
+      "build_id": { "primary_tags_f3pie": "AP, Burst" },
+      "games": 3000,
+      "wins": 1500,
+      "win_rate": 0.5,
+      "pick_rate": 0.13,
+      "keystone": [
+        { "keystone_id": 9923, "treeId": 8100, "games": 2800, "wins": 1400, "pick_rate": 0.93, "win_rate": 0.5 }
+      ],
+      "runes": [
+        { "index": 0, "runeId": 8143, "treeId": 8100, "games": 2700, "wins": 1350 },
+        { "index": 1, "runeId": 8137, "treeId": 8100, "games": 2600, "wins": 1300 },
+        { "index": 2, "runeId": 8135, "treeId": 8100, "games": 2500, "wins": 1250 },
+        { "index": 3, "runeId": 9111, "treeId": 8000, "games": 1500, "wins": 750 },
+        { "index": 4, "runeId": 8009, "treeId": 8000, "games": 1400, "wins": 650 },
+        { "index": 4, "runeId": 8017, "treeId": 8000, "games": 1000, "wins": 500 }
+      ],
+      "shards": {
+        "offenseShard": [{ "shard_id": "5008", "games": 2900, "wins": 1450 }],
+        "flexShard": [{ "shard_id": "5008", "games": 2900, "wins": 1450 }],
+        "defenseShard": [{ "shard_id": "5011", "games": 2900, "wins": 1450 }]
+      },
+      "summonerSpells": [{ "summonerSpellIds": [4, 14], "games": 2900, "wins": 1450 }],
+      "startingItems": [{ "itemIds": ["1056"], "games": 2500, "wins": 1250 }],
+      "coreItems": [{ "itemIds": "6655,3020,4645", "games": 1200, "wins": 600 }],
+      "situationalItems": [],
+      "skillOrders": [
+        { "skillOrder": ["Q", "E", "W", "Q", "Q", "R", "Q", "E", "Q", "E", "R", "E", "E", "W", "W", "R", "W", "W"], "games": 2000, "wins": 1000 }
+      ]
+    },
+    {
+      "champion_id": 103,
+      "patch": "99.1",
+      "individual_position": "MIDDLE",
+      "queue_id": 420,
+      "rank_plus": "PLATINUM",
+      "build_tier": "Standard",
+      "name_tags": ["AP"],
+      "build_id": { "primary_tags_f3pie": "AP" },
+      "is_otp": "ALL",
+      "games": 20000,
+      "wins": 10400,
+      "win_rate": 0.52,
+      "pick_rate": 0.87,
+      "adjusted_win_rate": 0.51,
+      "num_items_stats": { "num_items_gte_3_num_games": 1, "num_items_lt_3_wr": 0.4, "p_num_items_gte_3": 0.6 },
+      "keystone": [
+        { "keystone_id": 8229, "treeId": 8200, "games": 1500, "wins": 760 },
+        { "keystone_id": 8112, "treeId": 8100, "games": 18000, "wins": 9300 },
+        { "keystone_id": 8128, "treeId": "8100", "games": 400, "wins": 200 }
+      ],
+      "runes": [
+        { "index": 0, "runeId": 8126, "treeId": 8100, "games": 900, "wins": 440 },
+        { "index": 3, "runeId": 8226, "treeId": 8200, "games": 12000, "wins": 6200 },
+        { "index": 0, "runeId": 8139, "treeId": 8100, "games": 16000, "wins": 8300 },
+        { "index": 0, "runeId": 8143, "treeId": 8100, "games": 1200, "wins": 600 },
+        { "index": 1, "runeId": 8137, "treeId": 8100, "games": 2000, "wins": 1000 },
+        { "index": 1, "runeId": 8140, "treeId": 8100, "games": 15000, "wins": 7750 },
+        { "index": 2, "runeId": 8106, "treeId": 8100, "games": 17000, "wins": 8800 },
+        { "index": 2, "runeId": 8135, "treeId": 8100, "games": 500, "wins": 240 },
+        { "index": 0, "runeId": 8226, "treeId": 8200, "games": 1400, "wins": 740 },
+        { "index": 1, "runeId": 8210, "treeId": 8200, "games": 1400, "wins": 740 },
+        { "index": 2, "runeId": 8237, "treeId": 8200, "games": 1300, "wins": 690 },
+        { "index": 4, "runeId": 8210, "treeId": 8200, "games": 11000, "wins": 5700 },
+        { "index": 4, "runeId": 8237, "treeId": 8200, "games": 3000, "wins": 1600 },
+        { "index": 3, "runeId": 8233, "treeId": 8200, "games": 500, "wins": 260 },
+        { "index": 3, "runeId": 8345, "treeId": 8300, "games": 3000, "wins": 1580 },
+        { "index": 4, "runeId": 8347, "treeId": 8300, "games": 3200, "wins": 1690 },
+        { "index": 3, "runeId": 8139, "treeId": 8100, "games": 800, "wins": 420 },
+        { "index": 4, "runeId": 8106, "treeId": 8100, "games": 700, "wins": 360 },
+        { "index": 3, "runeId": "9111", "treeId": "8000", "games": 50, "wins": 30 },
+        { "index": 4, "runeId": 99999, "treeId": 8000, "games": 10, "wins": 5 }
+      ],
+      "shards": {
+        "offenseShard": [
+          { "shard_id": "5008", "games": 3000, "wins": 1600 },
+          { "shard_id": "5005", "games": 16000, "wins": 8300 }
+        ],
+        "flexShard": [
+          { "shard_id": "5010", "games": 800, "wins": 430 },
+          { "shard_id": "5008", "games": 19000, "wins": 9900 }
+        ],
+        "defenseShard": [
+          { "shard_id": 5011, "games": 4000, "wins": 2100 },
+          { "shard_id": "5001", "games": 15500, "wins": 8000 }
+        ]
+      },
+      "summonerSpells": [
+        { "summonerSpellIds": [4, 12], "games": 6000, "wins": 3200 },
+        { "summonerSpellIds": [4, 14], "games": 13000, "wins": 6700 },
+        { "summonerSpellIds": [4], "games": 5, "wins": 5 }
+      ],
+      "startingItems": [
+        { "itemIds": ["1056"], "games": 4000, "wins": 2050 },
+        { "itemIds": ["1056", "2003"], "games": 15000, "wins": 7800 },
+        { "itemIds": [1082, "2003"], "games": 300, "wins": 160 }
+      ],
+      "coreItems": [
+        { "itemIds": "3118,3020,4645", "games": 5000, "wins": 2550, "pick_rate": 0.25 },
+        { "itemIds": "6655,3020,4645", "games": 3000, "wins": 1620, "pick_rate": 0.15 },
+        { "itemIds": "3118,3020,3100", "games": 600, "wins": 400, "pick_rate": 0.03 }
+      ],
+      "itemsAfterCore": {
+        "3020,3118,4645": {
+          "1": [
+            { "itemIds": [3089], "games": 1200, "wins": 620 },
+            { "itemIds": [3157], "games": 1500, "wins": 770 }
+          ],
+          "2": [{ "itemIds": [3089, 3157], "games": 600, "wins": 310 }]
+        },
+        "3020,4645,6655": {
+          "1": [
+            { "itemIds": [3157], "games": 700, "wins": 370 },
+            { "itemIds": [3135], "games": 900, "wins": 470 }
+          ],
+          "2": [{ "itemIds": [3135, 3089], "games": 400, "wins": 220 }]
+        }
+      },
+      "itemOrders": { "3118": [{ "items_order": [3802, 1026], "games": 100 }] },
+      "situationalItems": [
+        { "itemId": 3118, "games": 14000, "wins": 7300, "averageIndex": 0.3 },
+        { "itemId": 4645, "games": 13000, "wins": 6800, "averageIndex": 2.2 },
+        { "itemId": 3020, "games": 12500, "wins": 6500, "averageIndex": 1.0 },
+        { "itemId": 3157, "games": 9000, "wins": 4700, "averageIndex": 3.1 },
+        { "itemId": 3089, "games": 8000, "wins": 4150, "averageIndex": 3.4 },
+        { "itemId": 3135, "games": 2500, "wins": 1300, "averageIndex": 3.9 },
+        { "itemId": 3158, "games": 2600, "wins": 1350, "averageIndex": 0.9 },
+        { "itemId": 6655, "games": 4000, "wins": 2100, "averageIndex": 0.4 },
+        { "itemId": 3102, "games": 1200, "wins": 630, "averageIndex": 3.6 },
+        { "itemId": 3165, "games": 30, "wins": 15, "averageIndex": 3.0 },
+        { "itemId": 2503, "games": 900, "wins": 480, "averageIndex": 0.5 }
+      ],
+      "skillOrders": [
+        { "skillOrder": [1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2], "games": 3000, "wins": 1600 },
+        { "skillOrder": [1, 2, 3, 1, 1, 4, 1, 2, 1, 2, 4, 2, 2, 3, 3, 4, 3, 3], "games": 9000, "wins": 4650 }
+      ],
+      "previous_patch_stats": { "games": 1, "patch": "99.0" },
+      "an_unknown_field": [1, 2, 3]
+    }
+  ],
+  "meta": { "count": 2, "query": "champion_builds_tags", "game": "lol", "generated_at": "2099-01-01T00:00:00Z" }
+}

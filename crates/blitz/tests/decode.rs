@@ -1,0 +1,344 @@
+//! Decoding the synthetic fixtures. All numbers in the fixtures are made up.
+
+mod common;
+
+use common::{BUILD_EDGE, BUILD_RANKED, refs, rune_rows};
+use rl_blitz::raw::{Envelope, RawBuild};
+use rl_blitz::{
+    BuildKey, BuildTier, Error, Queue, Ranking, Role, RunePage, decode_build, decode_rune_page,
+    skill_max_order, validate_rune_page,
+};
+
+fn variants(json: &str) -> Vec<RawBuild> {
+    let envelope: Envelope<RawBuild> = serde_json::from_str(json).expect("parse");
+    envelope.data.expect("data")
+}
+
+/// The fixture's large "AP" variant.
+fn ap() -> RawBuild {
+    variants(BUILD_RANKED)
+        .into_iter()
+        .find(|v| v.name_tags == ["AP"])
+        .expect("AP variant")
+}
+
+/// The prior `BlitzClient` derives from `stats_ranked.json` for 103 MIDDLE.
+fn smoothed() -> Ranking {
+    Ranking::smoothed_from_stats(100_000, 0.52)
+}
+
+fn assert_valid(page: &RunePage) {
+    validate_rune_page(page, &rune_rows()).expect("valid page");
+    let rows = rune_rows();
+    let p = page.perk_ids;
+    assert_eq!(p.len(), 9);
+    assert_ne!(page.primary_style, page.sub_style);
+    let (a, b) = (rows.get(p[4]).unwrap(), rows.get(p[5]).unwrap());
+    assert!(
+        a.row < b.row,
+        "secondary runes are in distinct rows, ordered"
+    );
+    for (i, row) in [(0usize, 0u8), (1, 1), (2, 2), (3, 3)] {
+        let slot = rows.get(p[i]).unwrap();
+        assert_eq!((slot.tree_id, slot.row), (page.primary_style, row));
+    }
+}
+
+#[test]
+fn parses_mixed_id_types_and_unknown_fields() {
+    let raw = ap();
+    assert_eq!(raw.champion_id, 103);
+    assert_eq!(raw.games, 20_000.0);
+    assert_eq!(raw.keystone.len(), 3);
+    assert_eq!(raw.keystone[2].tree_id, 8100, "string treeId");
+    assert_eq!(raw.shards.defense[0].shard_id, 5011, "numeric shard id");
+    assert_eq!(raw.shards.defense[1].shard_id, 5001, "string shard id");
+    assert_eq!(raw.starting_items[2].ids, vec![1082, 2003], "mixed array");
+    assert_eq!(
+        raw.core_items[0].ids,
+        vec![3118, 3020, 4645],
+        "comma string keeps order"
+    );
+    assert_eq!(raw.summoner_spells[0].ids, vec![4, 12]);
+    assert_eq!(
+        raw.items_after_core["3020,3118,4645"]["2"][0].ids,
+        vec![3089, 3157]
+    );
+}
+
+#[test]
+fn most_played_build() {
+    let build =
+        decode_build(&ap(), Queue::RankedSolo, &refs(), Ranking::MostPlayed).expect("decode");
+    assert_eq!(build.champion_id, 103);
+    assert_eq!(build.role, Some(Role::Middle));
+    assert_eq!(build.patch, "99.1");
+    assert_eq!(build.rank_floor, "PLATINUM");
+    assert_eq!(build.games, 20_000);
+    assert_eq!(
+        build.rune_page,
+        RunePage {
+            primary_style: 8100,
+            sub_style: 8200,
+            perk_ids: [8112, 8139, 8140, 8106, 8226, 8210, 5005, 5008, 5001],
+        }
+    );
+    assert_valid(&build.rune_page);
+    assert_eq!(build.summoner_spells, [4, 14]);
+    assert_eq!(build.starting_items, vec![1056, 2003]);
+    assert_eq!(build.core_items, vec![3118, 3020, 4645]);
+    assert_eq!(build.boots, Some(3020));
+    // [3157] follows the core most often, then fill by games; 3158 is boots.
+    assert_eq!(build.late_items, vec![3157, 3089, 6655]);
+    // 3165 is under 0.2% of games.
+    assert_eq!(build.situational_items, vec![3135, 3102, 2503]);
+    assert_eq!(
+        build.skill_order,
+        vec![1, 2, 3, 1, 1, 4, 1, 2, 1, 2, 4, 2, 2, 3, 3, 4, 3, 3]
+    );
+    assert_eq!(build.skill_max_order, Some([1, 2, 3]));
+    assert_eq!(build.samples.keystone, 18_000);
+    assert_eq!(build.samples.summoner_spells, 13_000);
+    assert_eq!(build.samples.starting_items, 15_000);
+    assert_eq!(build.samples.core_items, 5_000);
+    assert_eq!(build.samples.skill_order, 9_000);
+}
+
+#[test]
+fn smoothed_build_prefers_clear_win_rate_edges() {
+    let build = decode_build(&ap(), Queue::RankedSolo, &refs(), smoothed()).expect("decode");
+    // Same keystone and primary runes; Inspiration's higher win rate beats
+    // Sorcery's volume for the secondary tree.
+    assert_eq!(
+        build.rune_page,
+        RunePage {
+            primary_style: 8100,
+            sub_style: 8300,
+            perk_ids: [8112, 8139, 8140, 8106, 8345, 8347, 5005, 5008, 5001],
+        }
+    );
+    assert_valid(&build.rune_page);
+    assert_eq!(build.summoner_spells, [4, 12]);
+    assert_eq!(build.core_items, vec![6655, 3020, 4645]);
+    assert_eq!(build.late_items, vec![3135, 3118, 3157]);
+    assert_eq!(build.situational_items, vec![3089, 3102, 2503]);
+    // Shards, starting items and skills always use the most played entry.
+    assert_eq!(build.starting_items, vec![1056, 2003]);
+    assert_eq!(build.skill_max_order, Some([1, 2, 3]));
+}
+
+#[test]
+fn secondary_runes_come_from_different_rows() {
+    let burst = variants(BUILD_RANKED).remove(0);
+    for ranking in [Ranking::MostPlayed, smoothed()] {
+        let (page, _) = decode_rune_page(&burst, &rune_rows(), ranking).expect("page");
+        // 8009 has more games than 8017 but shares row 1 with 9111.
+        assert_eq!(
+            page.perk_ids,
+            [9923, 8143, 8137, 8135, 9111, 8017, 5008, 5008, 5011]
+        );
+        assert_eq!((page.primary_style, page.sub_style), (8100, 8000));
+        assert_valid(&page);
+    }
+}
+
+#[test]
+fn shard_order_is_offense_flex_defense() {
+    let (page, _) = decode_rune_page(&ap(), &rune_rows(), Ranking::MostPlayed).expect("page");
+    assert_eq!(&page.perk_ids[6..], &[5005, 5008, 5001]);
+}
+
+#[test]
+fn letter_skill_orders_and_max_order() {
+    let burst = variants(BUILD_RANKED).remove(0);
+    let build =
+        decode_build(&burst, Queue::RankedSolo, &refs(), Ranking::MostPlayed).expect("decode");
+    assert_eq!(
+        build.skill_order,
+        vec![1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2]
+    );
+    assert_eq!(build.skill_max_order, Some([1, 3, 2]));
+    assert!(build.late_items.is_empty());
+}
+
+#[test]
+fn skill_max_derivation() {
+    // W max: W reaches five points first.
+    assert_eq!(
+        skill_max_order(&[2, 1, 3, 2, 2, 4, 2, 1, 2, 1, 4, 1, 1, 3, 3, 4, 3, 3]),
+        Some([2, 1, 3])
+    );
+    // Partial order (level 9): Q has 5 points, E 2, W 1.
+    assert_eq!(
+        skill_max_order(&[1, 2, 3, 1, 1, 4, 1, 3, 1]),
+        Some([1, 3, 2])
+    );
+    // Neither W nor E maxed, equal points: the one taken first ranks first.
+    assert_eq!(skill_max_order(&[1, 3, 2, 1, 1, 4, 1, 1]), Some([1, 3, 2]));
+    assert_eq!(skill_max_order(&[]), None);
+    assert_eq!(skill_max_order(&[4]), None);
+}
+
+#[test]
+fn missing_offense_shard_is_an_error() {
+    let edge = variants(BUILD_EDGE);
+    let err = decode_build(&edge[0], Queue::RankedSolo, &refs(), Ranking::MostPlayed).unwrap_err();
+    assert!(
+        matches!(&err, Error::Incomplete(m) if m.contains("offense")),
+        "{err}"
+    );
+}
+
+#[test]
+fn tolerates_missing_and_malformed_fields() {
+    let edge = variants(BUILD_EDGE);
+    assert_eq!(edge[0].champion_id, 222, "string champion id");
+    assert_eq!(edge[0].games, 1500.0, "string games");
+    assert!(edge[0].patch.is_empty(), "null patch");
+    let build =
+        decode_build(&edge[1], Queue::RankedSolo, &refs(), Ranking::MostPlayed).expect("decode");
+    assert_eq!(build.role, Some(Role::Bottom));
+    assert!(build.name_tags.is_empty(), "wrong type becomes default");
+    assert_eq!(build.win_rate, 0.5);
+    assert_eq!(
+        build.rune_page.perk_ids,
+        [8008, 8009, 9103, 8014, 8233, 8236, 5005, 5008, 5011]
+    );
+    assert_eq!(build.summoner_spells, [4, 7]);
+    assert!(build.starting_items.is_empty());
+    assert!(build.core_items.is_empty());
+    assert!(build.skill_order.is_empty(), "skill 9 is invalid");
+    assert_eq!(build.skill_max_order, None);
+}
+
+#[test]
+fn secondary_tree_with_one_row_is_an_error() {
+    let mut raw = variants(BUILD_EDGE).remove(1);
+    raw.runes.retain(|r| r.rune_id != 8236);
+    raw.runes.push(rl_blitz::raw::RawRune {
+        index: 4,
+        rune_id: 8234,
+        tree_id: 8200,
+        games: 900.0,
+        wins: 450.0,
+    });
+    // 8233 and 8234 are both row 2 of Sorcery.
+    let err = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).unwrap_err();
+    assert!(
+        matches!(&err, Error::Incomplete(m) if m.contains("one row")),
+        "{err}"
+    );
+}
+
+#[test]
+fn missing_rune_rows_is_an_error() {
+    let err = decode_rune_page(&ap(), &Default::default(), Ranking::MostPlayed).unwrap_err();
+    assert!(matches!(err, Error::Incomplete(_)));
+}
+
+#[test]
+fn validation_rejects_bad_pages() {
+    let rows = rune_rows();
+    let good = RunePage {
+        primary_style: 8100,
+        sub_style: 8200,
+        perk_ids: [8112, 8139, 8140, 8106, 8226, 8210, 5005, 5008, 5001],
+    };
+    validate_rune_page(&good, &rows).expect("valid");
+    let mut same_row = good;
+    same_row.perk_ids[5] = 8224; // row 1, like 8226
+    assert!(validate_rune_page(&same_row, &rows).is_err());
+    let mut same_tree = good;
+    same_tree.sub_style = 8100;
+    assert!(validate_rune_page(&same_tree, &rows).is_err());
+    let mut swapped = good;
+    swapped.perk_ids.swap(1, 2);
+    assert!(validate_rune_page(&swapped, &rows).is_err());
+    let mut no_shard = good;
+    no_shard.perk_ids[8] = 0;
+    assert!(validate_rune_page(&no_shard, &rows).is_err());
+}
+
+#[test]
+fn validation_rejects_shards_outside_their_row() {
+    let rows = rune_rows();
+    let page = |shards: [i64; 3]| RunePage {
+        primary_style: 8100,
+        sub_style: 8200,
+        perk_ids: [
+            8112, 8139, 8140, 8106, 8226, 8210, shards[0], shards[1], shards[2],
+        ],
+    };
+    for shards in [[5007, 5010, 5013], [5008, 5001, 5011], [5005, 5008, 5001]] {
+        validate_rune_page(&page(shards), &rows).expect("valid shards");
+    }
+    for shards in [
+        [5002, 5003, 5007], // retired armor and magic resist
+        [1, 2, 3],
+        [5011, 5005, 5002], // defense, offense, retired
+        [5008, 5008, 5008], // adaptive force is not a defense shard
+        [5001, 5008, 5001], // health scaling is not an offense shard
+    ] {
+        let err = validate_rune_page(&page(shards), &rows).unwrap_err();
+        assert!(
+            matches!(err, Error::InvalidRunePage(_)),
+            "{shards:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn shard_picker_ignores_ids_outside_the_row() {
+    use rl_blitz::raw::RawShard;
+    let shard = |id, games| RawShard {
+        shard_id: id,
+        games,
+        wins: games / 2.0,
+    };
+    let mut raw = ap();
+    raw.shards.offense = vec![shard(5011, 9000.0), shard(5007, 100.0)];
+    raw.shards.flex = vec![shard(5005, 9000.0), shard(5010, 100.0)];
+    raw.shards.defense = vec![shard(5002, 9000.0), shard(5013, 100.0)];
+    let (page, _) = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).expect("page");
+    assert_eq!(&page.perk_ids[6..], &[5007, 5010, 5013]);
+
+    // No allowed id left in a row: an error, not a page the client rejects.
+    raw.shards.flex = vec![shard(5005, 9000.0), shard(5002, 100.0)];
+    let err = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).unwrap_err();
+    assert!(
+        matches!(&err, Error::Incomplete(m) if m.contains("flex")),
+        "{err}"
+    );
+}
+
+#[test]
+fn role_and_queue_mapping() {
+    let names = ["TOP", "JUNGLE", "MID", "BOT", "SUPPORT"];
+    for (role, name) in Role::ALL.iter().zip(names) {
+        assert_eq!(role.api_value(), name);
+        assert_eq!(Role::from_name(name), Some(*role));
+    }
+    assert_eq!(Role::from_name("MIDDLE"), Some(Role::Middle));
+    assert_eq!(Role::from_name("utility"), Some(Role::Utility));
+    assert_eq!(Role::from_name("bottom"), Some(Role::Bottom));
+    assert_eq!(Role::from_name("adc"), Some(Role::Bottom));
+    assert_eq!(Role::from_name("ALL"), None);
+    assert_eq!(Role::from_name(""), None);
+
+    assert_eq!(Queue::RankedSolo.api_value(), "RANKED_SOLO_5X5");
+    assert_eq!(Queue::Aram.api_value(), "HOWLING_ABYSS_ARAM");
+    assert_eq!(Queue::Urf.api_value(), "SUMMONERS_RIFT_URF");
+    assert_eq!(Queue::from_riot_queue_id(420), Some(Queue::RankedSolo));
+    assert_eq!(Queue::from_riot_queue_id(450), Some(Queue::Aram));
+    assert_eq!(Queue::from_riot_queue_id(1900), Some(Queue::Urf));
+    assert_eq!(Queue::from_riot_queue_id(1700), None);
+    assert!(Queue::RankedSolo.has_roles() && !Queue::Aram.has_roles());
+    assert_eq!(BuildTier::default().api_value(), "Standard");
+    assert_eq!(BuildTier::Pro.api_value(), "Pro");
+
+    let aram = BuildKey::new(103, Some(Role::Middle), Queue::Aram, BuildTier::Pro);
+    assert_eq!(
+        aram,
+        BuildKey::new(103, None, Queue::Aram, BuildTier::Standard)
+    );
+}

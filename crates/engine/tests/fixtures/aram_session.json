@@ -1,0 +1,17 @@
+{
+  "gameId": 7300000003,
+  "queueId": 450,
+  "localPlayerCellId": 6,
+  "allowRerolling": true,
+  "rerollsRemaining": 1,
+  "benchEnabled": true,
+  "benchChampions": [{"championId": 36, "isPriority": false}],
+  "timer": {"phase": "BAN_PICK", "adjustedTimeLeftInPhase": 50000, "totalTimeInPhase": 60000},
+  "bans": {"myTeamBans": [], "theirTeamBans": [], "numBans": 0},
+  "actions": [],
+  "myTeam": [
+    {"cellId": 5, "championId": 145, "championPickIntent": 0, "assignedPosition": "", "summonerId": 31, "puuid": "puuid-ally-5", "gameName": "Ally", "tagLine": "EUW", "spell1Id": 4, "spell2Id": 32, "team": 2},
+    {"cellId": 6, "championId": 103, "championPickIntent": 0, "assignedPosition": "", "summonerId": 32, "puuid": "puuid-me", "gameName": "Local Me", "tagLine": "0001", "spell1Id": 4, "spell2Id": 7, "team": 2}
+  ],
+  "theirTeam": []
+}

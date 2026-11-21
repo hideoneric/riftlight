@@ -1,0 +1,47 @@
+[
+ {
+  "puuid": "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "championId": 266,
+  "championLevel": 42,
+  "championPoints": 512345,
+  "lastPlayTime": 1732001900000,
+  "championPointsSinceLastLevel": 3345,
+  "championPointsUntilNextLevel": 7655,
+  "markRequiredForNextLevel": 2,
+  "tokensEarned": 1,
+  "championSeasonMilestone": 3,
+  "milestoneGrades": [
+   "S-",
+   "A+"
+  ],
+  "nextSeasonMilestone": {
+   "requireGradeCounts": {
+    "A-": 1
+   },
+   "rewardMarks": 1,
+   "bonus": false,
+   "totalGamesRequires": 1
+  }
+ },
+ {
+  "puuid": "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "championId": 103,
+  "championLevel": 7,
+  "championPoints": 60000,
+  "lastPlayTime": 1731000000000,
+  "championPointsSinceLastLevel": 100,
+  "championPointsUntilNextLevel": 10900,
+  "markRequiredForNextLevel": 1,
+  "tokensEarned": 0,
+  "championSeasonMilestone": 0,
+  "nextSeasonMilestone": {
+   "requireGradeCounts": {
+    "B-": 1,
+    "C-": 4
+   },
+   "rewardMarks": 1,
+   "bonus": false,
+   "totalGamesRequires": 5
+  }
+ }
+]

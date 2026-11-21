@@ -1,0 +1,1 @@
+{ "error": "invalid_filter_combination", "message": "The provided filter parameters don't match any allowed combination for this query.", "provided_filters": ["champion_id", "queue_id"] }

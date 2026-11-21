@@ -1,0 +1,49 @@
+{
+  "data": [
+    {
+      "champion_id": "222",
+      "patch": null,
+      "individual_position": "BOTTOM",
+      "games": "1500",
+      "wins": null,
+      "keystone": [{ "keystone_id": "8008", "treeId": "8000", "games": "1400", "wins": 700 }],
+      "runes": [
+        { "index": 0, "runeId": 8009, "treeId": 8000, "games": 1400, "wins": 700 },
+        { "index": 1, "runeId": 9103, "treeId": 8000, "games": 1400, "wins": 700 },
+        { "index": 2, "runeId": 8017, "treeId": 8000, "games": 1400, "wins": 700 },
+        { "index": 3, "runeId": 8233, "treeId": 8200, "games": 1400, "wins": 700 },
+        { "index": 4, "runeId": 8236, "treeId": 8200, "games": 1400, "wins": 700 }
+      ],
+      "shards": {
+        "flexShard": [{ "shard_id": "5008", "games": 1400, "wins": 700 }],
+        "defenseShard": [{ "shard_id": "5011", "games": 1400, "wins": 700 }]
+      },
+      "summonerSpells": [{ "summonerSpellIds": ["4", "7"], "games": 1400, "wins": 700 }]
+    },
+    {
+      "champion_id": 222,
+      "patch": "99.1",
+      "individual_position": "BOTTOM",
+      "name_tags": "not-a-list",
+      "games": 900.0,
+      "wins": 450,
+      "win_rate": "0.5",
+      "keystone": [{ "keystone_id": 8008, "treeId": 8000, "games": 900, "wins": 450 }],
+      "runes": [
+        { "runeId": 8009, "treeId": 8000, "games": 900, "wins": 450 },
+        { "runeId": 9103, "treeId": 8000, "games": 900, "wins": 450 },
+        { "runeId": 8014, "treeId": 8000, "games": 900, "wins": 450 },
+        { "runeId": 8233, "treeId": 8200, "games": 900, "wins": 450 },
+        { "runeId": 8236, "treeId": 8200, "games": 900, "wins": 450 }
+      ],
+      "shards": {
+        "offenseShard": [{ "shard_id": "5005", "games": 900, "wins": 450 }],
+        "flexShard": [{ "shard_id": "5008", "games": 900, "wins": 450 }],
+        "defenseShard": [{ "shard_id": "5011", "games": 900, "wins": 450 }]
+      },
+      "summonerSpells": [{ "summonerSpellIds": [4, 7], "games": 900, "wins": 450 }],
+      "startingItems": null,
+      "skillOrders": [{ "skillOrder": [1, 2, 3, 9], "games": 900 }]
+    }
+  ]
+}

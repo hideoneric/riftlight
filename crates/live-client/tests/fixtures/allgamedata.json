@@ -1,0 +1,1126 @@
+{
+  "activePlayer": {
+    "abilities": {
+      "Passive": {
+        "displayName": "Essence Theft",
+        "id": "AhriPassive",
+        "rawDescription": "GeneratedTip_Passive_AhriPassive_Description",
+        "rawDisplayName": "GeneratedTip_Passive_AhriPassive_DisplayName"
+      },
+      "Q": {
+        "abilityLevel": 5,
+        "displayName": "Orb of Deception",
+        "id": "AhriQ",
+        "rawDescription": "GeneratedTip_Spell_AhriQ_Description",
+        "rawDisplayName": "GeneratedTip_Spell_AhriQ_DisplayName"
+      },
+      "W": {
+        "abilityLevel": 4,
+        "displayName": "Fox-Fire",
+        "id": "AhriW",
+        "rawDescription": "GeneratedTip_Spell_AhriW_Description",
+        "rawDisplayName": "GeneratedTip_Spell_AhriW_DisplayName"
+      },
+      "E": {
+        "abilityLevel": 3,
+        "displayName": "Charm",
+        "id": "AhriE",
+        "rawDescription": "GeneratedTip_Spell_AhriE_Description",
+        "rawDisplayName": "GeneratedTip_Spell_AhriE_DisplayName"
+      },
+      "R": {
+        "abilityLevel": 2,
+        "displayName": "Spirit Rush",
+        "id": "AhriR",
+        "rawDescription": "GeneratedTip_Spell_AhriR_Description",
+        "rawDisplayName": "GeneratedTip_Spell_AhriR_DisplayName"
+      }
+    },
+    "championStats": {
+      "abilityHaste": 25.0,
+      "abilityPower": 412.5,
+      "armor": 88.2,
+      "armorPenetrationFlat": 0.0,
+      "armorPenetrationPercent": 1.0,
+      "attackDamage": 101.3,
+      "attackRange": 550.0,
+      "attackSpeed": 0.812,
+      "bonusArmorPenetrationPercent": 1.0,
+      "bonusMagicPenetrationPercent": 1.0,
+      "critChance": 0.0,
+      "critDamage": 175.0,
+      "currentHealth": 1650.4,
+      "healShieldPower": 0.0,
+      "healthRegenRate": 3.1,
+      "lifeSteal": 0.0,
+      "magicLethality": 0.0,
+      "magicPenetrationFlat": 18.0,
+      "magicPenetrationPercent": 1.0,
+      "magicResist": 52.1,
+      "maxHealth": 2010.0,
+      "moveSpeed": 390.0,
+      "omnivamp": 0.0,
+      "physicalLethality": 0.0,
+      "physicalVamp": 0.0,
+      "resourceMax": 1300.0,
+      "resourceRegenRate": 12.4,
+      "resourceType": "MANA",
+      "resourceValue": 877.0,
+      "spellVamp": 0.0,
+      "tenacity": 0.0
+    },
+    "currentGold": 1234.56,
+    "fullRunes": {
+      "generalRunes": [
+        {
+          "displayName": "Electrocute",
+          "id": 8112,
+          "rawDescription": "perk_tooltip_8112",
+          "rawDisplayName": "perk_displayname_8112"
+        },
+        {
+          "displayName": "Cheap Shot",
+          "id": 8126,
+          "rawDescription": "perk_tooltip_8126",
+          "rawDisplayName": "perk_displayname_8126"
+        },
+        {
+          "displayName": "Eyeball Collection",
+          "id": 8138,
+          "rawDescription": "perk_tooltip_8138",
+          "rawDisplayName": "perk_displayname_8138"
+        },
+        {
+          "displayName": "Ultimate Hunter",
+          "id": 8106,
+          "rawDescription": "perk_tooltip_8106",
+          "rawDisplayName": "perk_displayname_8106"
+        },
+        {
+          "displayName": "Manaflow Band",
+          "id": 8226,
+          "rawDescription": "perk_tooltip_8226",
+          "rawDisplayName": "perk_displayname_8226"
+        },
+        {
+          "displayName": "Transcendence",
+          "id": 8210,
+          "rawDescription": "perk_tooltip_8210",
+          "rawDisplayName": "perk_displayname_8210"
+        }
+      ],
+      "keystone": {
+        "displayName": "Electrocute",
+        "id": 8112,
+        "rawDescription": "perk_tooltip_8112",
+        "rawDisplayName": "perk_displayname_8112"
+      },
+      "primaryRuneTree": {
+        "displayName": "Domination",
+        "id": 8100,
+        "rawDescription": "perkstyle_tooltip_8100",
+        "rawDisplayName": "perkstyle_displayname_8100"
+      },
+      "secondaryRuneTree": {
+        "displayName": "Sorcery",
+        "id": 8200,
+        "rawDescription": "perkstyle_tooltip_8200",
+        "rawDisplayName": "perkstyle_displayname_8200"
+      },
+      "statRunes": [
+        {
+          "id": 5008,
+          "rawDescription": "perk_tooltip_StatModAdaptive"
+        },
+        {
+          "id": 5008,
+          "rawDescription": "perk_tooltip_StatModAdaptive"
+        },
+        {
+          "id": 5011,
+          "rawDescription": "perk_tooltip_StatModHealthScalingFlat"
+        }
+      ]
+    },
+    "level": 15,
+    "riotId": "Paper Comet#1234",
+    "riotIdGameName": "Paper Comet",
+    "riotIdTagLine": "1234",
+    "summonerName": "Paper Comet#1234",
+    "teamRelativeColors": true
+  },
+  "allPlayers": [
+    {
+      "championName": "Garen",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 14,
+      "position": "TOP",
+      "rawChampionName": "game_character_displayname_Garen",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Lantern Moth#EUW",
+      "riotIdGameName": "Lantern Moth",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 0,
+        "creepScore": 120,
+        "deaths": 0,
+        "kills": 0,
+        "wardScore": 10.5
+      },
+      "skinID": 0,
+      "summonerName": "Lantern Moth#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Teleport",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerTeleport_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerTeleport_DisplayName"
+        }
+      },
+      "team": "ORDER"
+    },
+    {
+      "championName": "Lee Sin",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 15,
+      "position": "JUNGLE",
+      "rawChampionName": "game_character_displayname_LeeSin",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Quiet Fern#EUW",
+      "riotIdGameName": "Quiet Fern",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 1,
+        "creepScore": 127,
+        "deaths": 1,
+        "kills": 3,
+        "wardScore": 11.5
+      },
+      "skinID": 0,
+      "summonerName": "Quiet Fern#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Smite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerSmite_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
+        }
+      },
+      "team": "ORDER"
+    },
+    {
+      "championName": "Ahri",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 16,
+      "position": "MIDDLE",
+      "rawChampionName": "game_character_displayname_Ahri",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Paper Comet#1234",
+      "riotIdGameName": "Paper Comet",
+      "riotIdTagLine": "1234",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 2,
+        "creepScore": 134,
+        "deaths": 2,
+        "kills": 6,
+        "wardScore": 12.5
+      },
+      "skinID": 0,
+      "summonerName": "Paper Comet#1234",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Ignite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerDot_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
+        }
+      },
+      "team": "ORDER"
+    },
+    {
+      "championName": "Jinx",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Berserker's Greaves",
+          "itemID": 3006,
+          "price": 500,
+          "rawDescription": "GeneratedTip_Item_3006_Description",
+          "rawDisplayName": "Item_3006_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Doran's Blade",
+          "itemID": 1055,
+          "price": 450,
+          "rawDescription": "GeneratedTip_Item_1055_Description",
+          "rawDisplayName": "Item_1055_Name",
+          "slot": 1
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Stealth Ward",
+          "itemID": 3340,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3340_Description",
+          "rawDisplayName": "Item_3340_Name",
+          "slot": 6
+        }
+      ],
+      "level": 14,
+      "position": "BOTTOM",
+      "rawChampionName": "game_character_displayname_Jinx",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Salt Harbor#EUW",
+      "riotIdGameName": "Salt Harbor",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 3,
+        "creepScore": 141,
+        "deaths": 3,
+        "kills": 2,
+        "wardScore": 13.5
+      },
+      "skinID": 0,
+      "summonerName": "Salt Harbor#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Heal",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerHeal_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
+        }
+      },
+      "team": "ORDER"
+    },
+    {
+      "championName": "Thresh",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 15,
+      "position": "UTILITY",
+      "rawChampionName": "game_character_displayname_Thresh",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Old Lighthouse#EUW",
+      "riotIdGameName": "Old Lighthouse",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 4,
+        "creepScore": 148,
+        "deaths": 0,
+        "kills": 5,
+        "wardScore": 14.5
+      },
+      "skinID": 0,
+      "summonerName": "Old Lighthouse#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Ignite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerDot_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
+        }
+      },
+      "team": "ORDER"
+    },
+    {
+      "championName": "Darius",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 16,
+      "position": "TOP",
+      "rawChampionName": "game_character_displayname_Darius",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Iron Kettle#EUNE",
+      "riotIdGameName": "Iron Kettle",
+      "riotIdTagLine": "EUNE",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 5,
+        "creepScore": 155,
+        "deaths": 1,
+        "kills": 1,
+        "wardScore": 15.5
+      },
+      "skinID": 0,
+      "summonerName": "Iron Kettle#EUNE",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Teleport",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerTeleport_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerTeleport_DisplayName"
+        }
+      },
+      "team": "CHAOS"
+    },
+    {
+      "championName": "Vi",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 14,
+      "position": "JUNGLE",
+      "rawChampionName": "game_character_displayname_Vi",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Copper Fox#EUW",
+      "riotIdGameName": "Copper Fox",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 6,
+        "creepScore": 162,
+        "deaths": 2,
+        "kills": 4,
+        "wardScore": 16.5
+      },
+      "skinID": 0,
+      "summonerName": "Copper Fox#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Smite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerSmite_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName"
+        }
+      },
+      "team": "CHAOS"
+    },
+    {
+      "championName": "Syndra",
+      "isBot": false,
+      "isDead": true,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 15,
+      "position": "MIDDLE",
+      "rawChampionName": "game_character_displayname_Syndra",
+      "rawSkinName": "",
+      "respawnTimer": 23.5,
+      "riotId": "Night Orchard#EUW",
+      "riotIdGameName": "Night Orchard",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 7,
+        "creepScore": 169,
+        "deaths": 3,
+        "kills": 0,
+        "wardScore": 17.5
+      },
+      "skinID": 0,
+      "summonerName": "Night Orchard#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Ignite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerDot_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
+        }
+      },
+      "team": "CHAOS"
+    },
+    {
+      "championName": "Kai'Sa",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Berserker's Greaves",
+          "itemID": 3006,
+          "price": 500,
+          "rawDescription": "GeneratedTip_Item_3006_Description",
+          "rawDisplayName": "Item_3006_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Doran's Blade",
+          "itemID": 1055,
+          "price": 450,
+          "rawDescription": "GeneratedTip_Item_1055_Description",
+          "rawDisplayName": "Item_1055_Name",
+          "slot": 1
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Stealth Ward",
+          "itemID": 3340,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3340_Description",
+          "rawDisplayName": "Item_3340_Name",
+          "slot": 6
+        }
+      ],
+      "level": 16,
+      "position": "BOTTOM",
+      "rawChampionName": "game_character_displayname_KaiSa",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Glass River#EUW",
+      "riotIdGameName": "Glass River",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 8,
+        "creepScore": 176,
+        "deaths": 0,
+        "kills": 3,
+        "wardScore": 18.5
+      },
+      "skinID": 0,
+      "summonerName": "Glass River#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Heal",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerHeal_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName"
+        }
+      },
+      "team": "CHAOS"
+    },
+    {
+      "championName": "Nautilus",
+      "isBot": false,
+      "isDead": false,
+      "items": [
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 2,
+          "displayName": "Health Potion",
+          "itemID": 2003,
+          "price": 50,
+          "rawDescription": "GeneratedTip_Item_2003_Description",
+          "rawDisplayName": "Item_2003_Name",
+          "slot": 0
+        },
+        {
+          "canUse": false,
+          "consumable": false,
+          "count": 1,
+          "displayName": "Oracle Lens",
+          "itemID": 3364,
+          "price": 0,
+          "rawDescription": "GeneratedTip_Item_3364_Description",
+          "rawDisplayName": "Item_3364_Name",
+          "slot": 6
+        }
+      ],
+      "level": 14,
+      "position": "UTILITY",
+      "rawChampionName": "game_character_displayname_Nautilus",
+      "rawSkinName": "",
+      "respawnTimer": 0.0,
+      "riotId": "Deep Anchor#EUW",
+      "riotIdGameName": "Deep Anchor",
+      "riotIdTagLine": "EUW",
+      "runes": {
+        "keystone": {
+          "displayName": "Conqueror",
+          "id": 8010,
+          "rawDescription": "perk_tooltip_8010",
+          "rawDisplayName": "perk_displayname_8010"
+        },
+        "primaryRuneTree": {
+          "displayName": "Precision",
+          "id": 8000,
+          "rawDescription": "perkstyle_tooltip_8000",
+          "rawDisplayName": "perkstyle_displayname_8000"
+        },
+        "secondaryRuneTree": {
+          "displayName": "Resolve",
+          "id": 8400,
+          "rawDescription": "perkstyle_tooltip_8400",
+          "rawDisplayName": "perkstyle_displayname_8400"
+        }
+      },
+      "scores": {
+        "assists": 9,
+        "creepScore": 183,
+        "deaths": 1,
+        "kills": 6,
+        "wardScore": 19.5
+      },
+      "skinID": 0,
+      "summonerName": "Deep Anchor#EUW",
+      "summonerSpells": {
+        "summonerSpellOne": {
+          "displayName": "Flash",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerFlash_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName"
+        },
+        "summonerSpellTwo": {
+          "displayName": "Ignite",
+          "rawDescription": "GeneratedTip_SummonerSpell_SummonerDot_Description",
+          "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerDot_DisplayName"
+        }
+      },
+      "team": "CHAOS"
+    }
+  ],
+  "events": {
+    "Events": [
+      {
+        "EventID": 0,
+        "EventName": "GameStart",
+        "EventTime": 0.0331
+      },
+      {
+        "EventID": 1,
+        "EventName": "MinionsSpawning",
+        "EventTime": 30.0128
+      },
+      {
+        "EventID": 2,
+        "EventName": "ChampionKill",
+        "EventTime": 201.44,
+        "KillerName": "Quiet Fern",
+        "VictimName": "Copper Fox",
+        "Assisters": [
+          "Paper Comet"
+        ]
+      },
+      {
+        "EventID": 3,
+        "EventName": "FirstBlood",
+        "EventTime": 201.44,
+        "Recipient": "Quiet Fern"
+      },
+      {
+        "EventID": 4,
+        "EventName": "DragonKill",
+        "EventTime": 331.9,
+        "DragonType": "Fire",
+        "Stolen": "False",
+        "KillerName": "Quiet Fern",
+        "Assisters": [
+          "Salt Harbor",
+          "Old Lighthouse"
+        ]
+      },
+      {
+        "EventID": 5,
+        "EventName": "HordeKill",
+        "EventTime": 512.2,
+        "KillerName": "Quiet Fern",
+        "Assisters": []
+      },
+      {
+        "EventID": 6,
+        "EventName": "HordeKill",
+        "EventTime": 515.7,
+        "KillerName": "Lantern Moth#EUW",
+        "Assisters": []
+      },
+      {
+        "EventID": 7,
+        "EventName": "HordeKill",
+        "EventTime": 519.0,
+        "KillerName": "Copper Fox",
+        "Assisters": []
+      },
+      {
+        "EventID": 8,
+        "EventName": "DragonKill",
+        "EventTime": 651.3,
+        "DragonType": "Earth",
+        "Stolen": "True",
+        "KillerName": "Copper Fox",
+        "Assisters": []
+      },
+      {
+        "EventID": 9,
+        "EventName": "FirstBrick",
+        "EventTime": 702.6,
+        "KillerName": "Iron Kettle"
+      },
+      {
+        "EventID": 10,
+        "EventName": "TurretKilled",
+        "EventTime": 702.6,
+        "TurretKilled": "Turret_T1_L_03_A",
+        "KillerName": "Minion_T200L0S11N0102",
+        "Assisters": [
+          "Iron Kettle"
+        ]
+      },
+      {
+        "EventID": 11,
+        "EventName": "HeraldKill",
+        "EventTime": 948.0,
+        "Stolen": "False",
+        "KillerName": "Copper Fox",
+        "Assisters": [
+          "Night Orchard"
+        ]
+      },
+      {
+        "EventID": 12,
+        "EventName": "Multikill",
+        "EventTime": 1102.5,
+        "KillerName": "Salt Harbor",
+        "KillStreak": 2
+      },
+      {
+        "EventID": 13,
+        "EventName": "DragonKill",
+        "EventTime": 1180.0,
+        "DragonType": "Water",
+        "Stolen": "False",
+        "KillerName": "Quiet Fern",
+        "Assisters": [
+          "Paper Comet"
+        ]
+      },
+      {
+        "EventID": 14,
+        "EventName": "BaronKill",
+        "EventTime": 1305.4,
+        "Stolen": "False",
+        "KillerName": "Quiet Fern#EUW",
+        "Assisters": [
+          "Lantern Moth",
+          "Paper Comet",
+          "Salt Harbor",
+          "Old Lighthouse"
+        ]
+      },
+      {
+        "EventID": 15,
+        "EventName": "Ace",
+        "EventTime": 1340.1,
+        "Acer": "Salt Harbor",
+        "AcingTeam": "ORDER"
+      },
+      {
+        "EventID": 16,
+        "EventName": "InhibKilled",
+        "EventTime": 1420.8,
+        "InhibKilled": "Barracks_T2_C1",
+        "KillerName": "Salt Harbor",
+        "Assisters": [
+          "Old Lighthouse"
+        ]
+      },
+      {
+        "EventID": 17,
+        "EventName": "FeatUnlocked",
+        "EventTime": 1500.0,
+        "Feat": "SomethingNew",
+        "Team": "ORDER"
+      }
+    ]
+  },
+  "gameData": {
+    "gameMode": "CLASSIC",
+    "gameTime": 1512.348,
+    "mapName": "Map11",
+    "mapNumber": 11,
+    "mapTerrain": "Infernal"
+  }
+}

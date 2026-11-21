@@ -1,0 +1,7 @@
+{
+  "gameClient": {"observerServerIp": "", "observerServerPort": 0, "running": false, "serverIp": "", "serverPort": 0, "visible": false},
+  "gameData": {"gameId": 0, "gameName": "", "isCustomGame": false, "password": "", "playerChampionSelections": [], "queue": {"allowablePremadeSizes": [1, 2], "areFreeChampionsAllowed": true, "description": "Ranked Solo/Duo", "detailedDescription": "", "gameMode": "CLASSIC", "id": 420, "isRanked": true, "mapId": 11, "name": "Ranked Solo/Duo", "shortName": "Ranked Solo", "type": "RANKED_SOLO_5x5"}, "spectatorsAllowed": false, "teamOne": [], "teamTwo": []},
+  "gameDodge": {"dodgeIds": [], "phase": "None", "state": "Invalid"},
+  "map": {"assets": {}, "description": "", "gameMode": "CLASSIC", "gameModeName": "League of Legends", "gameModeShortName": "LoL", "gameMutator": "", "id": 11, "isRGM": false, "mapStringId": "SR", "name": "Summoner's Rift", "platformId": "", "platformName": "", "properties": {"suppressRunesMasteriesPerks": false}},
+  "phase": "Matchmaking"
+}

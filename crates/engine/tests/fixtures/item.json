@@ -1,0 +1,468 @@
+{
+ "type": "item",
+ "version": "16.23.1",
+ "data": {
+  "1001": {
+   "name": "Boots",
+   "description": "<mainText><stats><attention>25</attention> Move Speed</stats><br><br></mainText>",
+   "colloq": ";",
+   "plaintext": "Slightly increases Move Speed",
+   "into": [
+    "3005",
+    "3047",
+    "3008",
+    "3006",
+    "3009",
+    "3010",
+    "3020",
+    "3111",
+    "3117",
+    "3158"
+   ],
+   "image": {
+    "full": "1001.png",
+    "sprite": "item0.png",
+    "group": "item",
+    "x": 0,
+    "y": 0,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 300,
+    "purchasable": true,
+    "total": 300,
+    "sell": 210
+   },
+   "tags": [
+    "Boots"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMovementSpeedMod": 25
+   }
+  },
+  "3006": {
+   "name": "Berserker's Greaves",
+   "description": "<mainText><stats><attention>30%</attention> Attack Speed<br><attention>45</attention> Move Speed</stats><br><br></mainText>",
+   "colloq": ";",
+   "plaintext": "Enhances Move Speed and Attack Speed",
+   "from": [
+    "1001",
+    "1042",
+    "1042"
+   ],
+   "into": [
+    "3172"
+   ],
+   "image": {
+    "full": "3006.png",
+    "sprite": "item3.png",
+    "group": "item",
+    "x": 0,
+    "y": 96,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 300,
+    "purchasable": true,
+    "total": 1100,
+    "sell": 770
+   },
+   "tags": [
+    "AttackSpeed",
+    "Boots"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMovementSpeedMod": 45,
+    "PercentAttackSpeedMod": 0.3
+   },
+   "depth": 2
+  },
+  "3172": {
+   "name": "Gunmetal Greaves",
+   "description": "<mainText><stats><attention>45%</attention> Attack Speed<br><attention>45</attention> Move Speed<br><attention>5%</attention> Life Steal</stats><br><br></mainText>",
+   "colloq": ";",
+   "plaintext": "Mobility and Tenacity",
+   "from": [
+    "3006"
+   ],
+   "image": {
+    "full": "3172.png",
+    "sprite": "item4.png",
+    "group": "item",
+    "x": 192,
+    "y": 48,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 0,
+    "purchasable": true,
+    "total": 1100,
+    "sell": 770
+   },
+   "tags": [
+    "AttackSpeed",
+    "LifeSteal",
+    "NonbootsMovement"
+   ],
+   "maps": {
+    "11": true,
+    "12": false,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMovementSpeedMod": 45,
+    "PercentAttackSpeedMod": 0.45,
+    "PercentLifeStealMod": 0.05
+   },
+   "depth": 3
+  },
+  "1055": {
+   "name": "Doran's Blade",
+   "description": "<mainText><stats><attention>10</attention> Attack Damage<br><attention>80</attention> Health<br><attention>2.5%</attention> Omnivamp</stats><br><br></mainText>",
+   "colloq": ";dblade",
+   "plaintext": "Good starting item for attackers",
+   "image": {
+    "full": "1055.png",
+    "sprite": "item0.png",
+    "group": "item",
+    "x": 96,
+    "y": 96,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 450,
+    "purchasable": true,
+    "total": 450,
+    "sell": 180
+   },
+   "tags": [
+    "Health",
+    "Damage",
+    "LifeSteal",
+    "SpellVamp",
+    "Lane"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatHPPoolMod": 80,
+    "FlatPhysicalDamageMod": 10
+   }
+  },
+  "2003": {
+   "name": "Health Potion",
+   "description": "<mainText><stats></stats><br><br><active>Consume</active><br>Restores <healing>120 Health</healing> over 15 seconds.</mainText>",
+   "colloq": ";",
+   "plaintext": "Consume to restore Health over time",
+   "stacks": 5,
+   "consumed": true,
+   "image": {
+    "full": "2003.png",
+    "sprite": "item0.png",
+    "group": "item",
+    "x": 288,
+    "y": 384,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 50,
+    "purchasable": true,
+    "total": 50,
+    "sell": 20
+   },
+   "tags": [
+    "HealthRegen",
+    "Consumable",
+    "Lane",
+    "Jungle"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {}
+  },
+  "3089": {
+   "name": "Rabadon's Deathcap",
+   "description": "<mainText><stats><attention>130</attention> Ability Power</stats><br><br><passive>Magical Opus</passive><br>Increases your total <scaleAP>Ability Power by 30%</scaleAP>.</mainText>",
+   "colloq": ";dc;banksys;hat",
+   "plaintext": "Massively increases Ability Power",
+   "from": [
+    "1058",
+    "1058"
+   ],
+   "image": {
+    "full": "3089.png",
+    "sprite": "item3.png",
+    "group": "item",
+    "x": 288,
+    "y": 288,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 1100,
+    "purchasable": true,
+    "total": 3500,
+    "sell": 2450
+   },
+   "tags": [
+    "SpellDamage"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMagicDamageMod": 130
+   },
+   "depth": 2
+  },
+  "3157": {
+   "name": "Zhonya's Hourglass",
+   "description": "<mainText><stats><attention>105</attention> Ability Power<br><attention>50</attention> Armor</stats><br><br><br><br><active>Time Stop</active><br>Enter <keyword>Stasis</keyword> for 2.5 seconds.</mainText>",
+   "colloq": ";zhg;zonyas",
+   "plaintext": "Activate to become invincible but unable to take actions",
+   "from": [
+    "1058",
+    "2420"
+   ],
+   "image": {
+    "full": "3157.png",
+    "sprite": "item4.png",
+    "group": "item",
+    "x": 336,
+    "y": 0,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 450,
+    "purchasable": true,
+    "total": 3250,
+    "sell": 2275
+   },
+   "tags": [
+    "Armor",
+    "SpellDamage",
+    "Active"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMagicDamageMod": 105,
+    "FlatArmorMod": 50
+   },
+   "effect": {
+    "Effect1Amount": "0",
+    "Effect2Amount": "2.5",
+    "Effect3Amount": "120"
+   },
+   "depth": 3
+  },
+  "1058": {
+   "name": "Needlessly Large Rod",
+   "description": "<mainText><stats><attention>65</attention> Ability Power</stats><br><br></mainText>",
+   "colloq": ";nlr",
+   "plaintext": "Greatly increases Ability Power",
+   "into": [
+    "3157",
+    "4645",
+    "3089",
+    "3102",
+    "3128",
+    "4403"
+   ],
+   "image": {
+    "full": "1058.png",
+    "sprite": "item0.png",
+    "group": "item",
+    "x": 240,
+    "y": 96,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 1200,
+    "purchasable": true,
+    "total": 1200,
+    "sell": 840
+   },
+   "tags": [
+    "SpellDamage"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMagicDamageMod": 65
+   }
+  },
+  "3340": {
+   "name": "Stealth Ward",
+   "description": "<mainText><stats></stats><br><br><active>Active</active> (<scaleLevel>210 - 90</scaleLevel>s, max 2 charges)<br>Places an <keyword>Invisible</keyword> Stealth Ward that grants vision for <scaleLevel>90-120</scaleLevel> seconds.</mainText>",
+   "colloq": "yellow; totem; trinket",
+   "plaintext": "Periodically place a Stealth Ward",
+   "image": {
+    "full": "3340.png",
+    "sprite": "item4.png",
+    "group": "item",
+    "x": 240,
+    "y": 240,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 0,
+    "purchasable": true,
+    "total": 0,
+    "sell": 0
+   },
+   "tags": [
+    "Active",
+    "Jungle",
+    "Lane",
+    "Trinket",
+    "Vision"
+   ],
+   "maps": {
+    "11": true,
+    "12": false,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {},
+   "effect": {
+    "Effect1Amount": "90",
+    "Effect2Amount": "0",
+    "Effect3Amount": "120",
+    "Effect4Amount": "0",
+    "Effect5Amount": "2",
+    "Effect6Amount": "9",
+    "Effect7Amount": "30",
+    "Effect8Amount": "120"
+   }
+  },
+  "3599": {
+   "name": "Kalista's Black Spear",
+   "description": "<mainText><stats></stats><br><br><active>Active - Consume:</active> Bind with an ally for the remainder of the game, becoming Oathsworn Allies. Oathsworn empowers you both while near one another.</mainText>",
+   "colloq": ";spear",
+   "plaintext": "Kalista's spear that binds an Oathsworn Ally.",
+   "requiredChampion": "Kalista",
+   "image": {
+    "full": "3599.png",
+    "sprite": "item4.png",
+    "group": "item",
+    "x": 336,
+    "y": 288,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 0,
+    "purchasable": true,
+    "total": 0,
+    "sell": 0
+   },
+   "tags": [
+    "Consumable"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": true,
+    "453": true
+   },
+   "stats": {}
+  },
+  "2526": {
+   "name": "Whispering Circlet",
+   "description": "<mainText><stats><attention>200</attention> Health<br><attention>8%</attention> Heal and Shield Power<br><attention>75%</attention> Base Mana Regen<br><attention>300</attention> Mana</stats><br><br><passive>Harmony</passive><br>Gain % Heal and Shield Power.<br><br><passive>Manaflow</passive> (8s, max 5 charges)<br>Landing Abilities grants <scaleMana>4 max Mana</scaleMana> (doubled vs. champions).<br>Transforms into <rarityLegendary>Diadem of Songs</rarityLegendary> at <scaleMana>360 max Mana</scaleMana>.</mainText>",
+   "colloq": "",
+   "plaintext": "",
+   "from": [
+    "3114",
+    "1028",
+    "3070"
+   ],
+   "into": [
+    "2530"
+   ],
+   "image": {
+    "full": "2526.png",
+    "sprite": "item3.png",
+    "group": "item",
+    "x": 144,
+    "y": 48,
+    "w": 48,
+    "h": 48
+   },
+   "gold": {
+    "base": 850,
+    "purchasable": true,
+    "total": 2250,
+    "sell": 1575
+   },
+   "tags": [
+    "Health",
+    "Mana",
+    "ManaRegen"
+   ],
+   "maps": {
+    "11": true,
+    "12": true,
+    "22": false,
+    "30": false,
+    "453": true
+   },
+   "stats": {
+    "FlatMPPoolMod": 300,
+    "FlatHPPoolMod": 200
+   },
+   "depth": 3
+  }
+ }
+}

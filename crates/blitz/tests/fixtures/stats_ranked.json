@@ -1,0 +1,10 @@
+{
+  "data": [
+    { "champion_id": 103, "individual_position": "TOP", "patch": "99.1", "games": 900, "win_rate": 0.49, "pick_rate": 0.002, "champion_ban_rate": 0.03, "champion_role_tier": 4, "role_pct_games": 0.04, "is_most_popular_role": false, "total_num_games": 100000, "strong_against": [], "weak_against": [] },
+    { "champion_id": 103, "individual_position": "ALL", "patch": "99.1", "games": 23000, "win_rate": 0.515, "pick_rate": 0.05, "champion_ban_rate": 0.03, "champion_role_tier": 1, "role_pct_games": 1.0, "is_most_popular_role": true, "total_num_games": 100000, "strong_against": [], "weak_against": [] },
+    { "champion_id": 103, "individual_position": "MIDDLE", "patch": "99.1", "games": 22000, "win_rate": 0.52, "pick_rate": 0.06, "champion_ban_rate": 0.03, "champion_role_tier": 1, "role_pct_games": 0.95, "is_most_popular_role": true, "total_num_games": 100000, "strong_against": [1, 2, 3], "weak_against": [4, 5] },
+    { "champion_id": 64, "individual_position": "JUNGLE", "patch": "99.1", "games": 8000, "win_rate": 0.49, "pick_rate": 0.04, "champion_ban_rate": 0.08, "champion_role_tier": "2", "role_pct_games": 0.9, "total_num_games": 100000 },
+    { "champion_id": 64, "individual_position": "TOP", "patch": "99.1", "games": 900, "win_rate": 0.47, "pick_rate": 0.003, "champion_ban_rate": 0.08, "champion_role_tier": 5, "role_pct_games": 0.1, "total_num_games": 100000 }
+  ],
+  "meta": { "count": 5, "query": "champion_postmatch_stats", "game": "lol", "generated_at": "2099-01-01T00:00:00Z" }
+}

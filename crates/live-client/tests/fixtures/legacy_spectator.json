@@ -1,0 +1,56 @@
+{
+  "activePlayer": {
+    "error": "Spectator mode doesn't currently support this feature"
+  },
+  "allPlayers": [
+    {
+      "championName": "Annie",
+      "isBot": false,
+      "isDead": false,
+      "items": [],
+      "level": 1,
+      "position": "",
+      "rawChampionName": "game_character_displayname_Annie",
+      "respawnTimer": 0.0,
+      "scores": { "assists": 0, "creepScore": 0, "deaths": 0, "kills": 0, "wardScore": 0.0 },
+      "skinID": 0,
+      "summonerName": "Old Name One",
+      "team": "ORDER"
+    },
+    {
+      "championName": "Brand",
+      "isBot": true,
+      "isDead": false,
+      "items": [],
+      "level": 1,
+      "position": "",
+      "rawChampionName": "game_character_displayname_Brand",
+      "respawnTimer": 0.0,
+      "skinID": 0,
+      "summonerName": "Brand Bot",
+      "team": "CHAOS"
+    }
+  ],
+  "events": {
+    "Events": [
+      { "EventID": 0, "EventName": "GameStart", "EventTime": 0.0325561985373497 },
+      {
+        "EventID": 1,
+        "EventName": "DragonKill",
+        "EventTime": 310.5,
+        "DragonType": "Air",
+        "Stolen": "False",
+        "KillerName": "Old Name One",
+        "Assisters": []
+      },
+      { "EventID": 2, "EventName": "GameEnd", "EventTime": 900.0, "Result": "Win" }
+    ]
+  },
+  "gameData": {
+    "gameMode": "CLASSIC",
+    "gameTime": 905.25,
+    "mapName": "Map11",
+    "mapNumber": 11,
+    "mapTerrain": "Default"
+  }
+}

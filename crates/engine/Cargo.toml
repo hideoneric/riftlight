@@ -1,5 +1,6 @@
 [package]
 name = "rl-engine"
+description = "Settings, import planner, background runtime and event bus for Riftlight"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,3 +8,20 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rl-lcu.workspace = true
+rl-ddragon.workspace = true
+rl-riot-api.workspace = true
+rl-live-client.workspace = true
+rl-stats.workspace = true
+async-channel.workspace = true
+directories.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros", "rt"] }

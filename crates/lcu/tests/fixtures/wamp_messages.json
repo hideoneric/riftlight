@@ -1,0 +1,11 @@
+[
+  "[8,\"OnJsonApiEvent\",{\"data\":\"ChampSelect\",\"eventType\":\"Update\",\"uri\":\"/lol-gameflow/v1/gameflow-phase\"}]",
+  "[8,\"OnJsonApiEvent\",{\"data\":null,\"eventType\":\"Delete\",\"uri\":\"/lol-champ-select/v1/session\"}]",
+  "[8,\"OnJsonApiEvent\",{\"data\":{\"state\":\"InProgress\",\"playerResponse\":\"None\",\"timer\":1.0},\"eventType\":\"Create\",\"uri\":\"/lol-matchmaking/v1/ready-check\"}]",
+  "",
+  "[0,\"session-id\",1,\"Riot WAMP\"]",
+  "[3,\"call-id\",{}]",
+  "[8,\"OnJsonApiEvent\",{\"data\":1,\"eventType\":\"Merge\",\"uri\":\"/x\"}]",
+  "[8,\"OnLcdsEvent\",{\"data\":1,\"eventType\":\"Update\",\"uri\":\"/x\"}]",
+  "not json"
+]

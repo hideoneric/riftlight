@@ -1,0 +1,7 @@
+{
+  "accountId": 1002,
+  "itemSets": [
+    {"associatedChampions": [103], "associatedMaps": [11], "blocks": [{"hideIfSummonerSpell": "", "items": [{"count": 1, "id": "1056"}, {"count": 2, "id": "2003"}], "showIfSummonerSpell": "", "type": "Starting items"}], "map": "SR", "mode": "any", "preferredItemSlots": [{"id": "3020", "preferredItemSlot": 1}], "sortrank": 0, "startedFrom": "blank", "title": "My own Ahri set", "type": "custom", "uid": "4b5f3c2a-1111-2222-3333-444455556666"}
+  ],
+  "timestamp": 1732140000000
+}

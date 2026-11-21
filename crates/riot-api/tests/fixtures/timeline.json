@@ -1,0 +1,823 @@
+{
+ "metadata": {
+  "dataVersion": "2",
+  "matchId": "EUW1_7000000001",
+  "participants": [
+   "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-02-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-04-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-05-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-06-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-07-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-08-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-09-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "puuid-10-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ]
+ },
+ "info": {
+  "endOfGameResult": "GameComplete",
+  "frameInterval": 60000,
+  "frames": [
+   {
+    "timestamp": 0,
+    "participantFrames": {
+     "1": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 1,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "2": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 2,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "3": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 3,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "4": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 4,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "5": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 5,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "6": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 6,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "7": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 7,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "8": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 8,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "9": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 9,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "10": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 10,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     }
+    },
+    "events": [
+     {
+      "realTimestamp": 1732000060000,
+      "timestamp": 0,
+      "type": "PAUSE_END"
+     }
+    ]
+   },
+   {
+    "timestamp": 60015,
+    "participantFrames": {
+     "1": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 1,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "2": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 2,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "3": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 3,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "4": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 4,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "5": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 5,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "6": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 6,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "7": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 7,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "8": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 8,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "9": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 9,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "10": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 10,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     }
+    },
+    "events": [
+     {
+      "itemId": 1055,
+      "participantId": 4,
+      "timestamp": 2500,
+      "type": "ITEM_PURCHASED"
+     },
+     {
+      "itemId": 2003,
+      "participantId": 4,
+      "timestamp": 2700,
+      "type": "ITEM_PURCHASED"
+     },
+     {
+      "afterId": 0,
+      "beforeId": 2003,
+      "goldGain": 50,
+      "participantId": 4,
+      "timestamp": 3100,
+      "type": "ITEM_UNDO"
+     },
+     {
+      "itemId": 3340,
+      "participantId": 4,
+      "timestamp": 3300,
+      "type": "ITEM_PURCHASED"
+     },
+     {
+      "levelUpType": "NORMAL",
+      "participantId": 4,
+      "skillSlot": 1,
+      "timestamp": 5000,
+      "type": "SKILL_LEVEL_UP"
+     },
+     {
+      "creatorId": 5,
+      "timestamp": 40000,
+      "type": "WARD_PLACED",
+      "wardType": "YELLOW_TRINKET"
+     },
+     {
+      "level": 2,
+      "participantId": 4,
+      "timestamp": 55000,
+      "type": "LEVEL_UP"
+     }
+    ]
+   },
+   {
+    "timestamp": 120030,
+    "participantFrames": {
+     "1": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 1,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "2": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 2,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "3": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 3,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "4": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 4,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "5": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 5,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "6": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 6,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "7": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 7,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "8": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 8,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "9": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 9,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     },
+     "10": {
+      "championStats": {
+       "armor": 30
+      },
+      "currentGold": 500,
+      "damageStats": {
+       "totalDamageDone": 0
+      },
+      "goldPerSecond": 0,
+      "jungleMinionsKilled": 0,
+      "level": 1,
+      "minionsKilled": 0,
+      "participantId": 10,
+      "position": {
+       "x": 554,
+       "y": 581
+      },
+      "timeEnemySpentControlled": 0,
+      "totalGold": 500,
+      "xp": 0
+     }
+    },
+    "events": [
+     {
+      "levelUpType": "NORMAL",
+      "participantId": 4,
+      "skillSlot": 3,
+      "timestamp": 61000,
+      "type": "SKILL_LEVEL_UP"
+     },
+     {
+      "itemId": 2003,
+      "participantId": 4,
+      "timestamp": 70000,
+      "type": "ITEM_DESTROYED"
+     },
+     {
+      "itemId": 1055,
+      "participantId": 4,
+      "timestamp": 100000,
+      "type": "ITEM_SOLD"
+     },
+     {
+      "assistingParticipantIds": [
+       2
+      ],
+      "bounty": 300,
+      "killStreakLength": 0,
+      "killerId": 4,
+      "position": {
+       "x": 12000,
+       "y": 2000
+      },
+      "shutdownBounty": 0,
+      "timestamp": 110000,
+      "type": "CHAMPION_KILL",
+      "victimId": 9,
+      "victimDamageReceived": [
+       {
+        "basic": true,
+        "magicDamage": 0,
+        "name": "Jinx",
+        "participantId": 4,
+        "physicalDamage": 300,
+        "spellName": "jinxbasicattack",
+        "spellSlot": 64,
+        "trueDamage": 0,
+        "type": "OTHER"
+       }
+      ]
+     },
+     {
+      "gameId": 7000000001,
+      "realTimestamp": 1732001900000,
+      "timestamp": 120030,
+      "type": "GAME_END",
+      "winningTeam": 100
+     }
+    ]
+   }
+  ],
+  "gameId": 7000000001,
+  "participants": [
+   {
+    "participantId": 1,
+    "puuid": "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 2,
+    "puuid": "puuid-02-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 3,
+    "puuid": "puuid-03-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 4,
+    "puuid": "puuid-04-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 5,
+    "puuid": "puuid-05-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 6,
+    "puuid": "puuid-06-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 7,
+    "puuid": "puuid-07-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 8,
+    "puuid": "puuid-08-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 9,
+    "puuid": "puuid-09-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   },
+   {
+    "participantId": 10,
+    "puuid": "puuid-10-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  ]
+ }
+}

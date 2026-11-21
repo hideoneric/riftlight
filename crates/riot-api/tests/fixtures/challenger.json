@@ -1,0 +1,31 @@
+{
+ "tier": "CHALLENGER",
+ "leagueId": "a1b2c3d4-0000-4000-8000-00000000000c",
+ "queue": "RANKED_SOLO_5x5",
+ "name": "Example's Champions",
+ "entries": [
+  {
+   "puuid": "puuid-04-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "leaguePoints": 1520,
+   "rank": "I",
+   "wins": 310,
+   "losses": 240,
+   "veteran": true,
+   "inactive": false,
+   "freshBlood": false,
+   "hotStreak": false
+  },
+  {
+   "summonerId": "enc-sid-legacy",
+   "puuid": "puuid-05-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "leaguePoints": 1490,
+   "rank": "I",
+   "wins": 280,
+   "losses": 230,
+   "veteran": true,
+   "inactive": false,
+   "freshBlood": false,
+   "hotStreak": true
+  }
+ ]
+}

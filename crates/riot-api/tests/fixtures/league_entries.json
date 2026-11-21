@@ -1,0 +1,37 @@
+[
+ {
+  "leagueId": "0b1c2d3e-0000-4000-8000-000000000001",
+  "queueType": "RANKED_SOLO_5x5",
+  "tier": "EMERALD",
+  "rank": "II",
+  "puuid": "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "leaguePoints": 57,
+  "wins": 61,
+  "losses": 55,
+  "veteran": false,
+  "inactive": false,
+  "freshBlood": true,
+  "hotStreak": false
+ },
+ {
+  "leagueId": "0b1c2d3e-0000-4000-8000-000000000002",
+  "queueType": "RANKED_FLEX_SR",
+  "tier": "GOLD",
+  "rank": "I",
+  "puuid": "puuid-01-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "summonerId": "enc-sid-1",
+  "leaguePoints": 100,
+  "wins": 10,
+  "losses": 8,
+  "veteran": false,
+  "inactive": false,
+  "freshBlood": false,
+  "hotStreak": true,
+  "miniSeries": {
+   "losses": 0,
+   "progress": "WNN",
+   "target": 2,
+   "wins": 1
+  }
+ }
+]

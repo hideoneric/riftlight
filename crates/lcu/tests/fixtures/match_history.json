@@ -1,0 +1,30 @@
+{
+  "accountId": 2034567890123456,
+  "games": {
+    "gameBeginDate": "",
+    "gameCount": 2,
+    "gameEndDate": "",
+    "gameIndexBegin": 0,
+    "gameIndexEnd": 1,
+    "games": [
+      {
+        "gameCreation": 1732100000000, "gameCreationDate": "2024-11-20T10:53:20.000Z", "gameDuration": 1854, "gameId": 7212300001, "gameMode": "CLASSIC", "gameType": "MATCHED_GAME", "gameVersion": "14.23.636.1234", "mapId": 11, "platformId": "EUW1", "queueId": 420, "seasonId": 14,
+        "participantIdentities": [
+          {"participantId": 1, "player": {"accountId": 2034567890123456, "currentAccountId": 2034567890123456, "currentPlatformId": "EUW1", "gameName": "Local Me", "matchHistoryUri": "", "platformId": "EUW1", "profileIcon": 5367, "puuid": "11111111-aaaa-bbbb-cccc-000000000002", "summonerId": 1002, "summonerName": "", "tagLine": "0001"}}
+        ],
+        "participants": [
+          {"championId": 64, "highestAchievedSeasonTier": "", "participantId": 1, "spell1Id": 11, "spell2Id": 4, "teamId": 100,
+           "stats": {"assists": 9, "champLevel": 16, "deaths": 3, "goldEarned": 13250, "item0": 6692, "item1": 3047, "item2": 3071, "item3": 0, "item4": 1036, "item5": 3134, "item6": 3364, "kills": 7, "neutralMinionsKilled": 168, "perk0": 8010, "perk0Var1": 512, "perk1": 9111, "perk2": 9104, "perk3": 8299, "perk4": 8143, "perk5": 8135, "perkPrimaryStyle": 8000, "perkSubStyle": 8100, "totalDamageDealtToChampions": 21543, "totalMinionsKilled": 24, "visionScore": 31, "win": true},
+           "timeline": {"creepsPerMinDeltas": {}, "lane": "JUNGLE", "participantId": 1, "role": "NONE"}}
+        ],
+        "teams": [{"teamId": 100, "win": "Win"}, {"teamId": 200, "win": "Fail"}]
+      },
+      {
+        "gameCreation": 1732000000000, "gameDuration": 1210, "gameId": 7212200002, "gameMode": "ARAM", "gameType": "MATCHED_GAME", "mapId": 12, "queueId": 450,
+        "participantIdentities": [{"participantId": 3, "player": {"puuid": "11111111-aaaa-bbbb-cccc-000000000002", "summonerId": 1002}}],
+        "participants": [{"championId": 103, "participantId": 3, "teamId": 200, "stats": {"kills": 12, "deaths": 8, "assists": 30, "win": false}}]
+      }
+    ]
+  },
+  "platformId": "EUW1"
+}

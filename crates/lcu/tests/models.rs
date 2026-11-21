@@ -1,0 +1,247 @@
+//! Deserialization of realistic LCU payloads.
+
+use rl_lcu::models::*;
+use rl_lcu::{EventKind, parse_wamp_message};
+
+fn fixture(name: &str) -> String {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"))
+}
+
+fn parse<T: serde::de::DeserializeOwned>(name: &str) -> T {
+    serde_json::from_str(&fixture(name)).unwrap_or_else(|e| panic!("parse {name}: {e}"))
+}
+
+#[test]
+fn champ_select_session() {
+    let s: ChampSelectSession = parse("champ_select_session.json");
+    assert_eq!(s.game_id, 7_212_345_678);
+    assert_eq!(s.queue_id, Some(420));
+    assert_eq!(s.local_player_cell_id, 1);
+    assert!(!s.is_custom_game);
+    assert_eq!(s.timer.phase, "BAN_PICK");
+    assert_eq!(s.timer.adjusted_time_left_in_phase, 27_512);
+    assert_eq!(s.bans.my_team_bans, vec![157]);
+    assert_eq!(s.bans.their_team_bans, vec![238]);
+
+    let me = s.local_player().expect("local player");
+    assert_eq!(me.assigned_position, "jungle");
+    assert_eq!(me.champion_id, 0);
+    assert_eq!(me.champion_pick_intent, 64);
+    assert_eq!((me.spell1_id, me.spell2_id), (11, 4));
+    assert_eq!(me.summoner_id, 1002);
+    assert_eq!(me.puuid, "11111111-aaaa-bbbb-cccc-000000000002");
+
+    assert_eq!(s.their_team.len(), 2);
+    assert_eq!(s.their_team[0].summoner_id, 0);
+    assert!(s.their_team[0].puuid.is_empty());
+    // Hidden enemy spells can be u64::MAX; that must not break decoding.
+    assert_eq!(s.their_team[1].spell1_id, u64::MAX);
+
+    assert_eq!(s.actions.len(), 5);
+    assert_eq!(s.actions[0].len(), 3);
+    assert_eq!(s.actions[1][0].kind, ActionType::TenBansReveal);
+    let in_progress: Vec<_> = s.all_actions().filter(|a| a.is_in_progress).collect();
+    assert_eq!(in_progress.len(), 2);
+    assert!(
+        in_progress
+            .iter()
+            .all(|a| a.kind == ActionType::Pick && !a.completed)
+    );
+    let my_pick = s
+        .all_actions()
+        .find(|a| a.actor_cell_id == me.cell_id && a.kind == ActionType::Pick)
+        .unwrap();
+    assert_eq!((my_pick.id, my_pick.champion_id), (15, 64));
+}
+
+#[test]
+fn empty_object_defaults() {
+    let s: ChampSelectSession = serde_json::from_str("{}").unwrap();
+    assert!(s.my_team.is_empty() && s.actions.is_empty());
+    let g: GameflowSession = serde_json::from_str("{}").unwrap();
+    assert_eq!(g.phase, GameflowPhase::None);
+}
+
+#[test]
+fn perk_pages_and_inventory() {
+    let pages: Vec<PerkPage> = parse("perk_pages.json");
+    assert_eq!(pages.len(), 2);
+    let p = &pages[0];
+    assert_eq!(p.id, 1_934_567_890);
+    assert_eq!(p.name, "Riftlight Ahri MID");
+    assert_eq!((p.primary_style_id, p.sub_style_id), (8100, 8200));
+    assert_eq!(
+        p.selected_perk_ids,
+        vec![8112, 8143, 8138, 8106, 8226, 8210, 5008, 5008, 5001]
+    );
+    assert!(p.current && p.is_editable && p.is_deletable);
+    assert!(!pages[1].is_editable);
+
+    let inv: PerkInventory = parse("perk_inventory.json");
+    assert_eq!(inv.owned_page_count, 2);
+    assert_eq!(inv.can_add_custom_page, Some(false));
+
+    let new = NewPerkPage {
+        name: "Riftlight".into(),
+        primary_style_id: 8100,
+        sub_style_id: 8200,
+        selected_perk_ids: p.selected_perk_ids.clone(),
+        current: true,
+    };
+    let json = serde_json::to_value(&new).unwrap();
+    assert_eq!(json["primaryStyleId"], 8100);
+    assert_eq!(json["selectedPerkIds"][0], 8112);
+    assert_eq!(json["current"], true);
+}
+
+#[test]
+fn ranked_stats() {
+    let r: RankedStats = parse("ranked_stats.json");
+    assert_eq!(r.queues.len(), 3);
+    let solo = r.queue("RANKED_SOLO_5x5").unwrap();
+    assert_eq!(solo.tier, "GOLD");
+    assert_eq!(solo.division, "III");
+    assert_eq!(solo.league_points, 47);
+    assert_eq!((solo.wins, solo.losses), (35, 31));
+    assert!(solo.is_ranked());
+    assert!(!r.queue("RANKED_FLEX_SR").unwrap().is_ranked());
+    assert!(!r.queue("RANKED_TFT").unwrap().is_ranked());
+    assert_eq!(r.highest_current_season_reached_tier_sr, "GOLD");
+}
+
+#[test]
+fn match_history() {
+    let h: MatchHistory = parse("match_history.json");
+    assert_eq!(h.platform_id, "EUW1");
+    assert_eq!(h.games.game_count, 2);
+    let g = &h.games.games[0];
+    assert_eq!(g.game_id, 7_212_300_001);
+    assert_eq!(g.game_creation, 1_732_100_000_000);
+    assert_eq!(g.game_duration, 1854);
+    assert_eq!(g.queue_id, 420);
+    let me = g
+        .participant_by_puuid("11111111-aaaa-bbbb-cccc-000000000002")
+        .unwrap();
+    assert_eq!(me.champion_id, 64);
+    assert_eq!(
+        (me.stats.kills, me.stats.deaths, me.stats.assists),
+        (7, 3, 9)
+    );
+    assert!(me.stats.win);
+    assert_eq!(me.stats.items(), [6692, 3047, 3071, 0, 1036, 3134, 3364]);
+    assert_eq!(me.stats.cs(), 192);
+    assert_eq!(me.timeline.lane, "JUNGLE");
+
+    let aram = &h.games.games[1];
+    let me = aram
+        .participant_by_puuid("11111111-aaaa-bbbb-cccc-000000000002")
+        .unwrap();
+    assert_eq!(me.participant_id, 3);
+    assert!(!me.stats.win);
+    assert_eq!(me.stats.items(), [0; 7]);
+}
+
+#[test]
+fn gameflow() {
+    let s: GameflowSession = parse("gameflow_session.json");
+    assert_eq!(s.phase, GameflowPhase::Matchmaking);
+    assert_eq!(s.game_data.queue.id, 420);
+    assert_eq!(s.game_data.queue.kind, "RANKED_SOLO_5x5");
+    assert!(s.game_data.queue.is_ranked);
+    assert_eq!(s.map.id, 11);
+
+    for (text, phase) in [
+        ("\"None\"", GameflowPhase::None),
+        ("\"Lobby\"", GameflowPhase::Lobby),
+        ("\"ReadyCheck\"", GameflowPhase::ReadyCheck),
+        ("\"InProgress\"", GameflowPhase::InProgress),
+        ("\"TerminatedInError\"", GameflowPhase::TerminatedInError),
+        ("\"Brand New\"", GameflowPhase::Unknown("Brand New".into())),
+    ] {
+        let p: GameflowPhase = serde_json::from_str(text).unwrap();
+        assert_eq!(p, phase);
+        assert_eq!(serde_json::to_string(&p).unwrap(), text);
+    }
+}
+
+#[test]
+fn summoner_ready_check_lobby_eog() {
+    let s: Summoner = parse("summoner.json");
+    assert_eq!(s.summoner_id, 1002);
+    assert_eq!(s.game_name, "Local Me");
+    assert_eq!(s.tag_line, "0001");
+    assert_eq!(s.summoner_level, 312);
+
+    let r: ReadyCheck = parse("ready_check.json");
+    assert!(r.awaiting_response());
+
+    let l: Lobby = parse("lobby.json");
+    assert_eq!(l.game_config.queue_id, 420);
+    assert_eq!(l.local_member.unwrap().first_position_preference, "JUNGLE");
+    assert_eq!(l.members.len(), 1);
+
+    let e: EogStatsBlock = parse("eog_stats_block.json");
+    let me = e.local_player.as_ref().unwrap();
+    assert_eq!(me.stat("CHAMPIONS_KILLED"), Some(7));
+    assert_eq!(me.stat("NUM_DEATHS"), Some(3));
+    assert_eq!(me.items.len(), 7);
+    assert_eq!(e.teams.len(), 2);
+    assert!(e.teams[0].is_winning_team);
+}
+
+#[test]
+fn item_sets_round_trip_keeps_unknown_fields() {
+    let sets: ItemSets = parse("item_sets.json");
+    assert_eq!(sets.account_id, 1002);
+    let set = &sets.item_sets[0];
+    assert_eq!(set.kind, "custom");
+    assert_eq!(set.map, "SR");
+    assert_eq!(set.associated_champions, vec![103]);
+    assert_eq!(set.blocks[0].kind, "Starting items");
+    assert_eq!(set.blocks[0].items[1].id, "2003");
+    assert_eq!(set.blocks[0].items[1].count, 2);
+    assert!(set.extra.contains_key("preferredItemSlots"));
+
+    let out = serde_json::to_value(&sets).unwrap();
+    assert_eq!(out["itemSets"][0]["type"], "custom");
+    assert_eq!(out["itemSets"][0]["preferredItemSlots"][0]["id"], "3020");
+    assert_eq!(out["itemSets"][0]["blocks"][0]["items"][0]["id"], "1056");
+
+    let fresh = ItemSet {
+        uid: "riftlight-103".into(),
+        title: "Riftlight Ahri".into(),
+        associated_champions: vec![103],
+        associated_maps: vec![11, 12],
+        ..ItemSet::default()
+    };
+    let v = serde_json::to_value(&fresh).unwrap();
+    assert_eq!(v["map"], "any");
+    assert_eq!(v["mode"], "any");
+    assert_eq!(v["type"], "custom");
+    assert_eq!(v["sortrank"], 0);
+}
+
+#[test]
+fn wamp_messages() {
+    let messages: Vec<String> = parse("wamp_messages.json");
+    let events: Vec<_> = messages
+        .iter()
+        .filter_map(|m| parse_wamp_message(m))
+        .collect();
+    assert_eq!(events.len(), 3);
+
+    assert_eq!(events[0].uri, "/lol-gameflow/v1/gameflow-phase");
+    assert_eq!(events[0].kind, EventKind::Update);
+    assert_eq!(
+        events[0].data_as::<GameflowPhase>().unwrap(),
+        GameflowPhase::ChampSelect
+    );
+
+    assert_eq!(events[1].kind, EventKind::Delete);
+    assert!(events[1].data.is_null());
+
+    assert_eq!(events[2].kind, EventKind::Create);
+    let rc: ReadyCheck = events[2].data_as().unwrap();
+    assert_eq!(rc.state, "InProgress");
+}

@@ -1,0 +1,8 @@
+{
+  "canStartActivity": true,
+  "gameConfig": {"allowablePremadeSizes": [1, 2], "customLobbyName": "", "customTeam100": [], "customTeam200": [], "gameMode": "CLASSIC", "isCustom": false, "isLobbyFull": false, "isTeamBuilderManaged": true, "mapId": 11, "maxHumanPlayers": 0, "maxLobbySize": 2, "maxTeamSize": 5, "pickType": "", "premadeSizeAllowed": true, "queueId": 420, "showPositionSelector": true},
+  "invitations": [],
+  "localMember": {"allowedChangeActivity": true, "firstPositionPreference": "JUNGLE", "isBot": false, "isLeader": true, "isSpectator": false, "puuid": "11111111-aaaa-bbbb-cccc-000000000002", "ready": true, "secondPositionPreference": "MIDDLE", "summonerIconId": 5367, "summonerId": 1002, "summonerLevel": 312, "summonerName": "", "teamId": 0},
+  "members": [{"firstPositionPreference": "JUNGLE", "isLeader": true, "puuid": "11111111-aaaa-bbbb-cccc-000000000002", "secondPositionPreference": "MIDDLE", "summonerId": 1002}],
+  "multiUserChatId": "x", "partyId": "aaaa-bbbb", "partyType": "open", "restrictions": [], "scarcePositions": [], "warnings": []
+}
