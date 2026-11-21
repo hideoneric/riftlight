@@ -248,6 +248,18 @@ impl LcuClient {
         self.post("/lol-perks/v1/pages", page).await
     }
 
+    /// Overwrites an existing editable rune page in place
+    /// (`PUT /lol-perks/v1/pages/{id}`). The response body is ignored.
+    pub async fn update_perk_page(&self, page: &PerkPage) -> Result<()> {
+        self.send_json(
+            Method::PUT,
+            &format!("/lol-perks/v1/pages/{}", page.id),
+            page,
+        )
+        .await
+        .map(drop)
+    }
+
     /// Deletes a rune page.
     pub async fn delete_perk_page(&self, id: i64) -> Result<()> {
         self.delete(&format!("/lol-perks/v1/pages/{id}")).await

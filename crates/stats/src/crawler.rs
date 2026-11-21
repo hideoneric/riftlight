@@ -22,7 +22,8 @@ pub struct CrawlerConfig {
     pub tiers: Vec<ApexTier>,
     /// Current patch such as `"14.23"` (use `rl_ddragon::patch_of` on the
     /// latest Data Dragon version). Matches from other patches are stored
-    /// without a timeline, which saves a request. `None` accepts every patch.
+    /// without a timeline, which saves a request; a later run with this
+    /// patch set to theirs adds the timeline. `None` accepts every patch.
     pub patch: Option<String>,
     /// Match ids requested per player (1..=100).
     pub ids_per_player: u32,
@@ -95,8 +96,9 @@ pub struct CrawlProgress {
 ///
 /// Requests run one at a time through the shared [`RiotApi`] rate limiter,
 /// which waits when the key's limits are reached. Progress is resumable:
-/// stored matches are never fetched again, and each player's match list is
-/// walked at most once per [`CrawlerConfig::recrawl_after_secs`].
+/// stored matches are not fetched again unless they lack a timeline and are
+/// from [`CrawlerConfig::patch`], and each player's match list is walked at
+/// most once per [`CrawlerConfig::recrawl_after_secs`].
 #[derive(Debug, Clone)]
 pub struct Crawler {
     api: RiotApi,
@@ -252,7 +254,12 @@ impl Crawler {
         id: &str,
         p: &mut CrawlProgress,
     ) -> Result<bool> {
-        if self.db.has_match(id)? {
+        // A match stored without its timeline is fetched again when it is
+        // from the wanted patch, for example after Data Dragon caught up with
+        // a new patch that an earlier run treated as another patch.
+        if let Some((patch, has_timeline)) = self.db.match_state(id)?
+            && (has_timeline || !self.wants_timeline(&patch))
+        {
             p.matches_skipped += 1;
             return Ok(true);
         }
@@ -268,7 +275,7 @@ impl Crawler {
             return Ok(true);
         }
         let patch = rl_ddragon::patch_of(&m.info.game_version);
-        let timeline = if self.config.patch.as_ref().is_none_or(|want| *want == patch) {
+        let timeline = if self.wants_timeline(&patch) {
             let Some(result) = cancellable(cancel, self.api.timeline_by_id(id)).await else {
                 return Ok(false);
             };
@@ -294,6 +301,14 @@ impl Crawler {
             Err(e) => return Err(e),
         }
         Ok(true)
+    }
+
+    /// True when matches of `patch` are stored with their timeline.
+    fn wants_timeline(&self, patch: &str) -> bool {
+        self.config
+            .patch
+            .as_deref()
+            .is_none_or(|want| want == patch)
     }
 
     /// `startTime` for match id queries, in epoch seconds: the earliest stored

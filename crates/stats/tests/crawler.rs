@@ -200,6 +200,64 @@ async fn other_patches_are_stored_without_timelines() {
 }
 
 #[tokio::test]
+async fn timelines_are_added_once_the_patch_is_current() {
+    let (base, seen) = mock_riot().await;
+    let db = Arc::new(StatsDb::open_in_memory().expect("db"));
+    let (tx, _rx) = watch::channel(CrawlProgress::default());
+    let run = |patch: &str| {
+        let config = CrawlerConfig {
+            tiers: vec![ApexTier::Challenger],
+            patch: Some(patch.into()),
+            recrawl_after_secs: 0,
+            ..CrawlerConfig::default()
+        };
+        Crawler::new(api(base.clone()), db.clone(), config)
+    };
+    let cancel = CancellationToken::new();
+
+    // A stale Data Dragon patch stores the 14.23 matches without timelines.
+    run("14.22").run(&cancel, &tx).await.expect("crawl");
+    assert_eq!(
+        db.match_state("EUW1_1001").expect("state"),
+        Some(("14.23".to_owned(), false))
+    );
+
+    // Another run on the stale patch does not fetch them again.
+    let before = seen.lock().len();
+    let p = run("14.22").run(&cancel, &tx).await.expect("crawl");
+    assert_eq!(p.matches_ingested, 0);
+    assert!(
+        !seen.lock()[before..]
+            .iter()
+            .any(|r| r.contains("/matches/EUW1_10")),
+        "stored matches of other patches are skipped"
+    );
+
+    // Once the patch is current, the next run adds their timelines.
+    let p = run("14.23").run(&cancel, &tx).await.expect("crawl");
+    assert_eq!(p.matches_ingested, 3);
+    for id in ["EUW1_1001", "EUW1_1002", "EUW1_1003"] {
+        assert_eq!(
+            db.match_state(id).expect("state"),
+            Some(("14.23".to_owned(), true)),
+            "{id}"
+        );
+    }
+    assert_eq!(db.match_count(Some("14.23")).expect("count"), 3);
+
+    // Matches with timelines are not fetched again.
+    let before = seen.lock().len();
+    let p = run("14.23").run(&cancel, &tx).await.expect("crawl");
+    assert_eq!(p.matches_ingested, 0);
+    assert!(
+        !seen.lock()[before..]
+            .iter()
+            .any(|r| r.contains("/matches/EUW1_10")),
+        "matches with timelines are skipped"
+    );
+}
+
+#[tokio::test]
 async fn cancelled_crawl_stops_early() {
     let (base, seen) = mock_riot().await;
     let db = Arc::new(StatsDb::open_in_memory().expect("db"));

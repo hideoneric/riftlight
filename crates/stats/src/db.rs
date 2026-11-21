@@ -249,6 +249,19 @@ impl StatsDb {
             .is_some())
     }
 
+    /// The stored match's patch and whether its timeline is stored, or
+    /// `None` when the match is not stored.
+    pub fn match_state(&self, match_id: &str) -> Result<Option<(String, bool)>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT patch, has_timeline FROM matches WHERE match_id = ?1",
+                [match_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// Number of stored matches that count toward statistics, optionally
     /// for one patch.
     pub fn match_count(&self, patch: Option<&str>) -> Result<u32> {
