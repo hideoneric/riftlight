@@ -1,5 +1,6 @@
 [package]
 name = "riftlight"
+description = "Riftlight desktop app: gpui windows, views and theme"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +12,9 @@ name = "riftlight"
 path = "src/main.rs"
 
 [dependencies]
+rl-engine.workspace = true
 gpui.workspace = true
+async-channel.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+unicode-segmentation.workspace = true
