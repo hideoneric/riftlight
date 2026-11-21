@@ -1,0 +1,70 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+rl-lcu = { path = "crates/lcu" }
+rl-ddragon = { path = "crates/ddragon" }
+rl-riot-api = { path = "crates/riot-api" }
+rl-live-client = { path = "crates/live-client" }
+rl-stats = { path = "crates/stats" }
+rl-engine = { path = "crates/engine" }
+
+# UI
+gpui = "0.2.2"
+
+# Async and networking
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "http2", "charset"] }
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = "1.16"
+futures = "0.3"
+async-channel = "2.5"
+url = "2.5"
+http = "1.5"
+
+# Data
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.2"
+rusqlite = { version = "0.43", features = ["bundled"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+base64 = "0.23"
+
+# Platform
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+directories = "6"
+
+# Errors, logging, sync
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+parking_lot = "0.13"
+
+[patch.crates-io]
+# gpui 0.2.2 pulls xattr 0.2.3, which references `libc::ENOATTR`. Current libc
+# releases dropped that constant on Linux, so we carry a one-line fix.
+# See vendor/xattr/PATCHED.md.
+xattr = { path = "vendor/xattr" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
