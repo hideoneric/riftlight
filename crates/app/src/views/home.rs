@@ -1,71 +1,118 @@
-//! Home: the logged-in player's profile.
+//! Home: the logged-in player's profile (UI_REFERENCE "Home / profile").
 //!
 //! - Not connected: a "waiting for the League client" card that lists what
 //!   Riftlight does once a client is found, with Refresh and Settings
 //!   buttons.
-//! - Connected: a header with profile icon, Riot ID (`name` primary, `#tag`
-//!   secondary) and level. Under it a fixed 320px left column with the
-//!   Ranked Solo/Duo and Ranked Flex cards (tier badge, division, LP bar,
-//!   W/L, win rate) and a summary of the loaded games (win rate, KDA, CS per
-//!   minute, most played champions). The right column shows the last end of
-//!   game summary when there is one, then the last 20 games from the LCU
-//!   match history, newest first.
+//! - Connected: a page header (64px round profile icon with the level under
+//!   it, Riot ID as `name` primary and `#tag` secondary, a copy button on
+//!   the right), then the tabs Overview, Champion Pool and LP History.
+//!   - Overview: a fixed 320px left column with the Ranked Solo card (emblem,
+//!     LP bar, W/L and an LP History area), a list of the other queues and
+//!     Champion Performance; the right column shows the last end of game
+//!     summary as a team table (match detail style) when there is one, then
+//!     the match cards of the last 20 games, newest first.
+//!   - Champion Pool: a sortable table of the champions in the loaded games.
+//!   - LP History: a full-width card. The engine reports no LP history, so
+//!     it shows the empty state.
 //!
 //! Everything is computed from `AppState` on each render. The data set is
-//! at most 20 games, so there is nothing worth caching.
+//! at most 20 games, so there is nothing worth caching. The reference's
+//! "Recently Played With" card is left out: the LCU match history lists only
+//! the requested player, so teammates are unknown.
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, Entity, IntoElement, Render, Rgba, SharedString, Subscription,
-    Window, div, prelude::*, px, relative,
+    AnyElement, ClipboardItem, Context, Div, Entity, IntoElement, Render, Rgba, Subscription,
+    Transformation, WeakEntity, Window, div, prelude::*, px, radians,
 };
-use rl_engine::Command;
 use rl_engine::lcu::models::{
     EogPlayer, EogStatsBlock, MatchHistoryGame, MatchParticipant, RankedQueueStats, Summoner,
 };
+use rl_engine::stats::Role;
+use rl_engine::{Command, NotificationLevel};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, avatar, button, card, champion_icon, empty_state, icon, item_icon, rune_icon,
-    section_header, skeleton, stat_pill, tooltip,
+    ButtonStyle, PageHeader, SortHandler, TableColumn, avatar, button, card, champion_icon,
+    divider, empty_state, icon, icon_button, item_icon, micro_text, progress_bar, rank_emblem,
+    role_icon, rune_icon, section_header, skeleton, tab_bar, table_header, table_row, tabular,
+    tooltip, truncate_chars,
 };
+use crate::format::format_count;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::Page;
+use crate::views::match_row::{
+    MatchSummary, Outcome, REMAKE_MAX_SECS, format_duration, kda_color, kda_text, match_row,
+    queue_name, time_ago,
+};
 
-/// Width of the left column (ranked cards and summary).
+/// Width of the left column (ranked cards and champion performance).
 const LEFT_COLUMN: gpui::Pixels = px(320.);
+/// Gap between the two columns and between cards in the left column.
+const COLUMN_GAP: gpui::Pixels = px(17.);
+/// Inner padding of the left column cards.
+const CARD_PAD: gpui::Pixels = px(20.);
 /// Most games listed. The engine loads 20.
 const MATCH_LIMIT: usize = 20;
 /// Games shorter than this count as remakes: no win or loss, left out of
-/// the summary.
-const REMAKE_SECONDS: u64 = 300;
-/// Champions listed under "Most played".
-const MOST_PLAYED: usize = 5;
+/// the totals.
+const REMAKE_SECONDS: u64 = REMAKE_MAX_SECS as u64;
+/// Champions listed under Champion Performance before "Show More".
+const CHAMPIONS_COLLAPSED: usize = 4;
 
 /// LCU queue type of ranked solo/duo.
 const QUEUE_SOLO: &str = "RANKED_SOLO_5x5";
 /// LCU queue type of ranked flex.
 const QUEUE_FLEX: &str = "RANKED_FLEX_SR";
+/// Queue ids of ranked solo and flex; the other queues list shows the rest
+/// as W/L from the loaded games.
+const RANKED_QUEUE_IDS: [i64; 2] = [420, 440];
+
+/// Tabs under the header.
+const TABS: [&str; 3] = ["Overview", "Champion Pool", "LP History"];
+const TAB_OVERVIEW: usize = 0;
+const TAB_POOL: usize = 1;
+const TAB_LP: usize = 2;
+
+/// Columns of the Champion Pool table, in order.
+const POOL_CHAMPION: usize = 0;
+const POOL_GAMES: usize = 1;
+const POOL_WR: usize = 2;
+const POOL_KDA: usize = 3;
+const POOL_CS: usize = 4;
 
 /// The Home page.
 pub struct HomePage {
     state: Entity<AppState>,
     _observe: Subscription,
+    /// Selected tab, an index into [`TABS`].
+    tab: usize,
+    /// Champion Performance shows every champion instead of the first few.
+    show_all_champions: bool,
+    /// Champion Pool sort: column and descending.
+    pool_sort: (usize, bool),
 }
 
 impl HomePage {
     /// Creates the page. Called once by `Pages::new`.
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { state, _observe }
+        Self {
+            state,
+            _observe,
+            tab: TAB_OVERVIEW,
+            show_all_champions: false,
+            pool_sort: (POOL_GAMES, true),
+        }
     }
 }
 
 impl Render for HomePage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = cx.entity().downgrade();
         let entity = self.state.clone();
         let state = self.state.read(cx);
 
@@ -76,45 +123,69 @@ impl Render for HomePage {
             return loading_view(state);
         };
 
-        let now = now_ms();
         let games = my_games(state, summoner);
-        let summary = Summary::from_games(&games);
+        let totals = Totals::from_games(&games);
 
-        let left = div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .w(LEFT_COLUMN)
-            .gap(theme::SPACE_4)
-            .child(ranked_card(state, "Ranked Solo/Duo", QUEUE_SOLO))
-            .child(ranked_card(state, "Ranked Flex", QUEUE_FLEX))
-            .child(summary_card(state, &entity, &summary));
-
-        let right = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .gap(theme::SPACE_4)
-            .when_some(state.end_of_game.as_deref(), |el, eog| {
-                el.child(end_of_game_card(state, eog, now))
-            })
-            .child(match_history_card(state, &games, now));
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_4)
-            .child(header(state, summoner))
-            .child(
+        let content = match self.tab {
+            TAB_POOL => pool_card(state, &entity, &page, &totals, self.pool_sort),
+            TAB_LP => lp_history_card(),
+            _ => {
+                let left = div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .w(LEFT_COLUMN)
+                    .gap(COLUMN_GAP)
+                    .child(solo_card(state, &page))
+                    .child(queues_card(state, &games))
+                    .child(champion_card(
+                        state,
+                        &entity,
+                        &page,
+                        &totals,
+                        self.show_all_champions,
+                    ));
+                let right = div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(theme::MATCH_CARD_GAP)
+                    .when_some(state.end_of_game.as_deref(), |el, eog| {
+                        el.child(end_of_game_card(state, eog))
+                    })
+                    .children(match_cards(state, summoner, &games));
                 div()
                     .flex()
                     .items_start()
-                    .gap(theme::SPACE_4)
+                    .gap(COLUMN_GAP)
                     .child(left)
-                    .child(right),
+                    .child(right)
+            }
+        };
+
+        let tab_page = page.clone();
+        div()
+            .flex()
+            .flex_col()
+            .child(header(state, &entity, summoner))
+            .child(
+                tab_bar("home-tab", TABS, self.tab, move |i, _, cx| {
+                    set_page(&tab_page, cx, |p| p.tab = i);
+                })
+                .mt(theme::SPACE_6),
             )
+            .child(content.mt(px(22.)))
     }
+}
+
+/// Changes page-local state from a click handler and re-renders.
+fn set_page(page: &WeakEntity<HomePage>, cx: &mut gpui::App, change: impl FnOnce(&mut HomePage)) {
+    page.update(cx, |p, cx| {
+        change(p);
+        cx.notify();
+    })
+    .ok();
 }
 
 // ---------------------------------------------------------------- not connected
@@ -169,13 +240,7 @@ fn waiting_view(state: &AppState, entity: &Entity<AppState>) -> Div {
                     .flex()
                     .flex_col()
                     .gap(theme::SPACE_2)
-                    .child(
-                        div()
-                            .text_size(theme::MICRO)
-                            .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::TEXT_LABEL)
-                            .child("ONCE CONNECTED, RIFTLIGHT WILL"),
-                    )
+                    .child(micro_text("Once connected, Riftlight will"))
                     .children(features.into_iter().map(|text| {
                         div()
                             .flex()
@@ -215,50 +280,67 @@ fn waiting_view(state: &AppState, entity: &Entity<AppState>) -> Div {
     )
 }
 
-/// Shown while connected but the summoner has not arrived yet.
+/// Shown while connected but the summoner has not arrived yet: the header,
+/// tabs and columns as skeletons at their final sizes.
 fn loading_view(state: &AppState) -> Div {
     let commands = state.commands.clone();
-    div().flex().flex_col().gap(theme::SPACE_4).child(
-        card()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::SPACE_3)
-                    .child(skeleton(px(64.), px(64.)).rounded(px(32.)))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(theme::SPACE_2)
-                            .child(skeleton(px(200.), px(22.)))
-                            .child(skeleton(px(120.), px(14.))),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child("Connected to the League client. Loading your profile..."),
-                    )
-                    .child(
-                        button("home-refresh", "Refresh", ButtonStyle::Secondary)
-                            .on_click(move |_, _, _| commands.send(Command::Refresh)),
-                    ),
-            ),
-    )
+    div()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_3)
+                .child(skeleton(px(64.), px(64.)).rounded(px(32.)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .gap(theme::SPACE_2)
+                        .child(skeleton(px(220.), px(22.)))
+                        .child(
+                            div()
+                                .text_size(theme::META)
+                                .text_color(theme::TEXT_SECONDARY)
+                                .child("Connected to the League client. Loading your profile..."),
+                        ),
+                )
+                .child(
+                    button("home-refresh", "Refresh", ButtonStyle::Secondary)
+                        .on_click(move |_, _, _| commands.send(Command::Refresh)),
+                ),
+        )
+        .child(
+            div()
+                .mt(theme::SPACE_6)
+                .h(px(40.))
+                .border_b_1()
+                .border_color(theme::BORDER),
+        )
+        .child(
+            div()
+                .mt(px(22.))
+                .flex()
+                .gap(COLUMN_GAP)
+                .child(skeleton(LEFT_COLUMN, px(265.)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .gap(theme::MATCH_CARD_GAP)
+                        .children((0..3).map(|_| skeleton(px(480.), px(140.)).w_full())),
+                ),
+        )
 }
 
 // ---------------------------------------------------------------- header
 
-fn header(state: &AppState, summoner: &Summoner) -> Div {
-    let commands = state.commands.clone();
-    let (name, tag) = if summoner.game_name.is_empty() {
+/// Riot ID split into the name and `#tag` (empty when unknown).
+fn riot_id(summoner: &Summoner) -> (String, String) {
+    if summoner.game_name.is_empty() {
         (summoner.display_name.clone(), String::new())
     } else if summoner.tag_line.is_empty() {
         (summoner.game_name.clone(), String::new())
@@ -267,99 +349,141 @@ fn header(state: &AppState, summoner: &Summoner) -> Div {
             summoner.game_name.clone(),
             format!("#{}", summoner.tag_line),
         )
-    };
-    let level_pill = div()
-        .absolute()
-        .bottom(px(-8.))
-        .left_0()
-        .right_0()
-        .flex()
-        .justify_center()
+    }
+}
+
+fn header(state: &AppState, entity: &Entity<AppState>, summoner: &Summoner) -> impl IntoElement {
+    let (name, tag) = riot_id(summoner);
+    let copy_text = format!("{name}{tag}");
+    let entity = entity.clone();
+
+    // 64px round profile icon; the level sits on its bottom edge.
+    let portrait = div()
+        .relative()
+        .flex_none()
+        .size(px(64.))
+        .child(avatar(
+            state.profile_icon_image(summoner.profile_icon_id),
+            &name,
+            px(64.),
+        ))
         .child(
             div()
-                .px(theme::SPACE_2)
-                .rounded(px(9.))
-                .bg(theme::SHADE10)
-                .border_1()
-                .border_color(theme::BORDER)
-                .text_size(theme::MICRO)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT)
-                .child(summoner.summoner_level.to_string()),
+                .absolute()
+                .bottom(px(-7.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    tabular(div())
+                        .px(px(6.))
+                        .rounded(px(7.))
+                        .bg(theme::SHADE9)
+                        .text_size(theme::MICRO)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(summoner.summoner_level.to_string()),
+                ),
         );
 
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_4)
-        .child(
-            div()
-                .relative()
-                .flex_none()
-                .size(px(64.))
-                .child(avatar(
-                    state.profile_icon_image(summoner.profile_icon_id),
-                    &name,
-                    px(64.),
-                ))
-                .child(level_pill),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(theme::SPACE_1)
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(theme::SPACE_1)
-                        .text_size(theme::TITLE)
-                        .font_weight(theme::SEMIBOLD)
-                        .child(div().text_color(theme::TEXT).child(name))
-                        .child(div().text_color(theme::TEXT_HINT).child(tag)),
-                )
-                .child(
-                    div()
-                        .text_size(theme::META)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(format!("Level {}", summoner.summoner_level)),
-                ),
-        )
-        .child(
-            button("home-refresh", "Refresh", ButtonStyle::Secondary)
-                .on_click(move |_, _, _| commands.send(Command::Refresh)),
-        )
+    let copy = icon_button("home-copy-id", icons::LINK, px(36.))
+        .rounded(px(18.))
+        .bg(theme::RAISED)
+        .tooltip(tooltip("Copy Riot ID"))
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
+            let message = format!("Copied {copy_text}");
+            entity.update(cx, |s, cx| {
+                s.notify_user(NotificationLevel::Info, message, cx);
+            });
+        });
+
+    PageHeader::new(name)
+        .title_rest(tag)
+        .portrait(portrait)
+        .action(copy)
 }
 
 // ---------------------------------------------------------------- ranked
 
-fn ranked_card(state: &AppState, title: &'static str, queue_type: &str) -> Div {
-    let card = card().child(section_header(title));
-    let Some(ranked) = &state.ranked else {
-        return card.child(
+/// The Ranked Solo card: standing with LP bar and W/L on top, the LP
+/// History area under a divider.
+fn solo_card(state: &AppState, page: &WeakEntity<HomePage>) -> Div {
+    let top = div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_2)
+        .p(CARD_PAD)
+        .child(section_header("Ranked Solo"));
+    let top = match &state.ranked {
+        None => top.child(
             div()
                 .flex()
                 .items_center()
                 .gap(theme::SPACE_3)
                 .child(skeleton(px(56.), px(56.)))
-                .child(skeleton(px(160.), px(36.))),
-        );
-    };
-    let queue = ranked.queue(queue_type);
-    let Some(queue) = queue.filter(|q| q.is_ranked()) else {
-        return card.child(unranked_row(queue));
+                .child(skeleton(px(200.), px(44.))),
+        ),
+        Some(ranked) => match ranked.queue(QUEUE_SOLO).filter(|q| q.is_ranked()) {
+            Some(queue) => top.child(standing_row(queue)),
+            None => top.child(unranked_row(ranked.queue(QUEUE_SOLO))),
+        },
     };
 
+    let page = page.clone();
+    let history = div()
+        .flex()
+        .flex_col()
+        .px(CARD_PAD)
+        .pt(theme::SPACE_4)
+        .pb(theme::SPACE_4)
+        .child(
+            div()
+                .text_size(theme::META)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT)
+                .child("LP History"),
+        )
+        .child(
+            div()
+                .h(px(72.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(theme::META)
+                .text_color(theme::TEXT_HINT)
+                .child("No LP history yet"),
+        )
+        .child(
+            div().flex().justify_center().child(
+                div()
+                    .id("home-lp-full")
+                    .cursor_pointer()
+                    .text_color(theme::TEXT_LABEL)
+                    .hover(|s| s.text_color(theme::TEXT))
+                    .on_click(move |_, _, cx| set_page(&page, cx, |p| p.tab = TAB_LP))
+                    .child(
+                        div()
+                            .text_size(theme::MICRO)
+                            .font_weight(theme::SEMIBOLD)
+                            .child("VIEW FULL HISTORY"),
+                    ),
+            ),
+        );
+
+    card()
+        .p_0()
+        .gap_0()
+        .child(top)
+        .child(divider())
+        .child(history)
+}
+
+/// Emblem, tier and LP, the LP bar toward the next division, WR and W/L.
+fn standing_row(queue: &RankedQueueStats) -> Div {
     let colors = theme::rank_colors(&queue.tier);
     let apex = is_apex(&queue.tier);
-    let rank = if apex || queue.division.is_empty() || queue.division == "NA" {
-        tier_name(&queue.tier)
-    } else {
-        format!("{} {}", tier_name(&queue.tier), queue.division)
-    };
     // LP toward the next division; apex tiers have no cap, so the bar is full.
     let progress = if apex {
         1.0
@@ -372,74 +496,59 @@ fn ranked_card(state: &AppState, title: &'static str, queue_type: &str) -> Div {
         None => "No games".to_owned(),
     };
 
-    card.child(
-        div()
-            .flex()
-            .items_center()
-            .gap(theme::SPACE_3)
-            .child(rank_emblem(&queue.tier, px(56.)))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(theme::SPACE_1)
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(theme::BODY)
-                                    .font_weight(theme::SEMIBOLD)
-                                    .text_color(colors.text)
-                                    .child(rank),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::META)
-                                    .text_color(theme::TEXT)
-                                    .child(format!("{} LP", queue.league_points)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .h(px(4.))
-                            .w_full()
-                            .rounded(px(2.))
-                            .bg(theme::RAISED)
-                            .child(
-                                div()
-                                    .h_full()
-                                    .w(relative(progress))
-                                    .rounded(px(2.))
-                                    .bg(colors.fill),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_between()
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child(wr_line)
-                            .child(format!("{}W - {}L", queue.wins, queue.losses)),
-                    )
-                    .when(queue.is_provisional, |el| {
-                        el.child(
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_4)
+        .child(rank_emblem(&queue.tier, px(56.)))
+        .child(
+            tabular(div())
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .justify_between()
+                        .child(
                             div()
-                                .text_size(theme::CAPTION)
-                                .text_color(theme::TEXT_HINT)
-                                .child(format!(
-                                    "Placements: {} games left",
-                                    queue.provisional_games_remaining
-                                )),
+                                .text_size(theme::BODY)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(colors.text)
+                                .child(rank_text(queue)),
                         )
-                    }),
-            ),
-    )
+                        .child(
+                            div()
+                                .text_size(theme::META)
+                                .text_color(theme::TEXT)
+                                .child(format!("{} LP", queue.league_points)),
+                        ),
+                )
+                .child(progress_bar(progress, colors.fill, px(4.)))
+                .child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_size(theme::META)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(wr_line)
+                        .child(format!("{}W - {}L", queue.wins, queue.losses)),
+                )
+                .when(queue.is_provisional, |el| {
+                    el.child(
+                        div()
+                            .text_size(theme::CAPTION)
+                            .text_color(theme::TEXT_HINT)
+                            .child(format!(
+                                "Placements: {} games left",
+                                queue.provisional_games_remaining
+                            )),
+                    )
+                }),
+        )
 }
 
 /// The row of a queue without a placed tier: "Unranked", plus the season's
@@ -455,7 +564,7 @@ fn unranked_row(queue: Option<&RankedQueueStats>) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_3)
+        .gap(theme::SPACE_4)
         .child(rank_emblem("", px(56.)))
         .child(
             div()
@@ -478,27 +587,106 @@ fn unranked_row(queue: Option<&RankedQueueStats>) -> Div {
         )
 }
 
-/// Tier emblem: a rounded badge tinted with the tier fill color, showing
-/// the tier's initials. Riftlight has no tier artwork of its own.
-fn rank_emblem(tier: &str, size: gpui::Pixels) -> Div {
-    let colors = theme::rank_colors(tier);
-    div()
-        .size(size)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_CARD)
-        .bg(theme::mix(theme::SURFACE, colors.fill, 0.25))
-        .border_2()
-        .border_color(colors.fill)
-        .text_size(size * 0.36)
-        .font_weight(theme::BOLD)
-        .text_color(colors.text)
-        .child(tier_initials(tier))
+/// The other queues: Ranked Flex from the client's ranked stats, then every
+/// other queue in the loaded games with its W/L there.
+fn queues_card(state: &AppState, games: &[(&MatchHistoryGame, &MatchParticipant)]) -> Div {
+    let mut rows: Vec<Div> = Vec::new();
+
+    let flex = state
+        .ranked
+        .as_ref()
+        .and_then(|r| r.queue(QUEUE_FLEX))
+        .filter(|q| q.is_ranked());
+    let flex_value = match flex {
+        Some(q) => div()
+            .text_color(theme::rank_colors(&q.tier).text)
+            .font_weight(theme::SEMIBOLD)
+            .child(format!("{} {} LP", rank_text(q), q.league_points)),
+        None if state.ranked.is_none() => skeleton(px(90.), px(14.)),
+        None => div().text_color(theme::TEXT_HINT).child("Unranked"),
+    };
+    rows.push(queue_row(
+        rank_emblem(flex.map_or("", |q| q.tier.as_str()), px(20.)).into_any_element(),
+        "Ranked Flex",
+        flex_value,
+    ));
+
+    for record in queue_records(games) {
+        rows.push(queue_row(
+            icon(icons::SWORDS, px(18.), theme::TEXT_LABEL)
+                .mx(px(1.))
+                .into_any_element(),
+            queue_name(record.queue_id),
+            div()
+                .text_color(theme::TEXT_SECONDARY)
+                .child(format!("{}W - {}L", record.wins, record.losses)),
+        ));
+    }
+
+    let last = rows.len().saturating_sub(1);
+    card().p_0().gap_0().children(
+        rows.into_iter()
+            .enumerate()
+            .map(|(i, row)| row.when(i < last, |r| r.border_b_1().border_color(theme::BORDER))),
+    )
 }
 
-// ---------------------------------------------------------------- summary
+/// A 49px row of the other queues card.
+fn queue_row(glyph: AnyElement, name: &'static str, value: Div) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(49.))
+        .px(CARD_PAD)
+        .gap(theme::SPACE_3)
+        .child(glyph)
+        .child(
+            div()
+                .flex_1()
+                .text_size(theme::BODY)
+                .text_color(theme::TEXT_SECONDARY)
+                .child(name),
+        )
+        .child(tabular(value).text_size(theme::BODY))
+}
+
+/// W/L of one queue in the loaded games.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct QueueRecord {
+    queue_id: i64,
+    wins: u32,
+    losses: u32,
+}
+
+/// W/L per queue in the loaded games, ranked queues and remakes left out,
+/// most played first (ties by queue id).
+fn queue_records(games: &[(&MatchHistoryGame, &MatchParticipant)]) -> Vec<QueueRecord> {
+    let mut by_queue: HashMap<i64, QueueRecord> = HashMap::new();
+    for (game, me) in games {
+        if game.game_duration < REMAKE_SECONDS || RANKED_QUEUE_IDS.contains(&game.queue_id) {
+            continue;
+        }
+        let r = by_queue.entry(game.queue_id).or_insert(QueueRecord {
+            queue_id: game.queue_id,
+            wins: 0,
+            losses: 0,
+        });
+        if me.stats.win {
+            r.wins += 1;
+        } else {
+            r.losses += 1;
+        }
+    }
+    let mut records: Vec<_> = by_queue.into_values().collect();
+    records.sort_by(|a, b| {
+        (b.wins + b.losses)
+            .cmp(&(a.wins + a.losses))
+            .then(a.queue_id.cmp(&b.queue_id))
+    });
+    records
+}
+
+// ---------------------------------------------------------------- champions
 
 /// Per-champion totals over the loaded games.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -509,38 +697,45 @@ struct ChampionTotals {
     kills: i64,
     deaths: i64,
     assists: i64,
+    cs: i64,
+    seconds: u64,
+    /// The role played most often, when the client reported lanes.
+    role: Option<Role>,
+}
+
+impl ChampionTotals {
+    fn win_rate(&self) -> f64 {
+        win_rate(i64::from(self.wins), i64::from(self.games)).unwrap_or(0.0)
+    }
+
+    fn kda(&self) -> Option<f64> {
+        kda_ratio(self.kills, self.deaths, self.assists)
+    }
+
+    fn cs_per_minute(&self) -> f64 {
+        per_minute(self.cs, self.seconds).unwrap_or(0.0)
+    }
 }
 
 /// Totals over the loaded games, remakes excluded.
 #[derive(Debug, Clone, Default, PartialEq)]
-struct Summary {
+struct Totals {
     games: u32,
-    wins: u32,
-    kills: i64,
-    deaths: i64,
-    assists: i64,
-    cs: i64,
-    seconds: u64,
     /// Most played first; ties by more wins, then champion id.
     champions: Vec<ChampionTotals>,
 }
 
-impl Summary {
-    fn from_games(games: &[(&MatchHistoryGame, &MatchParticipant)]) -> Summary {
-        let mut summary = Summary::default();
+impl Totals {
+    fn from_games(games: &[(&MatchHistoryGame, &MatchParticipant)]) -> Totals {
+        let mut totals = Totals::default();
         let mut champions: HashMap<i64, ChampionTotals> = HashMap::new();
+        let mut roles: HashMap<(i64, Role), u32> = HashMap::new();
         for (game, me) in games {
             if game.game_duration < REMAKE_SECONDS {
                 continue;
             }
             let s = &me.stats;
-            summary.games += 1;
-            summary.wins += u32::from(s.win);
-            summary.kills += s.kills;
-            summary.deaths += s.deaths;
-            summary.assists += s.assists;
-            summary.cs += s.cs();
-            summary.seconds += game.game_duration;
+            totals.games += 1;
             let c = champions
                 .entry(me.champion_id)
                 .or_insert_with(|| ChampionTotals {
@@ -552,92 +747,118 @@ impl Summary {
             c.kills += s.kills;
             c.deaths += s.deaths;
             c.assists += s.assists;
+            c.cs += s.cs();
+            c.seconds += game.game_duration;
+            if let Some(role) = lane_role(&me.timeline.lane, &me.timeline.role) {
+                *roles.entry((me.champion_id, role)).or_default() += 1;
+            }
         }
         let mut champions: Vec<_> = champions.into_values().collect();
+        for c in &mut champions {
+            c.role = Role::ALL
+                .into_iter()
+                .filter_map(|r| roles.get(&(c.champion_id, r)).map(|n| (r, *n)))
+                .max_by_key(|(_, n)| *n)
+                .map(|(r, _)| r);
+        }
         champions.sort_by(|a, b| {
             b.games
                 .cmp(&a.games)
                 .then(b.wins.cmp(&a.wins))
                 .then(a.champion_id.cmp(&b.champion_id))
         });
-        summary.champions = champions;
-        summary
-    }
-
-    fn cs_per_minute(&self) -> Option<f64> {
-        (self.seconds > 0).then(|| self.cs as f64 / (self.seconds as f64 / 60.0))
+        totals.champions = champions;
+        totals
     }
 }
 
-fn summary_card(state: &AppState, entity: &Entity<AppState>, summary: &Summary) -> Div {
-    let card = card().child(section_header("Recent performance"));
-    if state.match_history.is_none() {
-        return card.child(skeleton(LEFT_COLUMN - theme::SPACE_4 * 2., px(56.)));
+/// Role from the LCU match history timeline (`lane` `MIDDLE`, `role`
+/// `DUO_SUPPORT`, ...). `None` for `NONE` and unknown values.
+fn lane_role(lane: &str, role: &str) -> Option<Role> {
+    match lane.to_ascii_uppercase().as_str() {
+        "TOP" => Some(Role::Top),
+        "JUNGLE" => Some(Role::Jungle),
+        "MID" | "MIDDLE" => Some(Role::Middle),
+        "BOT" | "BOTTOM" if role.to_ascii_uppercase().contains("SUPPORT") => Some(Role::Utility),
+        "BOT" | "BOTTOM" => Some(Role::Bottom),
+        _ => None,
     }
-    if summary.games == 0 {
+}
+
+/// The Champion Performance card: 50px rows and a "Show More" footer that
+/// expands the list in place.
+fn champion_card(
+    state: &AppState,
+    entity: &Entity<AppState>,
+    page: &WeakEntity<HomePage>,
+    totals: &Totals,
+    show_all: bool,
+) -> Div {
+    let title = div()
+        .px(CARD_PAD)
+        .pt(CARD_PAD)
+        .pb(theme::SPACE_2)
+        .child(section_header("Champion Performance"));
+    let card = card().p_0().gap_0().child(title);
+    if state.match_history.is_none() {
+        return card.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_2)
+                .px(CARD_PAD)
+                .pb(CARD_PAD)
+                .children((0..CHAMPIONS_COLLAPSED).map(|_| skeleton(px(280.), px(42.)))),
+        );
+    }
+    if totals.champions.is_empty() {
         return card.child(empty_state("No finished games loaded."));
     }
 
-    let losses = summary.games - summary.wins;
-    let wr = win_rate(i64::from(summary.wins), i64::from(summary.games)).unwrap_or(0.0);
-    let n = f64::from(summary.games);
-    let averages = format!(
-        "{:.1} / {:.1} / {:.1} average over {} games, {}W {}L",
-        summary.kills as f64 / n,
-        summary.deaths as f64 / n,
-        summary.assists as f64 / n,
-        summary.games,
-        summary.wins,
-        losses,
-    );
-
-    let champions = summary
-        .champions
-        .iter()
-        .take(MOST_PLAYED)
-        .enumerate()
-        .map(|(i, c)| champion_row(state, entity, i, c));
+    let shown = if show_all {
+        totals.champions.len()
+    } else {
+        CHAMPIONS_COLLAPSED
+    };
+    let more = totals.champions.len() > CHAMPIONS_COLLAPSED;
+    let page = page.clone();
+    let footer = div()
+        .id("home-champ-more")
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(34.))
+        .px(CARD_PAD)
+        .border_t_1()
+        .border_color(theme::BORDER)
+        .cursor_pointer()
+        .text_size(theme::META)
+        .text_color(theme::TEXT_SECONDARY)
+        .hover(|s| s.bg(theme::RAISED).text_color(theme::TEXT))
+        .on_click(move |_, _, cx| {
+            set_page(&page, cx, |p| p.show_all_champions = !p.show_all_champions)
+        })
+        .child(if show_all { "Show Less" } else { "Show More" })
+        .child(
+            icon(icons::CARET_DOWN, px(14.), theme::TEXT_LABEL).when(show_all, |s| {
+                s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
+            }),
+        );
 
     card.child(
-        div()
-            .flex()
-            .gap(theme::SPACE_2)
-            .child(stat_pill("Win rate", format!("{wr:.0}%")).flex_1())
-            .child(
-                stat_pill(
-                    "KDA",
-                    kda_text(summary.kills, summary.deaths, summary.assists),
-                )
-                .flex_1(),
-            )
-            .child(
-                stat_pill(
-                    "CS/min",
-                    summary
-                        .cs_per_minute()
-                        .map_or_else(|| "--".to_owned(), |v| format!("{v:.1}")),
-                )
-                .flex_1(),
-            ),
+        div().flex().flex_col().pb(theme::SPACE_2).children(
+            totals
+                .champions
+                .iter()
+                .take(shown)
+                .enumerate()
+                .map(|(i, c)| champion_row(state, entity, i, c)),
+        ),
     )
-    .child(
-        div()
-            .text_size(theme::CAPTION)
-            .text_color(theme::TEXT_SECONDARY)
-            .child(averages),
-    )
-    .child(
-        div()
-            .pt(theme::SPACE_1)
-            .text_size(theme::MICRO)
-            .font_weight(theme::SEMIBOLD)
-            .text_color(theme::TEXT_LABEL)
-            .child("MOST PLAYED"),
-    )
-    .child(div().flex().flex_col().children(champions))
+    .when(more, |el| el.child(footer))
 }
 
-/// A most played champion. Clicking it opens the champion's build page.
+/// One Champion Performance row. Clicking it opens the champion's build.
 fn champion_row(
     state: &AppState,
     entity: &Entity<AppState>,
@@ -648,29 +869,49 @@ fn champion_row(
         .champion_name(c.champion_id)
         .unwrap_or("Unknown")
         .to_owned();
-    let wr = win_rate(i64::from(c.wins), i64::from(c.games)).unwrap_or(0.0);
-    let ratio = kda_ratio(c.kills, c.deaths, c.assists);
+    let wr = c.win_rate();
     let entity = entity.clone();
-    let champion_id = c.champion_id;
+    let (champion_id, role) = (c.champion_id, c.role);
+
+    let portrait = div()
+        .relative()
+        .flex_none()
+        .size(px(40.))
+        .child(champion_icon(
+            state.champion_image(c.champion_id),
+            &name,
+            px(40.),
+        ))
+        .when_some(role, |el, role| {
+            el.child(
+                div()
+                    .absolute()
+                    .right(px(-2.))
+                    .bottom(px(-2.))
+                    .size(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(4.))
+                    .bg(theme::SHADE10)
+                    .child(role_icon(Some(role), px(12.), theme::TEXT)),
+            )
+        });
+
     div()
         .id(("home-champ", index))
         .flex()
         .items_center()
-        .gap(theme::SPACE_2)
-        .py(theme::SPACE_1)
-        .px(theme::SPACE_1)
-        .rounded(theme::RADIUS_SMALL)
+        .gap(theme::SPACE_3)
+        .h(theme::LIST_ROW_HEIGHT)
+        .px(CARD_PAD)
         .cursor_pointer()
-        .hover(|s| s.bg(theme::HOVER))
+        .hover(|s| s.bg(theme::RAISED))
         .tooltip(tooltip(format!("Open the {name} build")))
         .on_click(move |_, _, cx| {
-            entity.update(cx, |s, cx| s.open_champion(champion_id, None, cx));
+            entity.update(cx, |s, cx| s.open_champion(champion_id, role, cx));
         })
-        .child(champion_icon(
-            state.champion_image(c.champion_id),
-            &name,
-            px(32.),
-        ))
+        .child(portrait)
         .child(
             div()
                 .flex()
@@ -679,38 +920,189 @@ fn champion_row(
                 .min_w_0()
                 .child(
                     div()
-                        .truncate()
                         .text_size(theme::BODY)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
-                        .child(name),
-                )
-                .child(
-                    div()
-                        .text_size(theme::CAPTION)
-                        .text_color(kda_color(ratio))
-                        .child(format!("{} KDA", kda_text(c.kills, c.deaths, c.assists))),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_end()
-                .child(
-                    div()
-                        .text_size(theme::BODY)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(win_rate_color(wr))
-                        .child(format!("{wr:.0}%")),
+                        .child(truncate_chars(&name, 18)),
                 )
                 .child(
                     div()
                         .text_size(theme::CAPTION)
                         .text_color(theme::TEXT_SECONDARY)
-                        .child(format!("{}W {}L", c.wins, c.games - c.wins)),
+                        .child(format!("{} KDA", kda_text(c.kda()))),
                 ),
         )
+        .child(
+            tabular(div())
+                .flex()
+                .flex_col()
+                .items_end()
+                .text_size(theme::CAPTION)
+                .child(
+                    div()
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(win_rate_color(wr))
+                        .child(format!("{wr:.1}% WR")),
+                )
+                .child(div().text_color(theme::TEXT_SECONDARY).child(format!(
+                    "{}W - {}L",
+                    c.wins,
+                    c.games - c.wins
+                ))),
+        )
+}
+
+// ---------------------------------------------------------------- champion pool
+
+/// The Champion Pool tab: champions of the loaded games as a sortable table.
+fn pool_card(
+    state: &AppState,
+    entity: &Entity<AppState>,
+    page: &WeakEntity<HomePage>,
+    totals: &Totals,
+    sort: (usize, bool),
+) -> Div {
+    let title = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .p(theme::SPACE_4)
+        .child(section_header("Champion Pool"))
+        .when(totals.games > 0, |el| {
+            el.child(micro_text(format!("Last {} games", totals.games)))
+        });
+    let card = card().p_0().gap_0().child(title);
+    if state.match_history.is_none() {
+        return card.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_2)
+                .p(theme::SPACE_4)
+                .children((0..5).map(|_| skeleton(px(480.), px(43.)).w_full())),
+        );
+    }
+    if totals.champions.is_empty() {
+        return card.child(empty_state("No finished games loaded."));
+    }
+
+    let columns = [
+        TableColumn::flex("Champion"),
+        TableColumn::fixed("Games", px(110.)),
+        TableColumn::fixed("Win Rate", px(130.)),
+        TableColumn::fixed("KDA", px(130.)),
+        TableColumn::fixed("CS/Min", px(110.)),
+    ];
+    let page = page.clone();
+    let on_sort: SortHandler = Rc::new(move |column, _, cx| {
+        set_page(&page, cx, |p| {
+            p.pool_sort = if p.pool_sort.0 == column {
+                (column, !p.pool_sort.1)
+            } else {
+                (column, column != POOL_CHAMPION)
+            };
+        })
+    });
+
+    let mut champions = totals.champions.clone();
+    sort_pool(&mut champions, sort, |id| {
+        state.champion_name(id).unwrap_or("").to_owned()
+    });
+
+    let last = champions.len().saturating_sub(1);
+    let rows = champions.iter().enumerate().map(|(i, c)| {
+        let name = state
+            .champion_name(c.champion_id)
+            .unwrap_or("Unknown")
+            .to_owned();
+        let wr = c.win_rate();
+        let kda = c.kda();
+        let entity = entity.clone();
+        let (champion_id, role) = (c.champion_id, c.role);
+        let cells: [AnyElement; 5] = [
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_3)
+                .child(champion_icon(
+                    state.champion_image(c.champion_id),
+                    &name,
+                    px(32.),
+                ))
+                .child(
+                    div()
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(name),
+                )
+                .into_any_element(),
+            cell_text(c.games.to_string(), theme::TEXT),
+            cell_text(format!("{wr:.1}%"), win_rate_color(wr)),
+            cell_text(kda_text(kda), kda_color(kda)),
+            cell_text(format!("{:.1}", c.cs_per_minute()), theme::TEXT),
+        ];
+        table_row(("home-pool-row", i), &columns, cells)
+            .when(i == last, |r| r.border_b_0())
+            .cursor_pointer()
+            .on_click(move |_, _, cx| {
+                entity.update(cx, |s, cx| s.open_champion(champion_id, role, cx));
+            })
+    });
+
+    card.child(table_header(
+        "home-pool-head",
+        &columns,
+        Some(sort),
+        Some(on_sort),
+    ))
+    .children(rows)
+}
+
+/// A `body` table cell.
+fn cell_text(text: String, color: Rgba) -> AnyElement {
+    div()
+        .text_size(theme::BODY)
+        .text_color(color)
+        .child(text)
+        .into_any_element()
+}
+
+/// Sorts Champion Pool rows by `(column, descending)`. Ties keep the most
+/// played order. `name` looks up a champion name for the name column.
+fn sort_pool(
+    champions: &mut [ChampionTotals],
+    (column, descending): (usize, bool),
+    name: impl Fn(i64) -> String,
+) {
+    let key = |c: &ChampionTotals| -> f64 {
+        match column {
+            POOL_GAMES => f64::from(c.games),
+            POOL_WR => c.win_rate(),
+            // A deathless record sorts above every ratio.
+            POOL_KDA => c.kda().unwrap_or(f64::MAX),
+            POOL_CS => c.cs_per_minute(),
+            _ => 0.0,
+        }
+    };
+    champions.sort_by(|a, b| {
+        let order = if column == POOL_CHAMPION {
+            name(a.champion_id).cmp(&name(b.champion_id))
+        } else {
+            key(a).total_cmp(&key(b))
+        };
+        if descending { order.reverse() } else { order }
+    });
+}
+
+// ---------------------------------------------------------------- lp history
+
+/// The LP History tab. The client reports only the current standing, so
+/// there is no history to draw yet.
+fn lp_history_card() -> Div {
+    card().child(section_header("LP History")).child(
+        empty_state("No LP history yet. Riftlight only has your current standing.").min_h(px(280.)),
+    )
 }
 
 // ---------------------------------------------------------------- end of game
@@ -734,123 +1126,394 @@ fn eog_won(eog: &EogStatsBlock, me: &EogPlayer) -> Option<bool> {
         .map(|t| t.is_winning_team)
 }
 
-fn end_of_game_card(state: &AppState, eog: &EogStatsBlock, now: u64) -> Div {
-    let card = card().child(section_header("Last game"));
+/// K/D/A, gold and damage of one end of game player.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct EogLine {
+    kills: i64,
+    deaths: i64,
+    assists: i64,
+    cs: i64,
+    gold: i64,
+    damage: i64,
+}
+
+impl EogLine {
+    fn of(p: &EogPlayer) -> EogLine {
+        let stat = |key: &str| p.stat(key).unwrap_or(0);
+        EogLine {
+            kills: stat("CHAMPIONS_KILLED"),
+            deaths: stat("NUM_DEATHS"),
+            assists: stat("ASSISTS"),
+            cs: stat("MINIONS_KILLED") + stat("NEUTRAL_MINIONS_KILLED"),
+            gold: stat("GOLD_EARNED"),
+            damage: stat("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"),
+        }
+    }
+
+    fn add(self, o: EogLine) -> EogLine {
+        EogLine {
+            kills: self.kills + o.kills,
+            deaths: self.deaths + o.deaths,
+            assists: self.assists + o.assists,
+            cs: self.cs + o.cs,
+            gold: self.gold + o.gold,
+            damage: self.damage + o.damage,
+        }
+    }
+}
+
+/// Kill participation in percent: the player's kills and assists over the
+/// team's kills. `None` when the team has no kills.
+fn kill_participation(me: EogLine, team: EogLine) -> Option<f64> {
+    (team.kills > 0).then(|| (me.kills + me.assists) as f64 * 100.0 / team.kills as f64)
+}
+
+/// Column widths of the end of game team table.
+const EOG_CHAMP: gpui::Pixels = px(72.);
+const EOG_ITEMS: gpui::Pixels = px(166.);
+const EOG_KDA: gpui::Pixels = px(88.);
+const EOG_CS: gpui::Pixels = px(72.);
+const EOG_DAMAGE: gpui::Pixels = px(96.);
+
+/// The last game in the match detail style: a header with the portrait,
+/// result and queue line, then a table per team.
+fn end_of_game_card(state: &AppState, eog: &EogStatsBlock) -> Div {
+    let card = card().p_0().gap_0();
     let Some(me) = eog_me(eog) else {
-        return card.child(empty_state("The client sent no stats for the last game."));
+        return card.child(
+            div()
+                .p(theme::SPACE_4)
+                .child(section_header("Last game"))
+                .child(empty_state("The client sent no stats for the last game.")),
+        );
     };
-    let seconds = u64::try_from(eog.game_length).unwrap_or(0);
-    let outcome = if seconds > 0 && seconds < REMAKE_SECONDS {
-        Some(Outcome::Remake)
-    } else {
-        eog_won(eog, me).map(Outcome::from_win)
-    };
-    let name = if me.champion_name.is_empty() {
+    let outcome = eog_won(eog, me).map(|won| Outcome::new(won, eog.game_length));
+    let color = outcome.map_or(theme::NEUTRAL, Outcome::color);
+    let name = eog_champion_name(state, me);
+
+    let mut meta = div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .text_size(theme::BODY)
+        .text_color(theme::TEXT_SECONDARY);
+    let parts = [
+        eog_queue_name(eog),
+        format_duration(eog.game_length),
+        time_ago(eog.end_of_game_timestamp),
+    ];
+    for (i, part) in parts.into_iter().filter(|s| !s.is_empty()).enumerate() {
+        if i > 0 {
+            meta = meta.child(div().size(px(4.)).rounded_full().bg(theme::TEXT_HINT));
+        }
+        meta = meta.child(part);
+    }
+
+    let header = div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_4)
+        .p(theme::SPACE_4)
+        .child(
+            div()
+                .flex_none()
+                .size(px(68.))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(color)
+                .overflow_hidden()
+                .child(champion_icon(
+                    state.champion_image(me.champion_id),
+                    &name,
+                    px(64.),
+                )),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(theme::TITLE)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(outcome.map_or("Game over", Outcome::label)),
+                )
+                .child(meta),
+        )
+        .child(micro_text("Last game"));
+
+    let mut teams: Vec<_> = eog.teams.iter().filter(|t| !t.players.is_empty()).collect();
+    teams.sort_by_key(|t| t.team_id);
+    let max_damage = teams
+        .iter()
+        .flat_map(|t| &t.players)
+        .map(|p| EogLine::of(p).damage)
+        .max()
+        .unwrap_or(0);
+
+    card.child(header).children(teams.into_iter().map(|team| {
+        let lines: Vec<EogLine> = team.players.iter().map(EogLine::of).collect();
+        let total = lines.iter().fold(EogLine::default(), |a, l| a.add(*l));
+        let side = if team.team_id == 200 {
+            theme::RED
+        } else {
+            theme::BLUE
+        };
+        let label = if team.team_id == 200 {
+            "Red Team"
+        } else {
+            "Blue Team"
+        };
+        div()
+            .flex()
+            .flex_col()
+            .child(eog_team_header(label, side, total))
+            .children(
+                team.players
+                    .iter()
+                    .zip(lines)
+                    .enumerate()
+                    .map(|(i, (p, line))| {
+                        eog_player_row(state, team.team_id, i, p, line, total, max_damage, side)
+                            .when(i + 1 == team.players.len(), |r| r.border_b_0())
+                    }),
+            )
+    }))
+}
+
+/// Champion name of an end of game player, from the block or static data.
+fn eog_champion_name(state: &AppState, p: &EogPlayer) -> String {
+    if p.champion_name.is_empty() {
         state
-            .champion_name(me.champion_id)
+            .champion_name(p.champion_id)
             .unwrap_or("Unknown")
             .to_owned()
     } else {
-        me.champion_name.clone()
+        p.champion_name.clone()
+    }
+}
+
+/// The 34px header of a team table: team name in the side color, then
+/// total gold, K/D/A and damage over their columns.
+fn eog_team_header(label: &'static str, side: Rgba, total: EogLine) -> Div {
+    tabular(div())
+        .flex()
+        .items_center()
+        .h(theme::TABLE_HEADER_HEIGHT)
+        .px(theme::SPACE_4)
+        .gap(theme::SPACE_3)
+        .bg(theme::RAISED)
+        .text_size(theme::META)
+        .text_color(theme::TEXT_SECONDARY)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::BODY)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(side)
+                .child(label),
+        )
+        .child(
+            div()
+                .w(EOG_ITEMS)
+                .flex_none()
+                .text_color(theme::YELLOW)
+                .child(format!("{} gold", format_count(total.gold))),
+        )
+        .child(
+            div()
+                .w(EOG_KDA)
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(format!(
+                    "{} / {} / {}",
+                    total.kills, total.deaths, total.assists
+                )),
+        )
+        .child(div().w(EOG_CS).flex_none())
+        .child(
+            div()
+                .w(EOG_DAMAGE)
+                .flex_none()
+                .flex()
+                .justify_end()
+                .child(format!("{} DMG", format_count(total.damage))),
+        )
+}
+
+/// A 47px player row of a team table.
+#[allow(clippy::too_many_arguments)]
+fn eog_player_row(
+    state: &AppState,
+    team_id: i64,
+    index: usize,
+    p: &EogPlayer,
+    line: EogLine,
+    team: EogLine,
+    max_damage: i64,
+    side: Rgba,
+) -> Div {
+    let champion = eog_champion_name(state, p);
+    let name = [&p.riot_id_game_name, &p.summoner_name]
+        .into_iter()
+        .find(|n| !n.is_empty())
+        .cloned()
+        .unwrap_or_else(|| champion.clone());
+    let ratio = kda_ratio(line.kills, line.deaths, line.assists);
+    let kp = kill_participation(line, team).map_or_else(|| "--".to_owned(), |v| format!("{v:.0}%"));
+    let damage_share = if max_damage > 0 {
+        line.damage as f32 / max_damage as f32
+    } else {
+        0.0
     };
-    let stat = |key: &str| me.stat(key).unwrap_or(0);
-    let (kills, deaths, assists) = (
-        stat("CHAMPIONS_KILLED"),
-        stat("NUM_DEATHS"),
-        stat("ASSISTS"),
-    );
-    let cs = stat("MINIONS_KILLED") + stat("NEUTRAL_MINIONS_KILLED");
-    let ratio = kda_ratio(kills, deaths, assists);
-    let ended = u64::try_from(eog.end_of_game_timestamp).unwrap_or(0);
-    let meta = [
-        eog_queue_name(eog),
-        format_duration(seconds),
-        time_ago(ended, now),
-    ]
-    .into_iter()
-    .filter(|s| !s.is_empty())
-    .collect::<Vec<_>>()
-    .join("  ·  ");
-    let color = outcome.map_or(theme::TEXT_SECONDARY, Outcome::color);
+    let small = px(16.);
+    let perk = |key: &str| p.stat(key).unwrap_or(0);
 
-    let items: Vec<i64> = me.items.iter().copied().take(7).collect();
+    let portrait = div()
+        .id(("home-eog-champ", team_id as usize * 10 + index))
+        .relative()
+        .flex_none()
+        .size(px(30.))
+        .tooltip(tooltip(champion.clone()))
+        .child(avatar(
+            state.champion_image(p.champion_id),
+            &champion,
+            px(30.),
+        ))
+        .child(
+            tabular(div())
+                .absolute()
+                .left(px(-4.))
+                .bottom(px(-3.))
+                .px(px(3.))
+                .rounded(px(4.))
+                .bg(theme::SHADE10)
+                .text_size(px(10.))
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT)
+                .child(p.level.to_string()),
+        );
+    let loadout = div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .flex()
+                .gap(px(2.))
+                .child(item_icon(state.spell_image(p.spell1_id), small))
+                .child(rune_icon(state.rune_image(perk("PERK0")), small)),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(2.))
+                .child(item_icon(state.spell_image(p.spell2_id), small))
+                .child(rune_icon(state.rune_image(perk("PERK_SUB_STYLE")), small)),
+        );
 
-    card.child(
-        div()
+    let items = div().flex().gap(px(2.)).children((0..7).map(|i| {
+        let id = p.items.get(i).copied().unwrap_or(0);
+        item_icon(state.item_image(id), px(22.))
+    }));
+
+    let two_line = |top: String, top_color: Rgba, bottom: String, bottom_color: Rgba| {
+        tabular(div())
             .flex()
+            .flex_col()
             .items_center()
-            .gap(theme::SPACE_4)
             .child(
                 div()
-                    .flex_none()
-                    .rounded(px(8.))
-                    .border_2()
-                    .border_color(color)
-                    .child(champion_icon(
-                        state.champion_image(me.champion_id),
-                        &name,
-                        px(52.),
-                    )),
+                    .text_size(theme::BODY)
+                    .text_color(top_color)
+                    .child(top),
             )
             .child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(theme::SPACE_1)
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(theme::SPACE_2)
-                            .child(
-                                div()
-                                    .text_size(theme::HEADING)
-                                    .font_weight(theme::SEMIBOLD)
-                                    .text_color(color)
-                                    .child(outcome.map_or("Game over", Outcome::label)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::BODY)
-                                    .text_color(theme::TEXT)
-                                    .child(name),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child(meta),
-                    ),
+                    .text_size(theme::CAPTION)
+                    .text_color(bottom_color)
+                    .child(bottom),
             )
-            .child(stat_pair(
-                format!("{kills} / {deaths} / {assists}"),
-                theme::TEXT,
-                format!("{} KDA", kda_text(kills, deaths, assists)),
-                kda_color(ratio),
-            ))
-            .child(stat_pair(
-                format!("{cs} CS"),
-                theme::TEXT,
-                per_minute(cs, seconds).map_or_else(String::new, |v| format!("{v:.1}/min")),
-                theme::TEXT_SECONDARY,
-            ))
-            .child(stat_pair(
-                format_thousands(stat("GOLD_EARNED")),
-                theme::YELLOW,
-                "Gold".to_owned(),
-                theme::TEXT_SECONDARY,
-            ))
-            .child(stat_pair(
-                format_thousands(stat("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS")),
-                theme::TEXT,
-                "Damage".to_owned(),
-                theme::TEXT_SECONDARY,
-            ))
-            .child(items_grid(state, "home-eog-item", 0, &items)),
-    )
+    };
+
+    div()
+        .flex()
+        .items_center()
+        .h(px(47.))
+        .px(theme::SPACE_4)
+        .gap(theme::SPACE_3)
+        .border_b_1()
+        .border_color(theme::BORDER)
+        .when(p.is_local_player, |el| {
+            el.bg(theme::mix(theme::SURFACE, theme::YELLOW, 0.06))
+        })
+        .child(
+            div()
+                .w(EOG_CHAMP)
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_2)
+                .child(portrait)
+                .child(loadout),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_size(theme::BODY)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(if p.is_local_player {
+                    theme::YELLOW
+                } else {
+                    theme::TEXT
+                })
+                .child(truncate_chars(&name, 16)),
+        )
+        .child(div().w(EOG_ITEMS).flex_none().child(items))
+        .child(div().w(EOG_KDA).flex_none().child(two_line(
+            format!("{} / {} / {}", line.kills, line.deaths, line.assists),
+            theme::TEXT,
+            format!("{} KDA", kda_text(ratio)),
+            if ratio.is_none_or(|k| k >= 5.0) {
+                theme::YELLOW
+            } else {
+                theme::TEXT_SECONDARY
+            },
+        )))
+        .child(div().w(EOG_CS).flex_none().child(two_line(
+            format!("{} CS", line.cs),
+            theme::TEXT,
+            format!("{kp} KP"),
+            theme::TEXT_SECONDARY,
+        )))
+        .child(
+            tabular(div())
+                .w(EOG_DAMAGE)
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(format_count(line.damage)),
+                )
+                .child(
+                    div()
+                        .w(px(70.))
+                        .child(progress_bar(damage_share, side, px(4.))),
+                ),
+        )
 }
 
 // ---------------------------------------------------------------- match history
@@ -880,299 +1543,40 @@ fn my_games<'a>(
     games
 }
 
-fn match_history_card(
+/// The match cards of the right column: skeleton cards while loading, an
+/// empty card without games.
+fn match_cards(
     state: &AppState,
+    summoner: &Summoner,
     games: &[(&MatchHistoryGame, &MatchParticipant)],
-    now: u64,
-) -> Div {
-    let title = if games.is_empty() {
-        "Recent games".to_owned()
-    } else {
-        format!("Recent games ({})", games.len())
-    };
-    let card = card().child(section_header(title));
+) -> Vec<AnyElement> {
     if state.match_history.is_none() {
-        return card.children((0..3).map(|_| skeleton(px(480.), px(72.)).w_full()));
+        return (0..3)
+            .map(|_| {
+                skeleton(px(480.), px(140.))
+                    .w_full()
+                    .rounded(theme::RADIUS_CARD)
+                    .into_any_element()
+            })
+            .collect();
     }
-    if games.is_empty() {
-        return card.child(empty_state("No games in your match history yet."));
+    let cards: Vec<AnyElement> = games
+        .iter()
+        .filter_map(|(game, _)| MatchSummary::from_lcu(game, &summoner.puuid))
+        .enumerate()
+        .map(|(i, m)| match_row(("home-match", i), &m, state).into_any_element())
+        .collect();
+    if cards.is_empty() {
+        return vec![
+            card()
+                .child(empty_state("No games in your match history yet."))
+                .into_any_element(),
+        ];
     }
-    card.gap(theme::SPACE_2).children(
-        games
-            .iter()
-            .enumerate()
-            .map(|(i, (game, me))| match_row(state, i, game, me, now)),
-    )
-}
-
-fn match_row(
-    state: &AppState,
-    index: usize,
-    game: &MatchHistoryGame,
-    me: &MatchParticipant,
-    now: u64,
-) -> Div {
-    let s = &me.stats;
-    let outcome = if game.game_duration < REMAKE_SECONDS {
-        Outcome::Remake
-    } else {
-        Outcome::from_win(s.win)
-    };
-    let color = outcome.color();
-    let name = state
-        .champion_name(me.champion_id)
-        .unwrap_or("Unknown")
-        .to_owned();
-    let ratio = kda_ratio(s.kills, s.deaths, s.assists);
-    let ended = game.game_creation + game.game_duration * 1000;
-    let when = [format_duration(game.game_duration), time_ago(ended, now)]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("  ·  ");
-
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_3)
-        .py(theme::SPACE_2)
-        .pl(theme::SPACE_3)
-        .pr(theme::SPACE_3)
-        .rounded(theme::RADIUS_SMALL)
-        .bg(theme::mix(theme::SURFACE, color, 0.08))
-        .border_l_4()
-        .border_color(color)
-        .child(champion_icon(
-            state.champion_image(me.champion_id),
-            &name,
-            px(48.),
-        ))
-        // Result, queue, duration and age.
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .w(px(128.))
-                .child(
-                    div()
-                        .text_size(theme::BODY)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(color)
-                        .child(outcome.label()),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(theme::META)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(queue_name(game.queue_id, &game.game_mode)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(theme::CAPTION)
-                        .text_color(theme::TEXT_HINT)
-                        .child(when),
-                ),
-        )
-        // Summoner spells and runes.
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(square_icon(state.spell_image(me.spell1_id), px(20.)))
-                        .child(square_icon(state.spell_image(me.spell2_id), px(20.))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(2.))
-                        .child(rune_icon(
-                            (s.perk0 > 0).then(|| state.rune_image(s.perk0)).flatten(),
-                            px(20.),
-                        ))
-                        .child(rune_icon(
-                            (s.perk_sub_style > 0)
-                                .then(|| state.rune_image(s.perk_sub_style))
-                                .flatten(),
-                            px(16.),
-                        )),
-                ),
-        )
-        // K/D/A and ratio.
-        .child(div().flex_1().min_w_0().child(stat_pair(
-            format!("{} / {} / {}", s.kills, s.deaths, s.assists),
-            theme::TEXT,
-            format!("{} KDA", kda_text(s.kills, s.deaths, s.assists)),
-            kda_color(ratio),
-        )))
-        // CS.
-        .child(
-            div().flex_none().w(px(76.)).child(stat_pair(
-                format!("{} CS", s.cs()),
-                theme::TEXT,
-                per_minute(s.cs(), game.game_duration)
-                    .map_or_else(String::new, |v| format!("{v:.1}/min")),
-                theme::TEXT_SECONDARY,
-            )),
-        )
-        .child(items_grid(state, "home-item", index * 8 + 8, &s.items()))
-}
-
-// ---------------------------------------------------------------- shared pieces
-
-/// A value over a smaller detail line.
-fn stat_pair(value: String, value_color: Rgba, detail: String, detail_color: Rgba) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .child(
-            div()
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(value_color)
-                .child(value),
-        )
-        .child(
-            div()
-                .text_size(theme::CAPTION)
-                .text_color(detail_color)
-                .child(detail),
-        )
-}
-
-/// A square (summoner spell) icon with an empty raised slot for `None`.
-fn square_icon(path: Option<std::path::PathBuf>, size: gpui::Pixels) -> AnyElement {
-    match path {
-        Some(path) => gpui::img(path)
-            .size(size)
-            .flex_none()
-            .rounded(px(4.))
-            .into_any_element(),
-        None => div()
-            .size(size)
-            .flex_none()
-            .rounded(px(4.))
-            .bg(theme::RAISED)
-            .into_any_element(),
-    }
-}
-
-/// Items as in game: two rows of three, the trinket (seventh slot) to the
-/// right. Each filled slot has its item name as a tooltip. `id_base` keeps
-/// element ids unique across rows.
-fn items_grid(state: &AppState, id: &'static str, id_base: usize, items: &[i64]) -> Div {
-    let size = px(24.);
-    let slot = |i: usize| -> AnyElement {
-        let item = items.get(i).copied().unwrap_or(0);
-        if item <= 0 {
-            return item_icon(None, size);
-        }
-        let name: SharedString = state
-            .static_data
-            .as_ref()
-            .and_then(|d| d.item(item))
-            .map_or_else(|| format!("Item {item}"), |it| it.name.clone())
-            .into();
-        div()
-            .id((id, id_base + i))
-            .flex_none()
-            .tooltip(tooltip(name))
-            .child(item_icon(state.item_image(item), size))
-            .into_any_element()
-    };
-    let row = |range: std::ops::Range<usize>| div().flex().gap(px(2.)).children(range.map(slot));
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(4.))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(row(0..3))
-                .child(row(3..6)),
-        )
-        .child(slot(6))
-}
-
-/// Result of a game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
-    Win,
-    Loss,
-    Remake,
-}
-
-impl Outcome {
-    fn from_win(win: bool) -> Outcome {
-        if win { Outcome::Win } else { Outcome::Loss }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Outcome::Win => "Victory",
-            Outcome::Loss => "Defeat",
-            Outcome::Remake => "Remake",
-        }
-    }
-
-    fn color(self) -> Rgba {
-        match self {
-            Outcome::Win => theme::WIN,
-            Outcome::Loss => theme::LOSS,
-            Outcome::Remake => theme::NEUTRAL,
-        }
-    }
+    cards
 }
 
 // ---------------------------------------------------------------- pure helpers
-
-/// Display name of a queue id, from Riot's `queues.json`
-/// (static.developer.riotgames.com/docs/lol/queues.json). Unknown ids fall
-/// back to the game mode, then to "Queue <id>".
-fn queue_name(queue_id: i64, game_mode: &str) -> String {
-    let name = match queue_id {
-        0 => "Custom",
-        400 => "Normal Draft",
-        420 => "Ranked Solo/Duo",
-        430 => "Normal Blind",
-        440 => "Ranked Flex",
-        450 => "ARAM",
-        480 => "Swiftplay",
-        490 => "Quickplay",
-        700 => "Clash",
-        720 => "ARAM Clash",
-        830 | 870 => "Co-op vs AI Intro",
-        840 | 880 => "Co-op vs AI Beginner",
-        850 | 890 => "Co-op vs AI Intermediate",
-        900 | 1010 => "ARURF",
-        920 => "Poro King",
-        1020 => "One for All",
-        1300 => "Nexus Blitz",
-        1400 => "Ultimate Spellbook",
-        1700 | 1710 => "Arena",
-        1810..=1840 => "Swarm",
-        1900 => "Pick URF",
-        2000..=2020 => "Tutorial",
-        2300 => "Brawl",
-        2400 => "ARAM: Mayhem",
-        _ => return game_mode_name(game_mode).unwrap_or_else(|| format!("Queue {queue_id}")),
-    };
-    name.to_owned()
-}
 
 /// Display name of a game mode (`CLASSIC`, `ARAM`, `CHERRY`, ...).
 fn game_mode_name(mode: &str) -> Option<String> {
@@ -1197,7 +1601,7 @@ fn game_mode_name(mode: &str) -> Option<String> {
 /// instead of a queue id.
 fn eog_queue_name(eog: &EogStatsBlock) -> String {
     match eog.queue_type.as_str() {
-        QUEUE_SOLO => "Ranked Solo/Duo".to_owned(),
+        QUEUE_SOLO => "Ranked Solo".to_owned(),
         QUEUE_FLEX => "Ranked Flex".to_owned(),
         _ => game_mode_name(&eog.game_mode).unwrap_or_default(),
     }
@@ -1219,10 +1623,6 @@ fn title_case(s: &str) -> String {
         .join(" ")
 }
 
-fn tier_name(tier: &str) -> String {
-    title_case(tier)
-}
-
 /// Master and above have no divisions.
 fn is_apex(tier: &str) -> bool {
     matches!(
@@ -1231,20 +1631,20 @@ fn is_apex(tier: &str) -> bool {
     )
 }
 
-/// Letters on the tier emblem.
-fn tier_initials(tier: &str) -> &'static str {
-    match tier.to_ascii_uppercase().as_str() {
-        "IRON" => "I",
-        "BRONZE" => "B",
-        "SILVER" => "S",
-        "GOLD" => "G",
-        "PLATINUM" => "P",
-        "EMERALD" => "E",
-        "DIAMOND" => "D",
-        "MASTER" => "M",
-        "GRANDMASTER" => "GM",
-        "CHALLENGER" => "C",
-        _ => "--",
+/// Tier and division as the reference writes them: "Gold 2", "Master".
+fn rank_text(queue: &RankedQueueStats) -> String {
+    let tier = title_case(&queue.tier);
+    let division = match queue.division.as_str() {
+        "I" => "1",
+        "II" => "2",
+        "III" => "3",
+        "IV" => "4",
+        _ => "",
+    };
+    if is_apex(&queue.tier) || division.is_empty() {
+        tier
+    } else {
+        format!("{tier} {division}")
     }
 }
 
@@ -1262,159 +1662,186 @@ fn kda_ratio(kills: i64, deaths: i64, assists: i64) -> Option<f64> {
     (deaths > 0).then(|| (kills + assists) as f64 / deaths as f64)
 }
 
-/// "3.25", or "Perfect" without deaths.
-fn kda_text(kills: i64, deaths: i64, assists: i64) -> String {
-    kda_ratio(kills, deaths, assists).map_or_else(|| "Perfect".to_owned(), |r| format!("{r:.2}"))
-}
-
-/// Gold at 5.0 and above (and perfect), cool accent from 3.0, else primary
-/// text.
-fn kda_color(ratio: Option<f64>) -> Rgba {
-    match ratio {
-        None => theme::YELLOW,
-        Some(r) if r >= 5.0 => theme::YELLOW,
-        Some(r) if r >= 3.0 => theme::TURQ,
-        Some(_) => theme::TEXT,
-    }
-}
-
 /// `value` per minute of a game of `seconds`.
 fn per_minute(value: i64, seconds: u64) -> Option<f64> {
     (seconds > 0).then(|| value as f64 * 60.0 / seconds as f64)
 }
 
-/// `m:ss`, or empty for zero.
-fn format_duration(seconds: u64) -> String {
-    if seconds == 0 {
-        return String::new();
-    }
-    format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-
-/// `12,345`.
-fn format_thousands(value: i64) -> String {
-    let digits = value.unsigned_abs().to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3 + 1);
-    if value < 0 {
-        out.push('-');
-    }
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
-
-/// "5 minutes ago" for an epoch-millisecond time. Empty when unknown.
-fn time_ago(then_ms: u64, now_ms: u64) -> String {
-    if then_ms == 0 || now_ms == 0 {
-        return String::new();
-    }
-    let secs = now_ms.saturating_sub(then_ms) / 1000;
-    let (n, unit) = match secs {
-        0..60 => return "just now".to_owned(),
-        60..3_600 => (secs / 60, "minute"),
-        3_600..86_400 => (secs / 3_600, "hour"),
-        86_400..2_592_000 => (secs / 86_400, "day"),
-        2_592_000..31_536_000 => (secs / 2_592_000, "month"),
-        _ => (secs / 31_536_000, "year"),
-    };
-    if n == 1 {
-        format!("1 {unit} ago")
-    } else {
-        format!("{n} {unit}s ago")
-    }
-}
-
-/// Current time in epoch milliseconds, 0 if the clock is before 1970.
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rl_engine::lcu::models::ParticipantStats;
+    use rl_engine::lcu::models::{EogTeam, ParticipantStats, ParticipantTimeline};
 
-    #[test]
-    fn queue_names() {
-        assert_eq!(queue_name(420, "CLASSIC"), "Ranked Solo/Duo");
-        assert_eq!(queue_name(440, "CLASSIC"), "Ranked Flex");
-        assert_eq!(queue_name(1700, "CHERRY"), "Arena");
-        assert_eq!(queue_name(9999, "CHERRY"), "Arena");
-        assert_eq!(queue_name(9999, "NEWMODE"), "Newmode");
-        assert_eq!(queue_name(9999, ""), "Queue 9999");
+    fn game(
+        duration: u64,
+        queue_id: i64,
+        champion_id: i64,
+        win: bool,
+        lane: &str,
+    ) -> (MatchHistoryGame, MatchParticipant) {
+        let me = MatchParticipant {
+            champion_id,
+            stats: ParticipantStats {
+                win,
+                kills: 4,
+                deaths: 2,
+                assists: 6,
+                total_minions_killed: 100,
+                ..Default::default()
+            },
+            timeline: ParticipantTimeline {
+                lane: lane.to_owned(),
+                role: String::new(),
+            },
+            ..Default::default()
+        };
+        let game = MatchHistoryGame {
+            game_duration: duration,
+            queue_id,
+            ..Default::default()
+        };
+        (game, me)
     }
 
     #[test]
     fn kda() {
-        assert_eq!(kda_text(10, 4, 3), "3.25");
-        assert_eq!(kda_text(5, 0, 7), "Perfect");
-        assert_eq!(kda_color(Some(5.0)), theme::YELLOW);
-        assert_eq!(kda_color(Some(3.0)), theme::TURQ);
-        assert_eq!(kda_color(Some(2.9)), theme::TEXT);
+        assert_eq!(kda_ratio(10, 4, 3), Some(3.25));
+        assert_eq!(kda_ratio(5, 0, 7), None);
     }
 
     #[test]
     fn formatting() {
-        assert_eq!(format_duration(1_865), "31:05");
-        assert_eq!(format_duration(0), "");
-        assert_eq!(format_thousands(12_345), "12,345");
-        assert_eq!(format_thousands(999), "999");
-        assert_eq!(format_thousands(1_000_000), "1,000,000");
         assert_eq!(title_case("GRANDMASTER"), "Grandmaster");
         assert_eq!(title_case("RANKED_FLEX_SR"), "Ranked Flex Sr");
-    }
-
-    #[test]
-    fn ages() {
-        let now = 10_000_000_000;
-        assert_eq!(time_ago(now - 30_000, now), "just now");
-        assert_eq!(time_ago(now - 60_000, now), "1 minute ago");
-        assert_eq!(time_ago(now - 7_200_000, now), "2 hours ago");
-        assert_eq!(time_ago(now - 3 * 86_400_000, now), "3 days ago");
-        assert_eq!(time_ago(0, now), "");
-    }
-
-    #[test]
-    fn summary_skips_remakes_and_ranks_champions() {
-        let game = |duration, champion_id, win, kills, deaths| {
-            let me = MatchParticipant {
-                champion_id,
-                stats: ParticipantStats {
-                    win,
-                    kills,
-                    deaths,
-                    assists: 1,
-                    total_minions_killed: 100,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let game = MatchHistoryGame {
-                game_duration: duration,
-                ..Default::default()
-            };
-            (game, me)
+        assert_eq!(game_mode_name("CHERRY").as_deref(), Some("Arena"));
+        assert_eq!(game_mode_name("NEWMODE").as_deref(), Some("Newmode"));
+        assert_eq!(game_mode_name(""), None);
+        let q = |tier: &str, division: &str| RankedQueueStats {
+            tier: tier.to_owned(),
+            division: division.to_owned(),
+            ..Default::default()
         };
+        assert_eq!(rank_text(&q("GOLD", "II")), "Gold 2");
+        assert_eq!(rank_text(&q("MASTER", "I")), "Master");
+        assert_eq!(rank_text(&q("PLATINUM", "NA")), "Platinum");
+    }
+
+    #[test]
+    fn lanes() {
+        assert_eq!(lane_role("MIDDLE", "SOLO"), Some(Role::Middle));
+        assert_eq!(lane_role("BOTTOM", "DUO_SUPPORT"), Some(Role::Utility));
+        assert_eq!(lane_role("BOTTOM", "DUO_CARRY"), Some(Role::Bottom));
+        assert_eq!(lane_role("NONE", ""), None);
+    }
+
+    #[test]
+    fn totals_skip_remakes_and_rank_champions() {
         let data = [
-            game(1_800, 1, true, 5, 1),
-            game(1_200, 2, false, 1, 5),
-            game(1_500, 2, true, 3, 3),
-            game(200, 3, false, 0, 0),
+            game(1_800, 420, 1, true, "TOP"),
+            game(1_200, 420, 2, false, "MIDDLE"),
+            game(1_500, 450, 2, true, "MIDDLE"),
+            game(200, 420, 3, false, ""),
         ];
         let refs: Vec<_> = data.iter().map(|(g, p)| (g, p)).collect();
-        let s = Summary::from_games(&refs);
-        assert_eq!(s.games, 3);
-        assert_eq!(s.wins, 2);
-        assert_eq!(s.kills, 9);
-        assert_eq!(s.champions.len(), 2);
-        assert_eq!(s.champions[0].champion_id, 2);
-        assert_eq!(s.champions[0].games, 2);
-        assert_eq!(s.cs_per_minute(), Some(300.0 / 75.0));
+        let t = Totals::from_games(&refs);
+        assert_eq!(t.games, 3);
+        assert_eq!(t.champions.len(), 2);
+        assert_eq!(t.champions[0].champion_id, 2);
+        assert_eq!(t.champions[0].games, 2);
+        assert_eq!(t.champions[0].role, Some(Role::Middle));
+        assert_eq!(t.champions[0].cs_per_minute(), 200.0 / 45.0);
+        assert_eq!(t.champions[1].role, Some(Role::Top));
+    }
+
+    #[test]
+    fn queue_records_leave_out_ranked_and_remakes() {
+        let data = [
+            game(1_800, 420, 1, true, ""),
+            game(1_200, 450, 2, false, ""),
+            game(1_500, 450, 2, true, ""),
+            game(1_500, 400, 2, true, ""),
+            game(200, 450, 3, false, ""),
+        ];
+        let refs: Vec<_> = data.iter().map(|(g, p)| (g, p)).collect();
+        let r = queue_records(&refs);
+        assert_eq!(
+            r,
+            vec![
+                QueueRecord {
+                    queue_id: 450,
+                    wins: 1,
+                    losses: 1
+                },
+                QueueRecord {
+                    queue_id: 400,
+                    wins: 1,
+                    losses: 0
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn pool_sorting() {
+        let c = |champion_id, games, wins| ChampionTotals {
+            champion_id,
+            games,
+            wins,
+            deaths: 1,
+            ..Default::default()
+        };
+        let mut rows = vec![c(1, 3, 1), c(2, 5, 2), c(3, 2, 2)];
+        sort_pool(&mut rows, (POOL_GAMES, true), |_| String::new());
+        assert_eq!(
+            rows.iter().map(|r| r.champion_id).collect::<Vec<_>>(),
+            [2, 1, 3]
+        );
+        sort_pool(&mut rows, (POOL_WR, true), |_| String::new());
+        assert_eq!(rows[0].champion_id, 3);
+        sort_pool(&mut rows, (POOL_CHAMPION, false), |id| {
+            ["", "Zed", "Ahri", "Lux"][id as usize].to_owned()
+        });
+        assert_eq!(
+            rows.iter().map(|r| r.champion_id).collect::<Vec<_>>(),
+            [2, 3, 1]
+        );
+    }
+
+    #[test]
+    fn end_of_game_totals() {
+        let player = |kills: i64, assists: i64, local: bool| {
+            let mut p = EogPlayer {
+                is_local_player: local,
+                team_id: 100,
+                ..Default::default()
+            };
+            p.stats.insert("CHAMPIONS_KILLED".into(), kills.into());
+            p.stats.insert("ASSISTS".into(), assists.into());
+            p.stats.insert("NUM_DEATHS".into(), 2.into());
+            p.stats
+                .insert("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS".into(), 1000.5.into());
+            p
+        };
+        let team = EogTeam {
+            team_id: 100,
+            is_winning_team: true,
+            players: vec![player(6, 4, true), player(4, 1, false)],
+            ..Default::default()
+        };
+        let eog = EogStatsBlock {
+            teams: vec![team],
+            ..Default::default()
+        };
+        let me = eog_me(&eog).map(EogLine::of).unwrap_or_default();
+        assert_eq!(me.damage, 1000);
+        let total = eog.teams[0]
+            .players
+            .iter()
+            .map(EogLine::of)
+            .fold(EogLine::default(), EogLine::add);
+        assert_eq!(total.kills, 10);
+        assert_eq!(kill_participation(me, total), Some(100.0));
+        assert_eq!(kill_participation(me, EogLine::default()), None);
+        assert_eq!(eog_me(&eog).and_then(|p| eog_won(&eog, p)), Some(true));
     }
 }

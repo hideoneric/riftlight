@@ -1,22 +1,44 @@
-//! Small reusable UI pieces.
+//! Small reusable UI pieces, following docs/UI_REFERENCE.md.
 //!
 //! Most components are plain functions that return a styled element
 //! (`Div` or `Stateful<Div>`), so callers can keep chaining gpui methods:
 //! `card().w(px(320.)).child(...)`, `button(..).on_click(..)`. Sizes and
 //! colors come from [`crate::theme`]. Images take an `Option<PathBuf>` from
 //! the `AppState` image helpers and draw a placeholder for `None`.
+//!
+//! What is here, by section:
+//! - basics: [`icon`], [`tooltip`], [`card`], [`section_header`],
+//!   [`divider`], [`vertical_divider`], [`two_tone`], [`micro_text`],
+//!   [`count_label`], [`empty_state`], [`error_state`], [`skeleton`],
+//!   [`scroll_container`], [`truncate_chars`].
+//! - page structure: [`PageHeader`], [`tab_bar`].
+//! - numbers: [`tabular`] (tabular figures for number cells).
+//! - stats: [`stat_strip`], [`stat_cell`], [`stat_pill`], [`wr_chip`],
+//!   [`progress_bar`], [`dashed_bar`].
+//! - tables: [`TableColumn`], [`table_header`], [`table_row`],
+//!   [`selected_row`].
+//! - badges: [`tier_badge`], [`rank_label`], [`rank_emblem`].
+//! - images: [`champion_icon`], [`avatar`], [`item_icon`], [`item_row`],
+//!   [`rune_icon`], [`role_icon`].
+//! - controls: [`button`], [`icon_button`], [`toggle`], [`segmented`],
+//!   [`icon_segmented`], [`role_segmented`], [`dropdown_button`],
+//!   [`TextInput`].
+//! - toasts: [`toast_stack`].
 
 pub mod text_input;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext, Context, Div, ElementId, Entity, Hsla, IntoElement,
-    ParentElement, Pixels, Render, SharedString, Stateful, Styled, Svg, Window, div, img,
-    prelude::*, px, svg,
+    AnyElement, AnyView, App, AppContext, ClickEvent, Context, Div, ElementId, Entity, Hsla,
+    IntoElement, ParentElement, Pixels, Render, RenderOnce, Rgba, SharedString, Stateful, Styled,
+    Svg, Transformation, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px,
+    radians, relative, svg,
 };
-use rl_engine::stats::TierGrade;
+use rl_engine::stats::{Role, TierGrade};
 use rl_engine::{NotificationLevel, RankView};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::assets::icons;
 use crate::state::AppState;
@@ -146,9 +168,512 @@ pub fn skeleton(width: Pixels, height: Pixels) -> Div {
         .rounded(theme::RADIUS_SMALL)
 }
 
+/// The error version of [`empty_state`]: the message in the loss color and
+/// a "Retry" ghost button under it. Attach the retry action to the
+/// returned button's id with `on_retry`.
+pub fn error_state(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    on_retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .py(theme::SPACE_6)
+        .child(
+            div()
+                .text_size(theme::META)
+                .text_color(theme::LOSS)
+                .child(text.into()),
+        )
+        .child(button(id, "Retry", ButtonStyle::Ghost).on_click(on_retry))
+}
+
 /// A vertical scroll area that fills its parent. Needs a unique id.
 pub fn scroll_container(id: impl Into<ElementId>) -> Stateful<Div> {
     div().id(id).size_full().overflow_y_scroll()
+}
+
+/// A 1px horizontal divider in the border color.
+pub fn divider() -> Div {
+    div().h(px(1.)).w_full().flex_none().bg(theme::BORDER)
+}
+
+/// A 1px vertical divider in the border color, inset `inset` at the top and
+/// bottom. It stretches to the height of a flex row.
+pub fn vertical_divider(inset: Pixels) -> Div {
+    div().w(px(1.)).flex_none().my(inset).bg(theme::BORDER)
+}
+
+/// One line in two tones: `primary` in primary text, then `secondary` in
+/// secondary text ("Ahri" "Mid build", "Name" "#TAG"). Size and weight
+/// come from the parent or the caller's chain.
+pub fn two_tone(primary: impl Into<SharedString>, secondary: impl Into<SharedString>) -> Div {
+    let secondary = secondary.into();
+    div()
+        .flex()
+        .flex_wrap()
+        .items_baseline()
+        .gap(px(6.))
+        .child(div().text_color(theme::TEXT).child(primary.into()))
+        .when(!secondary.is_empty(), |d| {
+            d.child(div().text_color(theme::TEXT_SECONDARY).child(secondary))
+        })
+}
+
+/// `micro` text: 11px semibold uppercase in the label color, for table
+/// headers and small captions ("LAST WEEK").
+pub fn micro_text(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(theme::MICRO)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::TEXT_LABEL)
+        .child(text.into().to_uppercase())
+}
+
+/// A game count as `micro` text: "47,363 GAMES".
+pub fn count_label(games: u64) -> Div {
+    micro_text(format!("{} games", crate::format::format_count(games)))
+}
+
+/// Turns on tabular figures for the text inside `element`, so numbers in
+/// a column line up. Use it on number cells and countdowns.
+pub fn tabular<E: Styled>(mut element: E) -> E {
+    element
+        .text_style()
+        .get_or_insert_with(Default::default)
+        .font_features = Some(theme::tabular_features());
+    element
+}
+
+/// `text` cut to at most `max` characters (grapheme clusters), with "…"
+/// when it was longer. gpui 0.2's `truncate()` clips without drawing an
+/// ellipsis, so names in narrow columns use this instead.
+pub fn truncate_chars(text: &str, max: usize) -> String {
+    let mut graphemes = text.graphemes(true);
+    let head: String = graphemes.by_ref().take(max).collect();
+    if graphemes.next().is_some() {
+        format!("{}\u{2026}", head.trim_end())
+    } else {
+        head
+    }
+}
+
+// ---------------------------------------------------------------- page structure
+
+/// The header at the top of champion, profile and tier list pages
+/// (UI_REFERENCE "Page header"): breadcrumb, a 64px portrait, a two-tone
+/// title, a description line, an "updated" line, and actions pinned to the
+/// right. Every part except the title is optional.
+///
+/// ```ignore
+/// PageHeader::new("Ahri")
+///     .title_rest("Mid build, runes and items")
+///     .breadcrumb("Champions / Ahri")
+///     .portrait(champion_icon(path, "Ahri", px(64.)))
+///     .description("Patch 26.23, Emerald+")
+///     .action(button("x-refresh", "Refresh", ButtonStyle::Secondary))
+/// ```
+#[derive(IntoElement)]
+pub struct PageHeader {
+    title: SharedString,
+    title_rest: Option<SharedString>,
+    breadcrumb: Option<SharedString>,
+    portrait: Option<AnyElement>,
+    description: Option<SharedString>,
+    updated: Option<SharedString>,
+    actions: Vec<AnyElement>,
+}
+
+impl PageHeader {
+    /// A header with only a title.
+    pub fn new(title: impl Into<SharedString>) -> Self {
+        PageHeader {
+            title: title.into(),
+            title_rest: None,
+            breadcrumb: None,
+            portrait: None,
+            description: None,
+            updated: None,
+            actions: Vec::new(),
+        }
+    }
+
+    /// Rest of the title, in secondary text after the title.
+    pub fn title_rest(mut self, text: impl Into<SharedString>) -> Self {
+        self.title_rest = Some(text.into());
+        self
+    }
+
+    /// Breadcrumb line above the title ("Champions / Ahri").
+    pub fn breadcrumb(mut self, text: impl Into<SharedString>) -> Self {
+        self.breadcrumb = Some(text.into());
+        self
+    }
+
+    /// 64px portrait on the left: a rounded square for champions, a circle
+    /// for players. Overlay badges (tier, level) are the caller's part.
+    pub fn portrait(mut self, portrait: impl IntoElement) -> Self {
+        self.portrait = Some(portrait.into_any_element());
+        self
+    }
+
+    /// One line of `body` secondary text under the title.
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.description = Some(text.into());
+        self
+    }
+
+    /// "Data updated 3 minutes ago" line in `meta` text.
+    pub fn updated(mut self, text: impl Into<SharedString>) -> Self {
+        self.updated = Some(text.into());
+        self
+    }
+
+    /// An element pinned to the right edge (icon button, button).
+    pub fn action(mut self, action: impl IntoElement) -> Self {
+        self.actions.push(action.into_any_element());
+        self
+    }
+}
+
+impl RenderOnce for PageHeader {
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        let text = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap(px(2.))
+            .when_some(self.breadcrumb, |d, b| {
+                d.child(
+                    div()
+                        .text_size(theme::CAPTION)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(b),
+                )
+            })
+            .child(
+                two_tone(self.title, self.title_rest.unwrap_or_default())
+                    .text_size(theme::TITLE)
+                    .font_weight(theme::SEMIBOLD),
+            )
+            .when_some(self.description, |d, t| {
+                d.child(
+                    div()
+                        .text_size(theme::BODY)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(t),
+                )
+            })
+            .when_some(self.updated, |d, t| {
+                d.child(
+                    div()
+                        .text_size(theme::META)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(t),
+                )
+            });
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::SPACE_3)
+            .min_h(px(64.))
+            .children(self.portrait)
+            .child(text)
+            .children(self.actions)
+    }
+}
+
+/// A row of text tabs on a 1px bottom divider. The selected tab is primary
+/// text with a 24x3 accent bar centered under it; the others are secondary
+/// and brighten on hover. `on_select` gets the clicked index.
+pub fn tab_bar(
+    id: impl Into<SharedString>,
+    labels: impl IntoIterator<Item = impl Into<SharedString>>,
+    selected: usize,
+    on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
+    let id = id.into();
+    let on_select = Rc::new(on_select);
+    div()
+        .flex()
+        .flex_wrap()
+        .h(px(40.))
+        .border_b_1()
+        .border_color(theme::BORDER)
+        .children(labels.into_iter().enumerate().map(|(i, label)| {
+            let on_select = on_select.clone();
+            let active = i == selected;
+            div()
+                .id(ElementId::named_usize(id.clone(), i))
+                .relative()
+                .h_full()
+                .flex()
+                .items_center()
+                .px(theme::SPACE_3)
+                .text_size(theme::TAB)
+                .font_weight(theme::MEDIUM)
+                .text_color(if active {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_SECONDARY
+                })
+                .cursor_pointer()
+                .hover(|s| s.text_color(theme::TEXT))
+                .on_click(move |_, window, cx| on_select(i, window, cx))
+                .child(label.into())
+                .when(active, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom(px(-1.))
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(3.))
+                                    .rounded(px(2.))
+                                    .bg(theme::PRIMARY),
+                            ),
+                    )
+                })
+        }))
+}
+
+// ---------------------------------------------------------------- stats
+
+/// The stat strip card: 82px tall, cells of equal width split by 1px
+/// dividers inset 16px. Fill it with [`stat_cell`]s.
+pub fn stat_strip(cells: impl IntoIterator<Item = AnyElement>) -> Div {
+    let mut row = div()
+        .flex()
+        .h(theme::STAT_STRIP_HEIGHT)
+        .bg(theme::SURFACE)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_CARD);
+    for (i, cell) in cells.into_iter().enumerate() {
+        if i > 0 {
+            row = row.child(vertical_divider(theme::SPACE_4));
+        }
+        row = row.child(div().flex_1().min_w_0().flex().child(cell));
+    }
+    row
+}
+
+/// A stat strip cell: `caption` secondary label over a value, centered.
+/// Use [`stat_value`] for a plain value or pass a badge.
+pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> AnyElement {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(theme::SPACE_1)
+        .child(
+            div()
+                .text_size(theme::CAPTION)
+                .text_color(theme::TEXT_SECONDARY)
+                .child(label.into()),
+        )
+        .child(value)
+        .into_any_element()
+}
+
+/// A stat strip value: `title` semibold in `color`, tabular figures.
+pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
+    tabular(div())
+        .text_size(theme::TITLE)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(color)
+        .child(text.into())
+}
+
+/// A small raised chip with a win rate or similar ("52%"), `caption` size.
+pub fn wr_chip(text: impl Into<SharedString>, color: Rgba) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(2.))
+        .rounded(px(4.))
+        .bg(theme::SHADE5)
+        .text_size(theme::CAPTION)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(color)
+        .child(text.into())
+}
+
+/// A horizontal bar `height` tall on a raised track, filled to `fraction`
+/// (clamped to 0..1) in `color`. Takes the parent's width.
+pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
+    div()
+        .w_full()
+        .h(height)
+        .rounded(height / 2.)
+        .bg(theme::RAISED)
+        .child(
+            div()
+                .h_full()
+                .w(relative(fraction.clamp(0., 1.)))
+                .rounded(height / 2.)
+                .bg(color),
+        )
+}
+
+/// The 46x2 micro bar of six dashes under sorted table values, the first
+/// `fraction` of them lit in `color`.
+pub fn dashed_bar(fraction: f32, color: Rgba) -> Div {
+    let lit = (fraction.clamp(0., 1.) * 6.).round() as usize;
+    div().flex().gap(px(2.)).children((0..6).map(|i| {
+        div()
+            .w(px(6.))
+            .h(px(2.))
+            .rounded(px(1.))
+            .bg(if i < lit { color } else { theme::SHADE5 })
+    }))
+}
+
+// ---------------------------------------------------------------- tables
+
+/// A table column: header label and width (`None` = flex). Numeric columns
+/// are centered, the first (name) column is left-aligned.
+#[derive(Debug, Clone)]
+pub struct TableColumn {
+    /// Header text; shown uppercase.
+    pub label: SharedString,
+    /// Fixed width, or `None` to take the remaining space.
+    pub width: Option<Pixels>,
+    /// Center the header and cells (numbers); otherwise left-aligned.
+    pub centered: bool,
+}
+
+impl TableColumn {
+    /// A flexible left-aligned column (names).
+    pub fn flex(label: impl Into<SharedString>) -> Self {
+        TableColumn {
+            label: label.into(),
+            width: None,
+            centered: false,
+        }
+    }
+
+    /// A fixed-width centered column (numbers).
+    pub fn fixed(label: impl Into<SharedString>, width: Pixels) -> Self {
+        TableColumn {
+            label: label.into(),
+            width: Some(width),
+            centered: true,
+        }
+    }
+}
+
+fn table_cell(column: &TableColumn) -> Div {
+    let cell = div().flex().items_center().px(theme::SPACE_3);
+    let cell = match column.width {
+        Some(w) => cell.w(w).flex_none(),
+        None => cell.flex_1().min_w_0(),
+    };
+    if column.centered {
+        tabular(cell.justify_center())
+    } else {
+        cell
+    }
+}
+
+/// Click handler of a sortable table header; gets the column index.
+pub type SortHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+
+/// A 34px table header row in `micro` text on the raised fill. `sorted`
+/// marks the sorted column (primary text and a caret; `true` = descending).
+/// With `on_sort`, every header is clickable.
+pub fn table_header(
+    id: impl Into<SharedString>,
+    columns: &[TableColumn],
+    sorted: Option<(usize, bool)>,
+    on_sort: Option<SortHandler>,
+) -> Div {
+    let id = id.into();
+    div()
+        .flex()
+        .h(theme::TABLE_HEADER_HEIGHT)
+        .bg(theme::RAISED)
+        .rounded_t(theme::RADIUS_SMALL)
+        .children(columns.iter().enumerate().map(|(i, column)| {
+            let sort = sorted.filter(|(c, _)| *c == i).map(|(_, desc)| desc);
+            let label = micro_text(column.label.clone())
+                .when(sort.is_some(), |d| d.text_color(theme::TEXT));
+            let caret = sort.map(|desc| {
+                icon(icons::CARET_DOWN, px(12.), theme::TEXT).when(!desc, |s| {
+                    s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
+                })
+            });
+            let cell = table_cell(column)
+                .id(ElementId::named_usize(id.clone(), i))
+                .gap(px(2.))
+                .child(label)
+                .children(caret);
+            match on_sort.clone() {
+                Some(handler) => cell
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(theme::TEXT))
+                    .on_click(move |_, window, cx| handler(i, window, cx))
+                    .into_any_element(),
+                None => cell.into_any_element(),
+            }
+        }))
+}
+
+/// A 59px table body row with a 1px bottom divider and a hover fill. Pass
+/// one cell element per column, in order.
+pub fn table_row(
+    id: impl Into<ElementId>,
+    columns: &[TableColumn],
+    cells: impl IntoIterator<Item = AnyElement>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .h(theme::TABLE_ROW_HEIGHT)
+        .border_b_1()
+        .border_color(theme::BORDER)
+        .hover(|s| s.bg(theme::SHADE6))
+        .children(
+            columns
+                .iter()
+                .zip(cells)
+                .map(|(column, cell)| table_cell(column).child(cell)),
+        )
+}
+
+/// Marks a list row as selected: a 3px accent bar on its left edge and a
+/// faint accent gradient across it. The row must be `relative()` (or gets
+/// it here) and should not clip its children.
+pub fn selected_row<E: Styled + ParentElement>(row: E, selected: bool) -> E {
+    if !selected {
+        return row;
+    }
+    row.relative()
+        .bg(linear_gradient(
+            90.,
+            linear_color_stop(theme::alpha(theme::PRIMARY, 0.16), 0.),
+            linear_color_stop(theme::alpha(theme::PRIMARY, 0.), 1.),
+        ))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(px(3.))
+                .bg(theme::PRIMARY),
+        )
 }
 
 // ---------------------------------------------------------------- badges
@@ -193,6 +718,40 @@ pub fn rank_label(rank: Option<&RankView>) -> Div {
         .font_weight(theme::SEMIBOLD)
         .text_color(colors.text)
         .child(text)
+}
+
+/// Tier emblem: a rounded badge tinted with the tier fill color, showing
+/// the tier's initials. Riftlight has no tier artwork of its own. An empty
+/// or unknown tier shows "--".
+pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
+    let colors = theme::rank_colors(tier);
+    let initials = match tier.to_ascii_uppercase().as_str() {
+        "IRON" => "I",
+        "BRONZE" => "B",
+        "SILVER" => "S",
+        "GOLD" => "G",
+        "PLATINUM" => "P",
+        "EMERALD" => "E",
+        "DIAMOND" => "D",
+        "MASTER" => "M",
+        "GRANDMASTER" => "GM",
+        "CHALLENGER" => "C",
+        _ => "--",
+    };
+    div()
+        .size(size)
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(theme::RADIUS_CARD)
+        .bg(theme::mix(theme::SURFACE, colors.fill, 0.25))
+        .border_2()
+        .border_color(colors.fill)
+        .text_size(size * 0.36)
+        .font_weight(theme::BOLD)
+        .text_color(colors.text)
+        .child(initials)
 }
 
 // ---------------------------------------------------------------- images
@@ -307,6 +866,35 @@ fn empty_rune(size: Pixels) -> Div {
         .bg(theme::RAISED)
 }
 
+/// Icon path of a role glyph; `None` is "all roles".
+pub fn role_icon_path(role: Option<Role>) -> &'static str {
+    match role {
+        Some(Role::Top) => icons::ROLE_TOP,
+        Some(Role::Jungle) => icons::ROLE_JUNGLE,
+        Some(Role::Middle) => icons::ROLE_MID,
+        Some(Role::Bottom) => icons::ROLE_BOT,
+        Some(Role::Utility) => icons::ROLE_SUPPORT,
+        None => icons::GRID,
+    }
+}
+
+/// Display name of a role; `None` is "All roles".
+pub fn role_name(role: Option<Role>) -> &'static str {
+    match role {
+        Some(Role::Top) => "Top",
+        Some(Role::Jungle) => "Jungle",
+        Some(Role::Middle) => "Mid",
+        Some(Role::Bottom) => "Bot",
+        Some(Role::Utility) => "Support",
+        None => "All roles",
+    }
+}
+
+/// A role glyph tinted `color`.
+pub fn role_icon(role: Option<Role>, size: Pixels, color: impl Into<Hsla>) -> Svg {
+    icon(role_icon_path(role), size, color)
+}
+
 // ---------------------------------------------------------------- controls
 
 /// Visual style of a [`button`].
@@ -406,6 +994,175 @@ pub fn toggle(
                 .rounded(px(8.))
                 .bg(theme::SHADE0),
         )
+}
+
+/// Look of a [`segmented`] control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SegmentStyle {
+    /// 36px buttons in a bordered group with 1px dividers; the selected
+    /// segment gets the raised fill. Filter rows use this.
+    Group,
+    /// 32px pills without a frame; the selected one is light with dark
+    /// text. The build list sort (Best / Win Rate / Common) uses this.
+    Pill,
+}
+
+/// A segmented control of text labels. `on_select` gets the clicked index.
+pub fn segmented(
+    id: impl Into<SharedString>,
+    labels: impl IntoIterator<Item = impl Into<SharedString>>,
+    selected: usize,
+    style: SegmentStyle,
+    on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
+    let id = id.into();
+    let on_select = Rc::new(on_select);
+    let group = segment_group(style);
+    group.children(labels.into_iter().enumerate().map(|(i, label)| {
+        let on_select = on_select.clone();
+        segment(
+            ElementId::named_usize(id.clone(), i),
+            i,
+            i == selected,
+            style,
+        )
+        .px(theme::SPACE_4)
+        .text_size(theme::BODY)
+        .font_weight(theme::SEMIBOLD)
+        .on_click(move |_, window, cx| on_select(i, window, cx))
+        .child(label.into())
+    }))
+}
+
+/// A [`SegmentStyle::Group`] of 45x36 icon buttons with tooltips: `items`
+/// are (icon path, tooltip). `on_select` gets the clicked index.
+pub fn icon_segmented(
+    id: impl Into<SharedString>,
+    items: impl IntoIterator<Item = (&'static str, SharedString)>,
+    selected: usize,
+    on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> Div {
+    let id = id.into();
+    let on_select = Rc::new(on_select);
+    segment_group(SegmentStyle::Group).children(items.into_iter().enumerate().map(
+        |(i, (path, tip))| {
+            let on_select = on_select.clone();
+            let active = i == selected;
+            segment(
+                ElementId::named_usize(id.clone(), i),
+                i,
+                active,
+                SegmentStyle::Group,
+            )
+            .w(px(45.))
+            .tooltip(tooltip(tip))
+            .on_click(move |_, window, cx| on_select(i, window, cx))
+            .child(icon(
+                path,
+                px(18.),
+                if active {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_LABEL
+                },
+            ))
+        },
+    ))
+}
+
+/// The role filter: an [`icon_segmented`] group of `roles` (`None` is
+/// "All"). `on_select` gets the clicked role.
+pub fn role_segmented(
+    id: impl Into<SharedString>,
+    roles: &[Option<Role>],
+    selected: Option<Role>,
+    on_select: impl Fn(Option<Role>, &mut Window, &mut App) + 'static,
+) -> Div {
+    let roles = roles.to_vec();
+    let index = roles
+        .iter()
+        .position(|r| *r == selected)
+        .unwrap_or(usize::MAX);
+    let items: Vec<_> = roles
+        .iter()
+        .map(|&r| (role_icon_path(r), SharedString::from(role_name(r))))
+        .collect();
+    icon_segmented(id, items, index, move |i, window, cx| {
+        if let Some(&role) = roles.get(i) {
+            on_select(role, window, cx);
+        }
+    })
+}
+
+fn segment_group(style: SegmentStyle) -> Div {
+    let group = div().flex().flex_none().items_center();
+    match style {
+        SegmentStyle::Group => group
+            .h(theme::CONTROL_HEIGHT)
+            .border_1()
+            .border_color(theme::BORDER)
+            .rounded(theme::RADIUS_SMALL)
+            .overflow_hidden(),
+        SegmentStyle::Pill => group.h(theme::CONTROL_HEIGHT_SMALL).gap(theme::SPACE_1),
+    }
+}
+
+fn segment(id: ElementId, index: usize, active: bool, style: SegmentStyle) -> Stateful<Div> {
+    let base = div()
+        .id(id)
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer();
+    match style {
+        SegmentStyle::Group => base
+            .when(index > 0, |d| d.border_l_1().border_color(theme::BORDER))
+            .text_color(if active {
+                theme::TEXT
+            } else {
+                theme::TEXT_SECONDARY
+            })
+            .when(active, |d| d.bg(theme::SHADE5))
+            .when(!active, |d| d.hover(|s| s.bg(theme::SHADE6))),
+        SegmentStyle::Pill => base
+            .rounded(theme::RADIUS_SMALL)
+            .when(active, |d| d.bg(theme::SHADE0).text_color(theme::SHADE9))
+            .when(!active, |d| {
+                d.text_color(theme::TEXT_SECONDARY)
+                    .hover(|s| s.bg(theme::SHADE6).text_color(theme::TEXT))
+            }),
+    }
+}
+
+/// A 36px dropdown trigger: optional leading element (20px portrait or
+/// icon), the label, and a caret. Opening a menu is the caller's part
+/// (attach `.on_click(..)`).
+pub fn dropdown_button(
+    id: impl Into<ElementId>,
+    leading: Option<AnyElement>,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(theme::CONTROL_HEIGHT)
+        .pl(theme::SPACE_3)
+        .pr(theme::SPACE_2)
+        .bg(theme::RAISED)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_SMALL)
+        .text_size(theme::BODY)
+        .text_color(theme::TEXT)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::SHADE5))
+        .children(leading)
+        .child(div().flex_1().child(label.into()))
+        .child(icon(icons::CARET_DOWN, px(16.), theme::TEXT_LABEL))
 }
 
 // ---------------------------------------------------------------- toasts

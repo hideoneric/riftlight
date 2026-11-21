@@ -1,8 +1,20 @@
-//! The build card shared by the Champion Select and Champions pages.
+//! The build card shared by the Champion Select and Champions pages
+//! (docs/UI_REFERENCE.md, "Build card"):
 //!
-//! [`build_card`] draws a [`Build`]: the rune page, summoner spells, item
-//! groups and skill order (docs/UI_REFERENCE.md, "Build card"). It returns a
-//! plain `Div` without a card frame, so the caller wraps it in
+//! ```text
+//! row, gap 24
+//!   build list      fixed 328px, own inner card (optional, see build_card_with_list)
+//!   column flex 1
+//!     row, gap 24
+//!       runes           flex 1, centered: title, primary and secondary trees
+//!       spells + items  fixed 240px
+//!     footer: Ability Max Order block and the level grid
+//! ```
+//!
+//! [`build_card_with_list`] draws a [`Build`] and its late items, with an
+//! optional left column, usually a [`build_list`] of [`build_list_row`]s
+//! for the build variants. It returns a plain
+//! `Div` without a card frame, so the caller wraps it in
 //! `components::card()` and adds its own header (games, import toggles).
 //! The parts are public too ([`rune_page`], [`summoner_spells`],
 //! [`item_groups`], [`skill_order`]) for pages that lay them out
@@ -11,77 +23,224 @@
 //! Element ids are built from `id_prefix`, which must be unique on the page
 //! (for example `"champions-build"` or `"champ-select-build"`).
 //!
-//! Text helpers used by both pages also live here: [`strip_html`] for Data
-//! Dragon descriptions, [`format_count`] and [`format_percent`].
+//! [`strip_html`] turns Data Dragon descriptions into plain text.
 
 use std::path::PathBuf;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext, Context, Div, ElementId, Hsla, IntoElement,
     ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div, prelude::*,
-    px, transparent_black,
+    px,
 };
+use rl_engine::SourcedBuild;
 use rl_engine::ddragon::{RuneTree, STAT_SHARD_ROWS};
 use rl_engine::stats::{Build, RunePage, Skill};
 
 use crate::assets::icons;
-use crate::components::{icon, item_icon, rune_icon};
+use crate::components::{count_label, icon, item_icon, rune_icon, selected_row, wr_chip};
+use crate::format::format_percent;
 use crate::state::AppState;
 use crate::theme;
 
 /// Icon size of keystones.
-const KEYSTONE_SIZE: Pixels = px(40.);
-/// Icon size of minor runes.
-const RUNE_SIZE: Pixels = px(30.);
-/// Icon size of stat shards.
-const SHARD_SIZE: Pixels = px(22.);
-/// Icon size of items and summoner spells.
+const KEYSTONE_SIZE: Pixels = px(48.);
+/// Circle size of minor runes.
+const RUNE_SIZE: Pixels = px(44.);
+/// Gap between minor rune rows (58px pitch).
+const RUNE_ROW_GAP: Pixels = px(14.);
+/// Circle size of stat shards.
+const SHARD_SIZE: Pixels = px(32.);
+/// Gap between stat shard rows (42px pitch).
+const SHARD_ROW_GAP: Pixels = px(10.);
+/// Size of the tree icons above each tree.
+const TREE_ICON_SIZE: Pixels = px(16.);
+/// Icon size of items.
 const ITEM_SIZE: Pixels = px(32.);
+/// Icon size of summoner spells.
+const SPELL_SIZE: Pixels = px(26.);
+/// Width of the build list column.
+const LIST_WIDTH: Pixels = px(328.);
+/// Width of the spells and items column.
+const SIDE_WIDTH: Pixels = px(240.);
+/// Width and height of a skill grid cell.
+const CELL_W: Pixels = px(20.);
+const CELL_H: Pixels = px(18.);
 
-/// The full build: runes on the left, spells and items on the right, skill
-/// order underneath.
-pub fn build_card(id_prefix: &str, build: &Build, state: &AppState) -> Div {
+/// Where a build came from ("Blitz.gg · Platinum+ · ..."), and in yellow
+/// why the preferred source was skipped.
+pub fn build_source(build: &SourcedBuild) -> Div {
     div()
         .flex()
         .flex_col()
+        .gap(px(2.))
+        .child(
+            div()
+                .text_size(theme::META)
+                .text_color(theme::TEXT_SECONDARY)
+                .child(build.label.clone()),
+        )
+        .when_some(build.fallback.clone(), |d, note| {
+            d.child(
+                div()
+                    .text_size(theme::META)
+                    .text_color(theme::YELLOW)
+                    .child(note),
+            )
+        })
+}
+
+/// The full build: runes, spells and items, and the skill order
+/// underneath. `late_items` (Blitz.gg builds) get their own group. `list`
+/// (usually [`build_list`]) becomes a fixed 328px column on the left.
+pub fn build_card_with_list(
+    id_prefix: &str,
+    list: Option<AnyElement>,
+    build: &Build,
+    late_items: &[i64],
+    state: &AppState,
+) -> Div {
+    let main = div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w(px(0.))
         .gap(theme::SPACE_6)
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .gap(theme::SPACE_6)
-                .child(block("Runes").flex_1().min_w(px(320.)).child(rune_page(
-                    id_prefix,
-                    &build.runes,
-                    state,
-                )))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .flex_1()
+                        .min_w(px(360.))
+                        .gap(theme::SPACE_4)
+                        .child(title("Runes"))
+                        .child(rune_page(id_prefix, &build.runes, state)),
+                )
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .flex_none()
-                        .w(px(260.))
-                        .gap(theme::SPACE_4)
-                        .child(block("Summoner spells").child(summoner_spells(
-                            id_prefix,
-                            build.spells,
-                            state,
-                        )))
-                        .child(block("Items").child(item_groups(id_prefix, build, state))),
+                        .w(SIDE_WIDTH)
+                        .gap(theme::SPACE_3)
+                        .child(title("Summoner Spells"))
+                        .child(summoner_spells(id_prefix, build.spells, state))
+                        .child(title("Items").mt(theme::SPACE_3))
+                        .child(item_groups(id_prefix, build, late_items, state)),
                 ),
         )
-        .child(block("Skill order").child(skill_order(build)))
+        .child(skill_order(build));
+    div()
+        .flex()
+        .gap(theme::SPACE_6)
+        .when_some(list, |d, list| {
+            d.child(div().flex_none().w(LIST_WIDTH).child(list))
+        })
+        .child(main)
 }
 
-/// A titled block inside the build card.
-fn block(title: &'static str) -> Div {
-    div().flex().flex_col().gap(theme::SPACE_3).child(
-        div()
-            .text_size(theme::BODY)
-            .font_weight(theme::SEMIBOLD)
-            .text_color(theme::TEXT)
-            .child(title),
-    )
+// The pages adopt the build list when they show variants in it; until
+// then it is unused.
+/// The build list column: its own inner card (raised border, 10px radius,
+/// 8px padding) holding `rows`, usually [`build_list_row`]s, under an
+/// optional group label.
+#[allow(dead_code)]
+pub fn build_list(
+    group_label: Option<SharedString>,
+    rows: impl IntoIterator<Item = AnyElement>,
+) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_1)
+        .p(theme::SPACE_2)
+        .bg(theme::SHADE9)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_CARD)
+        .when_some(group_label, |d, label| {
+            d.child(
+                div()
+                    .px(theme::SPACE_2)
+                    .py(theme::SPACE_2)
+                    .text_size(theme::BODY)
+                    .font_weight(theme::SEMIBOLD)
+                    .text_color(theme::WIN)
+                    .child(label),
+            )
+        })
+        .children(rows)
+}
+
+/// One 50px row of the build list: the build name over "N GAMES", then
+/// the keystone and the first two core items (26px) and a win rate chip.
+/// The selected row gets the accent bar and tint.
+#[allow(dead_code)]
+pub fn build_list_row(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    build: &Build,
+    selected: bool,
+    state: &AppState,
+) -> Stateful<Div> {
+    let wr_color = if build.win_rate >= 0.5 {
+        theme::WIN
+    } else {
+        theme::TEXT
+    };
+    let row = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(theme::LIST_ROW_HEIGHT)
+        .px(theme::SPACE_3)
+        .rounded(theme::RADIUS_SMALL)
+        .cursor_pointer()
+        .when(!selected, |d| d.hover(|s| s.bg(theme::SHADE6)))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.))
+                .child(
+                    div()
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(if selected { theme::WIN } else { theme::TEXT })
+                        .child(name.into()),
+                )
+                .when(build.games > 0, |d| {
+                    d.child(count_label(u64::from(build.games)))
+                }),
+        )
+        .child(rune_icon(state.rune_image(build.runes.perks[0]), px(26.)))
+        .children(
+            build
+                .core_items
+                .iter()
+                .take(2)
+                .map(|&item| item_icon(state.item_image(item), px(26.))),
+        )
+        .when(build.games > 0, |d| {
+            d.child(wr_chip(format_percent(build.win_rate), wr_color))
+        });
+    selected_row(row, selected)
+}
+
+/// A `section` title.
+fn title(text: &'static str) -> Div {
+    div()
+        .text_size(theme::SECTION)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::TEXT)
+        .child(text)
 }
 
 /// A hint line for a part of the build that has no data.
@@ -98,98 +257,116 @@ fn element_id(prefix: &str, part: &str, index: usize) -> ElementId {
 
 // ---------------------------------------------------------------- runes
 
-/// The rune page: both trees with every option, the chosen runes lit and
-/// ringed in the tree color, the others dimmed; then the three stat shard
-/// rows. Falls back to a plain row of the nine icons when static data or a
-/// tree is missing.
+/// The rune page: two tree columns 40px apart. Each starts with a row of
+/// tree icons (the active tree lit). The primary column shows the keystone
+/// row (48px) and three rows of minor runes (44px circles); the secondary
+/// column shows its three minor rows and the three stat shard rows (32px
+/// circles). Chosen runes are lit with a ring in the tree color (gold for
+/// shards), the others dimmed. Falls back to a plain row of the nine icons
+/// when static data or a tree is missing.
 pub fn rune_page(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
     if page.perks.iter().all(|&perk| perk == 0) {
         return missing("This build has no rune page.");
     }
-    let trees = state.static_data.as_deref().and_then(|data| {
-        Some((
-            data.rune_tree(page.primary_style)?,
-            data.rune_tree(page.sub_style)?,
-        ))
-    });
-    let Some((primary, secondary)) = trees else {
+    let Some(data) = state.static_data.as_deref() else {
         return flat_runes(id_prefix, page, state);
     };
+    let (Some(primary), Some(secondary)) = (
+        data.rune_tree(page.primary_style),
+        data.rune_tree(page.sub_style),
+    ) else {
+        return flat_runes(id_prefix, page, state);
+    };
+    let tree_ids: Vec<i64> = data.rune_trees.iter().map(|t| t.id).collect();
     div()
         .flex()
         .flex_wrap()
         .justify_center()
         .gap(px(40.))
-        .child(tree_column(
-            id_prefix,
-            primary,
-            0..4,
-            &page.perks[0..4],
-            state,
-        ))
-        .child(
-            tree_column(id_prefix, secondary, 1..4, &page.perks[4..6], state).child(shard_rows(
-                id_prefix,
-                &page.perks[6..9],
-                state,
-            )),
-        )
-}
-
-/// One tree: header (icon and name in the tree color), then its rune rows
-/// in `slots` (0 is the keystone row).
-fn tree_column(
-    id_prefix: &str,
-    tree: &RuneTree,
-    slots: std::ops::Range<usize>,
-    chosen: &[i64],
-    state: &AppState,
-) -> Div {
-    let color = theme::rune_tree_color(tree.id);
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(theme::SPACE_2)
         .child(
             div()
                 .flex()
+                .flex_col()
                 .items_center()
-                .gap(theme::SPACE_2)
-                .pb(theme::SPACE_1)
-                .child(rune_icon(state.rune_image(tree.id), px(20.)))
-                .child(
-                    div()
-                        .text_size(theme::META)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(color)
-                        .child(tree.name.clone()),
-                ),
+                .gap(RUNE_ROW_GAP)
+                .child(tree_icons(&tree_ids, primary.id, None, state))
+                .child(keystone_row(id_prefix, primary, page.perks[0], state))
+                .children(minor_rows(id_prefix, primary, &page.perks[1..4], state)),
         )
-        .children(
-            tree.slots
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| slots.contains(i))
-                .map(|(i, slot)| {
-                    let size = if i == 0 { KEYSTONE_SIZE } else { RUNE_SIZE };
-                    div().flex().justify_center().gap(theme::SPACE_2).children(
-                        slot.runes.iter().map(|rune| {
-                            rune_choice(
-                                element_id(id_prefix, "rune", rune_index(rune.id)),
-                                state.rune_image(rune.id),
-                                chosen.contains(&rune.id),
-                                color,
-                                size,
-                            )
-                            .tooltip(rich_tooltip(
-                                rune.name.clone(),
-                                strip_html(&rune.short_desc),
-                            ))
-                        }),
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(RUNE_ROW_GAP)
+                .child(tree_icons(&tree_ids, secondary.id, Some(primary.id), state))
+                .children(minor_rows(id_prefix, secondary, &page.perks[4..6], state))
+                .child(shard_rows(id_prefix, &page.perks[6..9], state)),
+        )
+}
+
+/// The row of tree icons over a tree column; `skip` leaves out the primary
+/// tree over the secondary column.
+fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState) -> Div {
+    div()
+        .flex()
+        .gap(theme::SPACE_3)
+        .children(tree_ids.iter().filter(|&&id| Some(id) != skip).map(|&id| {
+            div()
+                .when(id != active, |d| d.opacity(0.3))
+                .child(rune_icon(state.rune_image(id), TREE_ICON_SIZE))
+        }))
+}
+
+/// The keystone row: three 48px icons, the chosen one lit.
+fn keystone_row(id_prefix: &str, tree: &RuneTree, chosen: i64, state: &AppState) -> Div {
+    let Some(slot) = tree.slots.first() else {
+        return div();
+    };
+    div()
+        .flex()
+        .justify_center()
+        .gap(theme::SPACE_4)
+        .children(slot.runes.iter().map(|rune| {
+            div()
+                .id(element_id(id_prefix, "rune", rune_index(rune.id)))
+                .flex_none()
+                .when(rune.id != chosen, |d| d.opacity(0.3))
+                .child(rune_icon(state.rune_image(rune.id), KEYSTONE_SIZE))
+                .tooltip(rich_tooltip(
+                    rune.name.clone(),
+                    strip_html(&rune.short_desc),
+                ))
+        }))
+}
+
+/// Minor rune rows 1 to 3 of `tree` as 44px circles.
+fn minor_rows(id_prefix: &str, tree: &RuneTree, chosen: &[i64], state: &AppState) -> Vec<Div> {
+    let color = theme::rune_tree_color(tree.id);
+    tree.slots
+        .iter()
+        .skip(1)
+        .take(3)
+        .map(|slot| {
+            div()
+                .flex()
+                .justify_center()
+                .gap(theme::SPACE_3)
+                .children(slot.runes.iter().map(|rune| {
+                    rune_choice(
+                        element_id(id_prefix, "rune", rune_index(rune.id)),
+                        state.rune_image(rune.id),
+                        chosen.contains(&rune.id),
+                        color,
+                        RUNE_SIZE,
                     )
-                }),
-        )
+                    .tooltip(rich_tooltip(
+                        rune.name.clone(),
+                        strip_html(&rune.short_desc),
+                    ))
+                }))
+        })
+        .collect()
 }
 
 /// The three stat shard rows; `chosen` holds the offense, flex and defense
@@ -200,8 +377,7 @@ fn shard_rows(id_prefix: &str, chosen: &[i64], state: &AppState) -> Div {
         .flex()
         .flex_col()
         .items_center()
-        .gap(theme::SPACE_1)
-        .pt(theme::SPACE_2)
+        .gap(SHARD_ROW_GAP)
         .children(STAT_SHARD_ROWS.iter().enumerate().map(|(row, options)| {
             let pick = chosen.get(row).copied().unwrap_or(0);
             div()
@@ -230,7 +406,8 @@ fn rune_index(perk_id: i64) -> usize {
     usize::try_from(perk_id).unwrap_or(0)
 }
 
-/// A rune option: ringed when chosen, dimmed otherwise.
+/// A rune option: a dark circle `size` across with the icon inside; a 2px
+/// ring in `ring` when chosen, dimmed otherwise.
 fn rune_choice(
     id: ElementId,
     path: Option<PathBuf>,
@@ -238,20 +415,24 @@ fn rune_choice(
     ring: Rgba,
     size: Pixels,
 ) -> Stateful<Div> {
-    let ring: Hsla = if chosen {
+    let border: Hsla = if chosen {
         ring.into()
     } else {
-        transparent_black()
+        theme::SHADE5.into()
     };
     div()
         .id(id)
+        .size(size)
         .flex_none()
-        .p(px(2.))
+        .flex()
+        .items_center()
+        .justify_center()
         .rounded_full()
+        .bg(theme::SHADE10)
         .border_2()
-        .border_color(ring)
-        .when(!chosen, |d| d.opacity(0.3))
-        .child(rune_icon(path, size))
+        .border_color(border)
+        .when(!chosen, |d| d.opacity(0.35))
+        .child(rune_icon(path, size * 0.8))
 }
 
 /// The nine runes in a row, for when the trees are unknown.
@@ -276,106 +457,106 @@ fn flat_runes(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
 
 // ---------------------------------------------------------------- spells and items
 
-/// The two summoner spells with their names.
+/// The summoner spell pair: a 36px raised row with both 26px icons and
+/// their names.
 pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> Div {
     if spells.iter().all(|&key| key <= 0) {
         return missing("This build has no summoner spells.");
     }
     let data = state.static_data.as_deref();
-    div().flex().flex_col().gap(theme::SPACE_2).children(
-        spells
-            .iter()
-            .enumerate()
-            .filter(|(_, key)| **key > 0)
-            .map(|(i, &key)| {
-                let spell = data.and_then(|d| d.summoner_spell(key));
-                let name = spell.map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
-                let desc = spell
-                    .map(|s| strip_html(&s.description))
-                    .unwrap_or_default();
-                div()
-                    .id(element_id(id_prefix, "spell", i))
-                    .flex()
-                    .items_center()
-                    .gap(theme::SPACE_2)
-                    .p(theme::SPACE_1)
-                    .bg(theme::RAISED)
-                    .rounded(theme::RADIUS_SMALL)
-                    .child(item_icon(state.spell_image(key), px(28.)))
-                    .child(
-                        div()
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT)
-                            .child(name.clone()),
-                    )
-                    .tooltip(rich_tooltip(name, desc))
-            }),
-    )
+    let names: Vec<String> = spells
+        .iter()
+        .filter(|&&key| key > 0)
+        .map(|&key| {
+            data.and_then(|d| d.summoner_spell(key))
+                .map_or_else(|| format!("Spell {key}"), |s| s.name.clone())
+        })
+        .collect();
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(theme::CONTROL_HEIGHT)
+        .px(px(5.))
+        .bg(theme::RAISED)
+        .rounded(theme::RADIUS_SMALL)
+        .children(
+            spells
+                .iter()
+                .enumerate()
+                .filter(|(_, key)| **key > 0)
+                .map(|(i, &key)| {
+                    let spell = data.and_then(|d| d.summoner_spell(key));
+                    let name = spell.map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
+                    let desc = spell
+                        .map(|s| strip_html(&s.description))
+                        .unwrap_or_default();
+                    div()
+                        .id(element_id(id_prefix, "spell", i))
+                        .flex_none()
+                        .child(item_icon(state.spell_image(key), SPELL_SIZE))
+                        .tooltip(rich_tooltip(name, desc))
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .text_size(theme::CAPTION)
+                .text_color(theme::TEXT_SECONDARY)
+                .child(names.join(" + ")),
+        )
 }
 
-/// Item groups: starting items, core build (with arrows), boots and
-/// situational items. Empty groups are left out.
-pub fn item_groups(id_prefix: &str, build: &Build, state: &AppState) -> Div {
-    let boots: Vec<i64> = build.boots.into_iter().collect();
-    let groups: [(&str, &str, &[i64], bool); 4] = [
-        ("start", "Starting items", &build.starting_items, false),
-        ("core", "Core build", &build.core_items, true),
-        ("boots", "Boots", &boots, false),
-        (
-            "situational",
-            "Situational",
-            &build.situational_items,
-            false,
-        ),
+/// Item groups: Starting Items, Build Order (core items, then boots),
+/// Completed Items (late items) and Situational Items. Each is a label and
+/// a wrap of 32px icons. Empty groups are left out.
+pub fn item_groups(id_prefix: &str, build: &Build, late_items: &[i64], state: &AppState) -> Div {
+    let order: Vec<i64> = build
+        .core_items
+        .iter()
+        .copied()
+        .chain(build.boots)
+        .collect();
+    let groups: [(&str, &str, &[i64]); 4] = [
+        ("start", "Starting Items", &build.starting_items),
+        ("core", "Build Order", &order),
+        ("late", "Completed Items", late_items),
+        ("situational", "Situational Items", &build.situational_items),
     ];
-    if groups.iter().all(|(_, _, ids, _)| ids.is_empty()) {
+    if groups.iter().all(|(_, _, ids)| ids.is_empty()) {
         return missing("This build has no items.");
     }
     div().flex().flex_col().gap(theme::SPACE_3).children(
         groups
             .into_iter()
-            .filter(|(_, _, ids, _)| !ids.is_empty())
-            .map(|(part, label, ids, arrows)| {
-                item_group(&format!("{id_prefix}-{part}"), label, ids, arrows, state)
+            .filter(|(_, _, ids)| !ids.is_empty())
+            .map(|(part, label, ids)| {
+                item_group(&format!("{id_prefix}-{part}"), label, ids, state)
             }),
     )
 }
 
-fn item_group(
-    id_prefix: &str,
-    label: &'static str,
-    ids: &[i64],
-    arrows: bool,
-    state: &AppState,
-) -> Div {
-    let mut cells: Vec<AnyElement> = Vec::with_capacity(ids.len() * 2);
-    for (i, &item) in ids.iter().enumerate() {
-        if arrows && i > 0 {
-            cells.push(icon(icons::CHEVRON_RIGHT, px(12.), theme::TEXT_HINT).into_any_element());
-        }
-        cells.push(item_with_tooltip(
-            element_id(id_prefix, "item", i),
-            item,
-            state,
-        ));
-    }
+fn item_group(id_prefix: &str, label: &'static str, ids: &[i64], state: &AppState) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
+                .text_size(theme::META)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT_LABEL)
                 .child(label),
         )
         .child(
             div()
                 .flex()
                 .flex_wrap()
-                .items_center()
                 .gap(px(3.))
-                .children(cells),
+                .children(ids.iter().enumerate().map(|(i, &item)| {
+                    item_with_tooltip(element_id(id_prefix, "item", i), item, state)
+                })),
         )
 }
 
@@ -430,10 +611,11 @@ fn skill_key(skill: Skill, size: Pixels) -> Div {
         .child(skill.as_char().to_string())
 }
 
-/// Max order (three keys joined by chevrons) and, when the build has one,
-/// the level-by-level grid for levels 1 to 18.
+/// The footer: the "Ability Max Order" block (three 36px keys joined by
+/// chevrons) and, when the build has one, the level grid for levels 1 to
+/// 18 to its right.
 pub fn skill_order(build: &Build) -> Div {
-    let mut max = div().flex().items_center().gap(theme::SPACE_1);
+    let mut max = div().flex().items_center().gap(theme::SPACE_2);
     for (i, &skill) in build.skill_max.iter().enumerate() {
         if i > 0 {
             max = max.child(icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_HINT));
@@ -443,38 +625,34 @@ pub fn skill_order(build: &Build) -> Div {
     let max = div()
         .flex()
         .flex_col()
-        .gap(theme::SPACE_2)
-        .child(
-            div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
-                .child("Max order"),
-        )
+        .flex_none()
+        .gap(theme::SPACE_3)
+        .child(title("Ability Max Order"))
         .child(max);
     div()
         .flex()
         .flex_wrap()
-        .items_start()
-        .gap(theme::SPACE_6)
+        .items_end()
+        .gap(px(40.))
         .child(max)
         .when(!build.skill_order.is_empty(), |d| {
             d.child(skill_grid(&build.skill_order))
         })
 }
 
-/// Rows Q, W, E, R; one column per level; the taken ability's cell shows
-/// its letter.
+/// Rows Q, W, E, R; one 20x18 cell per level with a 2px gap; the taken
+/// ability's cell shows its letter.
 fn skill_grid(order: &[Skill]) -> Div {
     let levels = order.len().min(18);
     let cell = |content: Option<(char, Rgba)>| {
         let base = div()
-            .w(px(20.))
-            .h(px(18.))
+            .w(CELL_W)
+            .h(CELL_H)
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(3.))
+            .rounded(px(2.))
             .bg(theme::RAISED)
             .text_size(theme::CAPTION)
             .font_weight(theme::BOLD);
@@ -486,27 +664,31 @@ fn skill_grid(order: &[Skill]) -> Div {
     let header = div()
         .flex()
         .gap(px(2.))
-        .child(div().w(px(20.)).flex_none())
+        .child(div().w(CELL_W).flex_none())
         .children((1..=levels).map(|level| {
             div()
-                .w(px(20.))
+                .w(CELL_W)
                 .flex_none()
                 .text_center()
                 .text_size(theme::CAPTION)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(level.to_string())
         }));
-    div().flex().flex_col().gap(px(2.)).child(header).children(
-        [Skill::Q, Skill::W, Skill::E, Skill::R].map(|skill| {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(2.))
+        .child(header)
+        .children([Skill::Q, Skill::W, Skill::E, Skill::R].map(|skill| {
             div()
                 .flex()
                 .gap(px(2.))
-                .child(skill_key(skill, px(20.)))
+                .child(skill_key(skill, CELL_W).h(CELL_H))
                 .children(order[..levels].iter().map(|&taken| {
                     cell((taken == skill).then(|| (skill.as_char(), key_color(skill))))
                 }))
-        }),
-    )
+        }))
 }
 
 // ---------------------------------------------------------------- tooltip
@@ -618,24 +800,6 @@ pub fn strip_html(text: &str) -> String {
     lines.join("\n")
 }
 
-/// `12345` as `"12,345"`.
-pub fn format_count(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// A 0..=1 ratio as `"52.3%"`.
-pub fn format_percent(ratio: f64) -> String {
-    format!("{:.1}%", ratio * 100.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,19 +819,5 @@ mod tests {
         assert_eq!(strip_html("a < b"), "a < b");
         assert_eq!(strip_html("<br><br>x<br><br><br><br>y<br>"), "x\n\ny");
         assert_eq!(strip_html(""), "");
-    }
-
-    #[test]
-    fn format_count_groups_thousands() {
-        assert_eq!(format_count(0), "0");
-        assert_eq!(format_count(999), "999");
-        assert_eq!(format_count(1000), "1,000");
-        assert_eq!(format_count(1_234_567), "1,234,567");
-    }
-
-    #[test]
-    fn format_percent_rounds_to_one_decimal() {
-        assert_eq!(format_percent(0.5234), "52.3%");
-        assert_eq!(format_percent(0.0), "0.0%");
     }
 }

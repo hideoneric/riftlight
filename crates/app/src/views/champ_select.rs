@@ -1,189 +1,648 @@
-//! Champion Select: the live draft and the build panel for the local pick.
+//! Champion Select: ban suggestions and the build panel for the local pick
+//! (docs/UI_REFERENCE.md, "Champion select build panel").
 //!
-//! Layout (docs/UI_REFERENCE.md, "Champion select build panel"):
-//! - A header card with the timer phase, the queue and the countdown. The
-//!   countdown runs from `view.time_left` minus `view.received_at.elapsed()`;
-//!   the state re-renders once per second during champ select.
-//! - Left column: both teams from `state.champ_select` (`my_team`,
-//!   `their_team`) with each team's bans. A row shows the assigned
-//!   position, the portrait (dimmed while the champion is only hovered),
-//!   the Riot ID, the ranked solo standing and the summoner spells.
-//! - Right column: the build for `view.my_pick` / `view.my_role`
-//!   (`view.my_build`): sample size and win rate, the auto-import toggles
-//!   (`settings.auto_import_runes / _items / _spells`), an "Import now"
-//!   button sending `Command::ImportNow`, the last import result
-//!   (`state.last_import`), the rune page, summoner spells, item groups and
-//!   the skill order.
-//! - Outside champ select (`state.champ_select` is `None`): an empty state.
+//! The page has two tabs. Ban Suggestions is open until the local player
+//! locks a champion, then the page switches to Builds by itself (a tab the
+//! user picks stays until that automatic choice changes again).
+//!
+//! Builds (pick phase layout):
+//! ```text
+//! card, padding 12
+//!   header row 48px: segmented tabs | countdown, queue, champion, role, "vs" matchup
+//!   row, gap 24
+//!     list 328px (own inner card, scrolls): import row, the build, both teams
+//!     column flex 1
+//!       patch label, right-aligned
+//!       row: runes (flex 1, centered) | spells + items (240px), titles with import toggles
+//!       Ability Max Order and the level grid
+//! ```
+//!
+//! Ban Suggestions (ban phase layout):
+//! ```text
+//! column
+//!   header row 75px, bottom divider: underline tabs | countdown, "vs", role dropdown, icon buttons
+//!   row
+//!     left 33%: search input, collapsible "Bans Tier List" (70px rows)
+//!     right flex 1: bans so far, divider, "Meta ban suggestions", 3-column card grid
+//! ```
+//!
+//! Suggestions come from the tier list of the chosen role (the assigned
+//! position by default), minus banned and locked champions. The countdown
+//! runs from `view.time_left` minus `view.received_at.elapsed()`; the state
+//! re-renders once per second during champ select.
+
+use std::collections::HashSet;
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, Entity, IntoElement, Pixels, Render, Rgba, Subscription,
-    Window, div, prelude::*, px,
+    AnchoredPositionMode, AnyElement, Context, Div, Entity, IntoElement, MouseButton, Pixels,
+    Render, Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point,
+    prelude::*, px, relative,
 };
-use rl_engine::ddragon::{RuneTree, STAT_SHARD_ROWS};
-use rl_engine::stats::{Build, Role, Skill};
-use rl_engine::{ChampSelectMember, ChampSelectView, Command, ImportReport, RankView};
+use rl_engine::stats::{Role, TierEntry};
+use rl_engine::{
+    BuildOrigin, BuildSource, ChampSelectMember, ChampSelectView, Command, ImportReport, RankView,
+    Settings, SourcedBuild,
+};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, button, card, champion_icon, empty_state, item_icon, rune_icon, section_header,
-    toggle, tooltip,
+    ButtonStyle, TextInput, TextInputEvent, button, card, champion_icon, divider, dropdown_button,
+    empty_state, icon, item_icon, role_icon, role_name, skeleton, tabular, tier_badge, toggle,
+    tooltip, truncate_chars,
 };
+use crate::format::{format_count, format_percent};
 use crate::state::AppState;
 use crate::theme;
+use crate::views::Page;
+use crate::views::build_widget::{
+    build_list, build_list_row, item_groups, rune_page, skill_order, summoner_spells,
+};
+use crate::views::match_row::queue_name;
 
-/// Width of the teams column.
-const TEAMS_WIDTH: Pixels = px(400.);
-/// Narrowest the build column gets before it wraps under the teams.
-const BUILD_MIN_WIDTH: Pixels = px(560.);
+/// Height of the Builds header row.
+const PICK_HEADER_HEIGHT: Pixels = px(48.);
+/// Height of the Ban Suggestions header row.
+const BAN_HEADER_HEIGHT: Pixels = px(75.);
+/// Width of the build list column.
+const LIST_WIDTH: Pixels = px(328.);
+/// Width of the spells and items column.
+const SIDE_WIDTH: Pixels = px(240.);
+/// The build card never gets shorter than this, so the list has room.
+const BUILD_MIN_HEIGHT: Pixels = px(630.);
 /// Portrait size in team rows.
-const PORTRAIT: Pixels = px(40.);
+const TEAM_PORTRAIT: Pixels = px(36.);
+/// Height of a team row.
+const TEAM_ROW_HEIGHT: Pixels = px(52.);
 /// Summoner spell size in team rows.
-const ROW_SPELL: Pixels = px(18.);
-/// Ban portrait size.
-const BAN: Pixels = px(24.);
-/// Item and spell icon size in the build panel.
-const BUILD_ICON: Pixels = px(32.);
+const ROW_SPELL: Pixels = px(22.);
+/// Ban portrait size next to the team labels.
+const LABEL_BAN: Pixels = px(20.);
+/// Height of a row in the bans tier list.
+const BAN_ROW_HEIGHT: Pixels = px(70.);
+/// Portrait size in the bans tier list.
+const BAN_ROW_PORTRAIT: Pixels = px(52.);
+/// Portrait size on suggestion cards.
+const SUGGESTION_PORTRAIT: Pixels = px(64.);
+/// Portrait size of the bans made so far.
+const BANNED_PORTRAIT: Pixels = px(48.);
+/// Number of suggestion cards.
+const SUGGESTIONS: usize = 6;
 /// Countdowns at or under this many seconds turn yellow.
 const COUNTDOWN_WARNING_SECS: u64 = 10;
-/// Champion levels in the skill grid.
-const LEVELS: usize = 18;
-/// Skill grid cell width and height.
-const CELL_W: Pixels = px(20.);
-const CELL_H: Pixels = px(18.);
-/// Opacity of runes that are not part of the page and of hovered picks.
-const DIM: f32 = 0.3;
+/// Opacity of a champion that is only hovered, not locked in.
 const HOVER_DIM: f32 = 0.45;
+
+/// The two tabs of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Suggestions,
+    Builds,
+}
+
+/// The tab the page opens on: Builds once the local pick is locked or the
+/// draft is over, Ban Suggestions before that.
+fn auto_tab(view: &ChampSelectView) -> Tab {
+    let locked = view.my_pick.as_ref().is_some_and(|p| p.locked);
+    if locked || matches!(view.phase.as_str(), "FINALIZATION" | "GAME_STARTING") {
+        Tab::Builds
+    } else {
+        Tab::Suggestions
+    }
+}
 
 /// The Champion Select page.
 pub struct ChampSelectPage {
     state: Entity<AppState>,
-    _observe: Subscription,
+    /// Search field of the bans tier list.
+    search: Entity<TextInput>,
+    /// The tab the user clicked and the automatic tab at that moment. The
+    /// choice is dropped when the automatic tab changes.
+    chosen: Option<(Tab, Tab)>,
+    /// Role of the ban suggestions, `None` for the local player's role.
+    ban_role: Option<Role>,
+    role_menu_open: bool,
+    tier_list_collapsed: bool,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl ChampSelectPage {
     /// Creates the page. Called once by `Pages::new`.
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let _observe = cx.observe(&state, |_, _, cx| cx.notify());
-        Self { state, _observe }
+        let search = cx.new(|cx| TextInput::new("Search...", cx).with_leading_icon(icons::SEARCH));
+        let _subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe(&search, |_, _, event, cx| {
+                if *event == TextInputEvent::Changed {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            state,
+            search,
+            chosen: None,
+            ban_role: None,
+            role_menu_open: false,
+            tier_list_collapsed: false,
+            _subscriptions,
+        }
+    }
+
+    fn tab(&self, auto: Tab) -> Tab {
+        match self.chosen {
+            Some((tab, at)) if at == auto => tab,
+            _ => auto,
+        }
+    }
+
+    fn select_tab(&mut self, tab: Tab, auto: Tab, cx: &mut Context<Self>) {
+        self.chosen = Some((tab, auto));
+        cx.notify();
+    }
+
+    /// Requests the tier list of `role` once. Not inside render: updating
+    /// the state notifies observers.
+    fn ensure_tier_list(&self, role: Role, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        if state.tier_lists.contains_key(&role) || state.tier_lists_loading.contains(&role) {
+            return;
+        }
+        let entity = self.state.clone();
+        cx.defer(move |cx| entity.update(cx, |state, cx| state.load_tier_list(role, cx)));
+    }
+
+    // ------------------------------------------------------------ builds
+
+    fn render_builds(&self, view: &ChampSelectView, auto: Tab, cx: &Context<Self>) -> Div {
+        let state = self.state.read(cx);
+        card()
+            .p(theme::SPACE_3)
+            .gap(theme::SPACE_3)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::SPACE_3)
+                    .min_h(PICK_HEADER_HEIGHT)
+                    .child(self.pick_tabs(auto, cx))
+                    .child(div().flex_1())
+                    .child(countdown(view))
+                    .children(view.queue_id.map(|q| info_chip(None, queue_name(q))))
+                    .children(view.my_pick.as_ref().map(|pick| {
+                        let name = state.champion_name(pick.champion_id).unwrap_or("Unknown");
+                        info_chip(
+                            Some(champion_icon(
+                                state.champion_image(pick.champion_id),
+                                name,
+                                px(20.),
+                            )),
+                            name.to_owned(),
+                        )
+                    }))
+                    .child(info_chip(
+                        Some(
+                            role_icon(view.my_role, px(16.), theme::TEXT_LABEL).into_any_element(),
+                        ),
+                        role_name(view.my_role),
+                    ))
+                    .child(
+                        div()
+                            .text_size(theme::BODY)
+                            .font_weight(theme::SEMIBOLD)
+                            .text_color(theme::TEXT_SECONDARY)
+                            .child("vs"),
+                    )
+                    .child(matchup_chip(state, view)),
+            )
+            .child(build_body(state, &self.state, view))
+    }
+
+    /// Segmented [Suggestions | Builds] tabs: 36px, 16px icon and label,
+    /// the selected one raised.
+    fn pick_tabs(&self, auto: Tab, cx: &Context<Self>) -> Div {
+        let selected = self.tab(auto);
+        div()
+            .flex()
+            .flex_none()
+            .h(theme::CONTROL_HEIGHT)
+            .bg(theme::RAISED)
+            .rounded(theme::RADIUS_SMALL)
+            .children(
+                [
+                    (Tab::Suggestions, icons::GRID, "Suggestions"),
+                    (Tab::Builds, icons::SWORDS, "Builds"),
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (tab, path, label))| {
+                    let active = tab == selected;
+                    div()
+                        .id(("champ-select-tab", i))
+                        .flex()
+                        .items_center()
+                        .gap(theme::SPACE_2)
+                        .h_full()
+                        .px(theme::SPACE_3)
+                        .rounded(theme::RADIUS_SMALL)
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .cursor_pointer()
+                        .when(active, |d| d.bg(theme::SHADE5).text_color(theme::TEXT))
+                        .when(!active, |d| {
+                            d.text_color(theme::TEXT_SECONDARY)
+                                .hover(|s| s.text_color(theme::TEXT))
+                        })
+                        .on_click(cx.listener(move |page, _, _, cx| page.select_tab(tab, auto, cx)))
+                        .child(icon(
+                            path,
+                            px(16.),
+                            if active {
+                                theme::TEXT
+                            } else {
+                                theme::TEXT_LABEL
+                            },
+                        ))
+                        .child(label)
+                }),
+            )
+    }
+
+    // ------------------------------------------------------------ ban suggestions
+
+    fn render_suggestions(
+        &self,
+        view: &ChampSelectView,
+        auto: Tab,
+        role: Role,
+        cx: &Context<Self>,
+    ) -> Div {
+        let state = self.state.read(cx);
+        let taken = unavailable(view);
+        let list = state.tier_lists.get(&role);
+        let loading = list.is_none();
+        let entries: Vec<&TierEntry> = list
+            .map(|l| {
+                l.entries
+                    .iter()
+                    .filter(|e| !taken.contains(&e.stats.champion_id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let query = self.search.read(cx).text().trim().to_lowercase();
+        let listed: Vec<&TierEntry> = entries
+            .iter()
+            .copied()
+            .filter(|e| {
+                query.is_empty()
+                    || state
+                        .champion_name(e.stats.champion_id)
+                        .is_some_and(|n| n.to_lowercase().contains(&query))
+            })
+            .collect();
+        let patch = list.and_then(|l| l.patch.clone());
+
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::SPACE_3)
+                    .min_h(BAN_HEADER_HEIGHT)
+                    .border_b_1()
+                    .border_color(theme::BORDER)
+                    .child(self.ban_tabs(auto, cx))
+                    .child(div().flex_1())
+                    .child(countdown(view))
+                    .child(versus_chip(state, view, role))
+                    .child(self.role_dropdown(role, cx))
+                    .child(self.shortcut_buttons(cx)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .child(
+                        div()
+                            .w(relative(0.33))
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .gap(theme::SPACE_4)
+                            .pt(theme::SPACE_4)
+                            .pr(theme::SPACE_4)
+                            .child(self.search.clone())
+                            .child(self.bans_tier_list(state, &listed, loading, cx)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap(theme::SPACE_6)
+                            .pt(theme::SPACE_6)
+                            .pl(px(40.))
+                            .child(bans_so_far(state, view))
+                            .child(divider())
+                            .child(suggestion_grid(state, &entries, role, patch, loading)),
+                    ),
+            )
+    }
+
+    /// [Ban Suggestions | Builds] text tabs with a full-width accent line
+    /// under the selected one.
+    fn ban_tabs(&self, auto: Tab, cx: &Context<Self>) -> Div {
+        let selected = self.tab(auto);
+        div().flex().h(BAN_HEADER_HEIGHT).children(
+            [
+                (Tab::Suggestions, icons::GRID, "Ban Suggestions"),
+                (Tab::Builds, icons::SWORDS, "Builds"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (tab, path, label))| {
+                let active = tab == selected;
+                div()
+                    .id(("champ-select-tab", i))
+                    .relative()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(theme::SPACE_2)
+                    .px(theme::SPACE_4)
+                    .text_size(theme::SECTION)
+                    .font_weight(theme::SEMIBOLD)
+                    .cursor_pointer()
+                    .text_color(if active {
+                        theme::TEXT
+                    } else {
+                        theme::TEXT_HINT
+                    })
+                    .when(!active, |d| {
+                        d.hover(|s| s.text_color(theme::TEXT_SECONDARY))
+                    })
+                    .on_click(cx.listener(move |page, _, _, cx| page.select_tab(tab, auto, cx)))
+                    .child(icon(
+                        path,
+                        px(18.),
+                        if active {
+                            theme::TEXT
+                        } else {
+                            theme::TEXT_HINT
+                        },
+                    ))
+                    .child(label)
+                    .when(active, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .right_0()
+                                .bottom(px(-1.))
+                                .h(px(2.))
+                                .bg(theme::PRIMARY),
+                        )
+                    })
+            }),
+        )
+    }
+
+    /// The role whose tier list feeds the suggestions, with a menu.
+    fn role_dropdown(&self, role: Role, cx: &Context<Self>) -> Stateful<Div> {
+        let trigger = dropdown_button(
+            "champ-select-role",
+            Some(role_icon(Some(role), px(16.), theme::TEXT).into_any_element()),
+            role_name(Some(role)),
+        )
+        .font_weight(theme::SEMIBOLD)
+        .on_click(cx.listener(|page, _, _, cx| {
+            page.role_menu_open = !page.role_menu_open;
+            cx.notify();
+        }));
+        let menu = div()
+            .id("champ-select-role-menu")
+            .w(px(160.))
+            .occlude()
+            .p(theme::SPACE_1)
+            .bg(theme::RAISED)
+            .border_1()
+            .border_color(theme::SHADE4)
+            .rounded(theme::RADIUS_SMALL)
+            .children(Role::ALL.into_iter().enumerate().map(|(i, option)| {
+                let active = option == role;
+                div()
+                    .id(("champ-select-role-option", i))
+                    .flex()
+                    .items_center()
+                    .gap(theme::SPACE_2)
+                    .h(px(32.))
+                    .px(theme::SPACE_2)
+                    .rounded(px(4.))
+                    .text_size(theme::BODY)
+                    .cursor_pointer()
+                    .text_color(if active {
+                        theme::TEXT
+                    } else {
+                        theme::TEXT_SECONDARY
+                    })
+                    .when(active, |d| d.bg(theme::HOVER))
+                    .hover(|s| s.bg(theme::HOVER).text_color(theme::TEXT))
+                    // Mouse down, not click: the outside-click handler closes
+                    // the menu on the same mouse down.
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |page, _, _, cx| {
+                            page.ban_role = Some(option);
+                            page.role_menu_open = false;
+                            cx.notify();
+                        }),
+                    )
+                    .child(role_icon(Some(option), px(16.), theme::TEXT_LABEL))
+                    .child(role_name(Some(option)))
+            }));
+        div()
+            .id("champ-select-role-dropdown")
+            .relative()
+            .child(trigger)
+            .when(self.role_menu_open, |d| {
+                d.on_mouse_down_out(cx.listener(|page, _, _, cx| {
+                    page.role_menu_open = false;
+                    cx.notify();
+                }))
+                .child(deferred(
+                    anchored()
+                        .position_mode(AnchoredPositionMode::Local)
+                        .position(point(px(0.), theme::CONTROL_HEIGHT + theme::SPACE_1))
+                        .snap_to_window_with_margin(theme::SPACE_2)
+                        .child(menu),
+                ))
+            })
+    }
+
+    /// Two icon buttons in one group: the tier list and the import
+    /// settings.
+    fn shortcut_buttons(&self, cx: &Context<Self>) -> Div {
+        let button = |i: usize, path: &'static str, tip: &'static str, page: Page| {
+            div()
+                .id(("champ-select-shortcut", i))
+                .w(px(45.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(i > 0, |d| d.border_l_1().border_color(theme::BORDER))
+                .hover(|s| s.bg(theme::SHADE5))
+                .tooltip(tooltip(tip))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.update(cx, |state, cx| state.navigate(page, cx));
+                }))
+                .child(icon(path, px(18.), theme::TEXT_LABEL))
+        };
+        div()
+            .flex()
+            .flex_none()
+            .h(theme::CONTROL_HEIGHT)
+            .bg(theme::RAISED)
+            .border_1()
+            .border_color(theme::BORDER)
+            .rounded(theme::RADIUS_SMALL)
+            .overflow_hidden()
+            .child(button(0, icons::GRID, "Tier list", Page::Champions))
+            .child(button(1, icons::GEAR, "Import settings", Page::Settings))
+    }
+
+    /// The collapsible "Bans Tier List" card with 70px rows.
+    fn bans_tier_list(
+        &self,
+        state: &AppState,
+        entries: &[&TierEntry],
+        loading: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        let collapsed = self.tier_list_collapsed;
+        let header = div()
+            .id("champ-select-tier-list-toggle")
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(40.))
+            .px(theme::SPACE_3)
+            .cursor_pointer()
+            .on_click(cx.listener(|page, _, _, cx| {
+                page.tier_list_collapsed = !page.tier_list_collapsed;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .px(theme::SPACE_2)
+                    .py(px(3.))
+                    .rounded(px(4.))
+                    .bg(theme::alpha(theme::LOSS, 0.22))
+                    .text_size(theme::SECTION)
+                    .font_weight(theme::MEDIUM)
+                    .text_color(theme::LOSS)
+                    .child("Bans Tier List"),
+            )
+            .child(icon(
+                if collapsed {
+                    icons::CHEVRON_RIGHT
+                } else {
+                    icons::CARET_DOWN
+                },
+                px(16.),
+                theme::TEXT_LABEL,
+            ));
+        let body = if loading {
+            div().flex().flex_col().children((0..5).map(|_| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::SPACE_3)
+                    .h(BAN_ROW_HEIGHT)
+                    .px(theme::SPACE_3)
+                    .child(skeleton(BAN_ROW_PORTRAIT, BAN_ROW_PORTRAIT))
+                    .child(skeleton(px(140.), px(32.)))
+            }))
+        } else if entries.is_empty() {
+            empty_state("No champions to show.")
+        } else {
+            div().flex().flex_col().children(
+                entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| ban_row(state, i, e)),
+            )
+        };
+        div()
+            .flex()
+            .flex_col()
+            .py(theme::SPACE_2)
+            .bg(theme::SURFACE)
+            .border_1()
+            .border_color(theme::BORDER)
+            .rounded(theme::RADIUS_CARD)
+            .child(header)
+            .when(!collapsed, |d| d.child(body))
     }
 }
 
 impl Render for ChampSelectPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entity = self.state.clone();
-        let state = self.state.read(cx);
-        let Some(view) = state.champ_select.as_deref() else {
-            return div().flex().flex_col().child(
-                card()
-                    .child(section_header("Champion Select"))
-                    .child(empty_state(
-                        "Not in champion select. This page fills in when your next draft starts.",
-                    )),
-            );
+        let Some(view) = self.state.read(cx).champ_select.clone() else {
+            return div().flex().flex_col().child(card().child(empty_state(
+                "Not in champion select. This page fills in when your next draft starts.",
+            )));
         };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_4)
-            .child(header(state, view))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap(theme::SPACE_4)
-                    .child(
-                        div()
-                            .w(TEAMS_WIDTH)
-                            .flex_none()
-                            .flex()
-                            .flex_col()
-                            .gap(theme::SPACE_4)
-                            .child(team_card(state, Side::Ally, &view.my_team, &view.my_bans))
-                            .child(team_card(
-                                state,
-                                Side::Enemy,
-                                &view.their_team,
-                                &view.their_bans,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(BUILD_MIN_WIDTH)
-                            .child(build_panel(state, &entity, view)),
-                    ),
-            )
+        let auto = auto_tab(&view);
+        let content = match self.tab(auto) {
+            Tab::Builds => self.render_builds(&view, auto, cx),
+            Tab::Suggestions => {
+                let role = self.ban_role.or(view.my_role).unwrap_or(Role::Middle);
+                self.ensure_tier_list(role, cx);
+                self.render_suggestions(&view, auto, role, cx)
+            }
+        };
+        div().flex().flex_col().child(content)
     }
 }
 
-// ---------------------------------------------------------------- header
+// ---------------------------------------------------------------- header parts
 
-/// Phase, queue and countdown.
-fn header(state: &AppState, view: &ChampSelectView) -> Div {
-    let left = view.time_left.saturating_sub(view.received_at.elapsed());
-    let secs = left.as_secs();
-    let countdown_color = if secs <= COUNTDOWN_WARNING_SECS {
+/// Phase name and the time left, yellow in the last seconds.
+fn countdown(view: &ChampSelectView) -> Div {
+    let secs = view
+        .time_left
+        .saturating_sub(view.received_at.elapsed())
+        .as_secs();
+    let color = if secs <= COUNTDOWN_WARNING_SECS {
         theme::YELLOW
     } else {
         theme::TEXT
     };
-    let mut meta = Vec::new();
-    if let Some(queue) = view.queue_id {
-        meta.push(queue_name(queue));
-    }
-    if let Some(patch) = state.patch() {
-        meta.push(format!("Patch {patch}"));
-    }
-    card().child(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(theme::SPACE_4)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::SPACE_1)
-                    .child(
-                        div()
-                            .text_size(theme::TITLE)
-                            .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::TEXT)
-                            .child(phase_label(&view.phase)),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child(meta.join(" | ")),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .items_end()
-                    .gap(theme::SPACE_1)
-                    .child(
-                        div()
-                            .text_size(theme::MICRO)
-                            .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::TEXT_LABEL)
-                            .child("TIME LEFT"),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::TITLE)
-                            .font_weight(theme::BOLD)
-                            .text_color(countdown_color)
-                            .child(format!("{}:{:02}", secs / 60, secs % 60)),
-                    ),
-            ),
-    )
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .child(
+            div()
+                .text_size(theme::META)
+                .text_color(theme::TEXT_LABEL)
+                .child(phase_label(&view.phase)),
+        )
+        .child(
+            tabular(div())
+                .min_w(px(40.))
+                .text_size(theme::HEADING)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(color)
+                .child(format!("{}:{:02}", secs / 60, secs % 60)),
+        )
 }
 
 /// Readable name of a champ select timer phase.
@@ -198,29 +657,409 @@ fn phase_label(phase: &str) -> String {
     }
 }
 
-/// Queue names from Riot's `queues.json`
-/// (static.developer.riotgames.com/docs/lol/queues.json).
-fn queue_name(queue_id: i64) -> String {
-    let name = match queue_id {
-        400 => "Draft Pick",
-        420 => "Ranked Solo/Duo",
-        430 => "Blind Pick",
-        440 => "Ranked Flex",
-        450 => "ARAM",
-        480 => "Swiftplay",
-        490 => "Quickplay",
-        700 => "Clash",
-        720 => "ARAM Clash",
-        900 => "ARURF",
-        1700 => "Arena",
-        1900 => "Pick URF",
-        2400 => "ARAM: Mayhem",
-        _ => return format!("Queue {queue_id}"),
-    };
-    name.to_owned()
+/// A 36px dropdown-shaped chip without a caret, for values the client
+/// decides (queue, champion, role, matchup).
+fn info_chip(leading: Option<AnyElement>, label: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(theme::CONTROL_HEIGHT)
+        .px(theme::SPACE_3)
+        .bg(theme::RAISED)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_SMALL)
+        .text_size(theme::BODY)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::TEXT)
+        .children(leading)
+        .child(label.into())
 }
 
-// ---------------------------------------------------------------- teams
+/// The lane opponent when the client shows enemy positions.
+fn lane_opponent(view: &ChampSelectView, role: Role) -> Option<&ChampSelectMember> {
+    view.their_team
+        .iter()
+        .find(|m| m.assigned_position == Some(role) && m.champion_id > 0)
+}
+
+/// The matchup chip of the Builds header: the opponent's portrait and
+/// name, or "No matchup".
+fn matchup_chip(state: &AppState, view: &ChampSelectView) -> Div {
+    match view.my_role.and_then(|role| lane_opponent(view, role)) {
+        Some(m) => {
+            let name = state.champion_name(m.champion_id).unwrap_or("Unknown");
+            info_chip(
+                Some(champion_icon(
+                    state.champion_image(m.champion_id),
+                    name,
+                    px(20.),
+                )),
+                name.to_owned(),
+            )
+        }
+        None => info_chip(None, "No matchup").text_color(theme::TEXT_SECONDARY),
+    }
+}
+
+/// The "vs" chip of the ban header: the lane opponent's portrait when
+/// known.
+fn versus_chip(state: &AppState, view: &ChampSelectView, role: Role) -> Div {
+    let portrait = lane_opponent(view, role).map(|m| {
+        let name = state.champion_name(m.champion_id).unwrap_or("Unknown");
+        champion_icon(state.champion_image(m.champion_id), name, px(22.))
+    });
+    info_chip(portrait, "vs")
+}
+
+// ---------------------------------------------------------------- build card
+
+/// The row under the header: list column, runes, spells and items, skill
+/// order.
+fn build_body(state: &AppState, entity: &Entity<AppState>, view: &ChampSelectView) -> Div {
+    let main = match (&view.my_pick, &view.my_build) {
+        (None, _) => empty_state("Hover or lock in a champion to see its build."),
+        (Some(pick), None) => {
+            let champion = state.champion_name(pick.champion_id).unwrap_or("this pick");
+            empty_state(format!(
+                "No build for {champion} yet. {}",
+                no_build_hint(state)
+            ))
+        }
+        (Some(_), Some(sourced)) => build_columns(state, entity, sourced),
+    };
+    // The frame goes on the scroll area so its border is never clipped.
+    let list = build_list(None, list_rows(state, view)).border_0();
+    div()
+        .flex()
+        .gap(theme::SPACE_6)
+        .min_h(BUILD_MIN_HEIGHT)
+        .child(
+            // The list is absolutely placed so its length never makes
+            // the card taller; it scrolls instead.
+            div().relative().w(LIST_WIDTH).flex_none().child(
+                div()
+                    .id("champ-select-list")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left_0()
+                    .right_0()
+                    .overflow_y_scroll()
+                    .bg(theme::SHADE9)
+                    .border_1()
+                    .border_color(theme::BORDER)
+                    .rounded(theme::RADIUS_CARD)
+                    .child(list),
+            ),
+        )
+        .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(main))
+}
+
+fn no_build_hint(state: &AppState) -> &'static str {
+    match state.settings.build_source {
+        BuildSource::Blitz => {
+            "Neither Blitz.gg nor your local statistics have one for this pick. \
+             A build override file always works."
+        }
+        BuildSource::LocalStats => {
+            "Builds come from crawled ranked matches (add a Riot API key in \
+             Settings) or from a build override file."
+        }
+        BuildSource::OverridesOnly => {
+            "Only build override files are used. Choose another build source in \
+             Settings to get builds from Blitz.gg or local statistics."
+        }
+    }
+}
+
+/// Patch label, runes | spells + items with import toggles, skill order.
+fn build_columns(state: &AppState, entity: &Entity<AppState>, sourced: &SourcedBuild) -> Div {
+    let build = &sourced.build;
+    let settings = &state.settings;
+    let patch = sourced.patch.clone().or_else(|| state.patch());
+    let prefix = "champ-select-build";
+    div()
+        .flex()
+        .flex_col()
+        .gap(theme::SPACE_6)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_1)
+                .child(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .h(px(16.))
+                        .text_size(theme::CAPTION)
+                        .text_color(theme::TEXT_HINT)
+                        .children(patch.map(|p| format!("Patch {p}"))),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(theme::SPACE_6)
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .flex_1()
+                                .min_w(px(360.))
+                                .gap(theme::SPACE_4)
+                                .child(import_title(
+                                    entity,
+                                    "Runes",
+                                    "champ-select-auto-runes",
+                                    settings.auto_import_runes,
+                                    |s, v| s.auto_import_runes = v,
+                                ))
+                                .child(rune_page(prefix, &build.runes, state)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_none()
+                                .w(SIDE_WIDTH)
+                                .gap(theme::SPACE_3)
+                                .child(import_title(
+                                    entity,
+                                    "Summoner Spells",
+                                    "champ-select-auto-spells",
+                                    settings.auto_import_spells,
+                                    |s, v| s.auto_import_spells = v,
+                                ))
+                                .child(summoner_spells(prefix, build.spells, state))
+                                .child(
+                                    import_title(
+                                        entity,
+                                        "Items",
+                                        "champ-select-auto-items",
+                                        settings.auto_import_items,
+                                        |s, v| s.auto_import_items = v,
+                                    )
+                                    .mt(theme::SPACE_3),
+                                )
+                                .child(item_groups(prefix, build, &sourced.late_items, state)),
+                        ),
+                ),
+        )
+        .child(skill_order(build))
+}
+
+/// A `section` title with its auto-import toggle. The title takes the win
+/// color while the import is on.
+fn import_title(
+    entity: &Entity<AppState>,
+    title: &'static str,
+    id: &'static str,
+    on: bool,
+    set: fn(&mut Settings, bool),
+) -> Div {
+    let entity = entity.clone();
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .child(
+            div()
+                .text_size(theme::SECTION)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(if on { theme::WIN } else { theme::TEXT })
+                .child(title),
+        )
+        .child(
+            toggle(id, on, move |value, _, cx| {
+                entity.update(cx, |s, cx| s.update_settings(|st| set(st, value), cx));
+            })
+            .tooltip(tooltip(format!(
+                "Import {} automatically",
+                title.to_lowercase()
+            ))),
+        )
+}
+
+// ---------------------------------------------------------------- build list
+
+/// Rows of the list column: the import row, the build group, then both
+/// teams with their bans.
+fn list_rows(state: &AppState, view: &ChampSelectView) -> Vec<AnyElement> {
+    let mut rows = vec![import_row(state)];
+    let (label, build_rows) = build_group(state, view);
+    rows.push(group_label(label, theme::WIN, None).into_any_element());
+    rows.extend(build_rows);
+    for side in [Side::Ally, Side::Enemy] {
+        let (members, bans) = match side {
+            Side::Ally => (&view.my_team, &view.my_bans),
+            Side::Enemy => (&view.their_team, &view.their_bans),
+        };
+        rows.push(
+            group_label(
+                side.title(),
+                side.color(),
+                Some(ban_strip(state, side, bans)),
+            )
+            .mt(theme::SPACE_2)
+            .into_any_element(),
+        );
+        if members.is_empty() {
+            rows.push(
+                div()
+                    .px(theme::SPACE_3)
+                    .py(theme::SPACE_2)
+                    .text_size(theme::META)
+                    .text_color(theme::TEXT_HINT)
+                    .child("Players are hidden until the game loads.")
+                    .into_any_element(),
+            );
+        }
+        rows.extend(
+            members
+                .iter()
+                .enumerate()
+                .map(|(i, m)| member_row(state, side, i, m)),
+        );
+    }
+    rows
+}
+
+/// The build's group label and its row (or a hint when there is none).
+fn build_group(state: &AppState, view: &ChampSelectView) -> (&'static str, Vec<AnyElement>) {
+    let Some(sourced) = &view.my_build else {
+        let hint = if view.my_pick.is_some() {
+            "No build for this pick."
+        } else {
+            "Waiting for your pick."
+        };
+        let row = div()
+            .px(theme::SPACE_3)
+            .py(theme::SPACE_2)
+            .text_size(theme::META)
+            .text_color(theme::TEXT_HINT)
+            .child(hint)
+            .into_any_element();
+        return ("Builds", vec![row]);
+    };
+    let label = match sourced.origin {
+        BuildOrigin::Blitz => "Blitz.gg Builds",
+        BuildOrigin::LocalStats => "Local Builds",
+        BuildOrigin::Override => "Your Builds",
+    };
+    let name = if sourced.origin == BuildOrigin::Override {
+        "Override".to_owned()
+    } else if sourced.name_tags.is_empty() {
+        view.my_role
+            .map_or("Recommended", |r| role_name(Some(r)))
+            .to_owned()
+    } else {
+        sourced.name_tags.join(" / ")
+    };
+    let mut rows = vec![
+        build_list_row("champ-select-build-row", name, &sourced.build, true, state)
+            .tooltip(tooltip(sourced.label.clone()))
+            .into_any_element(),
+    ];
+    if let Some(note) = &sourced.fallback {
+        rows.push(
+            div()
+                .px(theme::SPACE_3)
+                .text_size(theme::CAPTION)
+                .text_color(theme::YELLOW)
+                .child(note.clone())
+                .into_any_element(),
+        );
+    }
+    (label, rows)
+}
+
+/// The 32px row at the top of the list: the last import result and the
+/// "Import now" button.
+fn import_row(state: &AppState) -> AnyElement {
+    let (text, color, problems) = import_summary(state.last_import.as_ref());
+    let commands = state.commands.clone();
+    div()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(theme::CONTROL_HEIGHT_SMALL)
+        .px(theme::SPACE_1)
+        .child(
+            div()
+                .id("champ-select-import-status")
+                .flex_1()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_size(theme::CAPTION)
+                .text_color(color)
+                .child(text)
+                .when(!problems.is_empty(), |d| d.tooltip(tooltip(problems))),
+        )
+        .child(
+            button("champ-select-import", "Import now", ButtonStyle::Primary)
+                .h(theme::CONTROL_HEIGHT_SMALL)
+                .px(theme::SPACE_3)
+                .text_size(theme::META)
+                .on_click(move |_, _, _| commands.send(Command::ImportNow)),
+        )
+        .into_any_element()
+}
+
+/// One line about the last import, its color, and the problems joined for
+/// a tooltip.
+fn import_summary(report: Option<&ImportReport>) -> (String, Rgba, String) {
+    let Some(report) = report else {
+        return ("No import yet".to_owned(), theme::TEXT_HINT, String::new());
+    };
+    let mut parts = Vec::new();
+    if report.runes {
+        parts.push("runes");
+    }
+    if report.items {
+        parts.push("item set");
+    }
+    if report.spells {
+        parts.push("spells");
+    }
+    let problems = report.problems.join("\n");
+    let (text, color) = match (parts.is_empty(), report.problems.is_empty()) {
+        (false, true) => (format!("Imported {}", join_words(&parts)), theme::WIN),
+        (false, false) => (
+            format!("Imported {}, with problems", join_words(&parts)),
+            theme::YELLOW,
+        ),
+        (true, false) => ("Import failed".to_owned(), theme::LOSS),
+        (true, true) => ("Nothing to import".to_owned(), theme::TEXT_HINT),
+    };
+    (text, color, problems)
+}
+
+/// A group label in the list (`body` semibold in `color`), with optional
+/// content on the right.
+fn group_label(text: &'static str, color: Rgba, right: Option<Div>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(theme::SPACE_2)
+        .px(theme::SPACE_2)
+        .pt(theme::SPACE_2)
+        .pb(theme::SPACE_1)
+        .child(
+            div()
+                .text_size(theme::BODY)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(color)
+                .child(text),
+        )
+        .children(right)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -231,8 +1070,8 @@ enum Side {
 impl Side {
     fn title(self) -> &'static str {
         match self {
-            Side::Ally => "Your team",
-            Side::Enemy => "Enemy team",
+            Side::Ally => "Your Team",
+            Side::Enemy => "Enemy Team",
         }
     }
 
@@ -243,155 +1082,115 @@ impl Side {
         }
     }
 
-    fn id(self) -> &'static str {
+    fn id(self, part: &str) -> SharedString {
         match self {
-            Side::Ally => "champ-select-ally",
-            Side::Enemy => "champ-select-enemy",
-        }
-    }
-
-    fn ban_id(self) -> &'static str {
-        match self {
-            Side::Ally => "champ-select-ally-ban",
-            Side::Enemy => "champ-select-enemy-ban",
+            Side::Ally => format!("champ-select-ally-{part}").into(),
+            Side::Enemy => format!("champ-select-enemy-{part}").into(),
         }
     }
 }
 
-/// One team: title, bans and a row per player.
-fn team_card(state: &AppState, side: Side, members: &[ChampSelectMember], bans: &[i64]) -> Div {
-    let title = div()
+/// A team's bans as small dimmed portraits.
+fn ban_strip(state: &AppState, side: Side, bans: &[i64]) -> Div {
+    div()
         .flex()
-        .items_center()
-        .gap(theme::SPACE_2)
-        .child(div().size(px(8.)).rounded(px(4.)).bg(side.color()))
-        .child(
+        .gap(px(2.))
+        .children(bans.iter().enumerate().map(|(i, &champion_id)| {
+            let name = state.champion_name(champion_id).unwrap_or("Unknown");
             div()
-                .text_size(theme::SECTION)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT)
-                .child(side.title()),
-        );
-    let bans_row = if bans.is_empty() {
-        div()
-            .text_size(theme::CAPTION)
-            .text_color(theme::TEXT_HINT)
-            .child("No bans")
-    } else {
-        div()
-            .flex()
-            .items_center()
-            .gap(theme::SPACE_1)
-            .child(
-                div()
-                    .mr(theme::SPACE_1)
-                    .text_size(theme::MICRO)
-                    .font_weight(theme::SEMIBOLD)
-                    .text_color(theme::TEXT_LABEL)
-                    .child("BANS"),
-            )
-            .children(bans.iter().enumerate().map(|(i, &champion_id)| {
-                let name = state.champion_name(champion_id).unwrap_or("Unknown");
-                div()
-                    .id((side.ban_id(), i))
-                    .opacity(0.7)
-                    .tooltip(tooltip(format!("Banned: {name}")))
-                    .child(champion_icon(state.champion_image(champion_id), name, BAN))
-            }))
-    };
-
-    let body = if members.is_empty() {
-        div()
-            .py(theme::SPACE_3)
-            .text_size(theme::META)
-            .text_color(theme::TEXT_SECONDARY)
-            .child("Players are hidden until the game loads.")
-    } else {
-        div().flex().flex_col().gap(theme::SPACE_1).children(
-            members
-                .iter()
-                .enumerate()
-                .map(|(i, m)| member_row(state, side, i, m)),
-        )
-    };
-
-    card()
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(theme::SPACE_2)
-                .child(title)
-                .child(bans_row),
-        )
-        .child(body)
+                .id((side.id("ban"), i))
+                .opacity(0.7)
+                .tooltip(tooltip(format!("Banned: {name}")))
+                .child(champion_icon(
+                    state.champion_image(champion_id),
+                    name,
+                    LABEL_BAN,
+                ))
+        }))
 }
 
-/// One player: position, portrait, name over champion, rank, spells.
+/// One player: portrait with the position tag, Riot ID over rank (or the
+/// champion for hidden enemies), summoner spells.
 fn member_row(state: &AppState, side: Side, index: usize, m: &ChampSelectMember) -> AnyElement {
     let champion = (m.champion_id > 0)
         .then(|| state.champion_name(m.champion_id))
         .flatten();
     let hovering = m.champion_id > 0 && !m.locked;
-    let portrait_label = champion.unwrap_or("?");
     let portrait = div()
+        .relative()
         .flex_none()
-        .when(hovering, |d| d.opacity(HOVER_DIM))
-        .child(champion_icon(
-            (m.champion_id > 0)
-                .then(|| state.champion_image(m.champion_id))
-                .flatten(),
-            portrait_label,
-            PORTRAIT,
-        ));
+        .size(TEAM_PORTRAIT)
+        .child(
+            div()
+                .when(hovering, |d| d.opacity(HOVER_DIM))
+                .child(champion_icon(
+                    (m.champion_id > 0)
+                        .then(|| state.champion_image(m.champion_id))
+                        .flatten(),
+                    champion.unwrap_or("?"),
+                    TEAM_PORTRAIT,
+                )),
+        )
+        .children(m.assigned_position.map(|role| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(-5.))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .px(px(3.))
+                        .rounded(px(3.))
+                        .bg(theme::SHADE9)
+                        .border_1()
+                        .border_color(side.color())
+                        .text_size(px(9.))
+                        .line_height(px(11.))
+                        .font_weight(theme::BOLD)
+                        .text_color(theme::TEXT)
+                        .child(role_short(role)),
+                )
+        }));
 
-    let name = m.display_name.clone().unwrap_or_else(|| match side {
-        Side::Ally => format!("Summoner {}", index + 1),
-        Side::Enemy => "Hidden player".to_owned(),
-    });
-    let champion_line = match (champion, hovering) {
+    let champion_text = match (champion, hovering) {
         (Some(c), true) => format!("{c} (hovering)"),
         (Some(c), false) => c.to_owned(),
         (None, _) if m.champion_id > 0 => "Unknown champion".to_owned(),
         (None, _) => "Picking...".to_owned(),
     };
+    let (name, tag) = match &m.display_name {
+        Some(id) => match id.split_once('#') {
+            Some((name, tag)) => (name.to_owned(), format!("#{tag}")),
+            None => (id.clone(), String::new()),
+        },
+        None if side == Side::Enemy => (champion_text.clone(), String::new()),
+        None => (format!("Summoner {}", index + 1), String::new()),
+    };
+    let second = if m.puuid.is_empty() {
+        // Hidden enemy: the champion is already the first line.
+        div()
+            .text_size(theme::MICRO)
+            .font_weight(theme::SEMIBOLD)
+            .text_color(theme::TEXT_HINT)
+            .child("HIDDEN PLAYER")
+    } else {
+        rank_line(m.rank.as_ref())
+    };
 
     let (spell1, spell2) = m.spells;
-    let spells = div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .flex_none()
-        .child(row_spell(state, side, index * 2, spell1))
-        .child(row_spell(state, side, index * 2 + 1, spell2));
-
     div()
-        .id((side.id(), index))
+        .id((side.id("row"), index))
         .flex()
         .items_center()
-        .gap(theme::SPACE_2)
-        .h(px(52.))
-        .pr(theme::SPACE_2)
+        .gap(theme::SPACE_3)
+        .h(TEAM_ROW_HEIGHT)
+        .px(theme::SPACE_2)
         .rounded(theme::RADIUS_SMALL)
         .when(m.is_local, |d| d.bg(theme::RAISED))
-        .child(
-            div()
-                .w(px(3.))
-                .h(px(36.))
-                .flex_none()
-                .rounded(px(2.))
-                .when(m.is_local, |d| d.bg(theme::PRIMARY)),
-        )
-        .child(
-            div()
-                .w(px(28.))
-                .flex_none()
-                .text_size(theme::MICRO)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT_LABEL)
-                .child(m.assigned_position.map_or("", role_short)),
-        )
+        .hover(|s| s.bg(theme::SHADE6))
+        .tooltip(tooltip(champion_text))
         .child(portrait)
         .child(
             div()
@@ -399,34 +1198,59 @@ fn member_row(state: &AppState, side: Side, index: usize, m: &ChampSelectMember)
                 .min_w(px(0.))
                 .flex()
                 .flex_col()
-                .gap(px(2.))
+                .gap(px(1.))
                 .child(
                     div()
-                        .truncate()
+                        .flex()
+                        .items_baseline()
+                        .gap(px(4.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .text_size(theme::BODY)
                         .font_weight(theme::SEMIBOLD)
-                        .text_color(if m.is_local {
-                            theme::TEXT
-                        } else {
-                            theme::TEXT_SECONDARY
-                        })
-                        .child(name),
+                        .child(
+                            div()
+                                .text_color(theme::TEXT)
+                                .child(truncate_chars(&name, 14)),
+                        )
+                        .when(!tag.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .text_size(theme::CAPTION)
+                                    .font_weight(theme::REGULAR)
+                                    .text_color(theme::TEXT_HINT)
+                                    .child(tag),
+                            )
+                        }),
                 )
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(theme::CAPTION)
-                        .text_color(if hovering {
-                            theme::TEXT_HINT
-                        } else {
-                            theme::TEXT_LABEL
-                        })
-                        .child(champion_line),
-                ),
+                .child(second),
         )
-        .child(rank_badge(m))
-        .child(spells)
+        .when(spell1 > 0 || spell2 > 0, |d| {
+            d.child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(2.))
+                    .child(row_spell(state, side, index * 2, spell1))
+                    .child(row_spell(state, side, index * 2 + 1, spell2)),
+            )
+        })
         .into_any_element()
+}
+
+/// "GOLD II 45 LP" in the tier's text color, `micro` size.
+fn rank_line(rank: Option<&RankView>) -> Div {
+    let line = div().text_size(theme::MICRO).font_weight(theme::SEMIBOLD);
+    match rank {
+        Some(rank) => line
+            .text_color(theme::rank_colors(&rank.tier).text)
+            .child(format!(
+                "{} {} LP",
+                rank_text(rank).to_uppercase(),
+                rank.league_points
+            )),
+        None => line.text_color(theme::TEXT_HINT).child("UNRANKED"),
+    }
 }
 
 /// Summoner spell icon in a team row, empty when not chosen or hidden.
@@ -435,53 +1259,11 @@ fn row_spell(state: &AppState, side: Side, slot: usize, key: u64) -> AnyElement 
     if key == 0 {
         return item_icon(None, ROW_SPELL);
     }
-    let name = spell_name(state, key);
-    let id: &'static str = match side {
-        Side::Ally => "champ-select-ally-spell",
-        Side::Enemy => "champ-select-enemy-spell",
-    };
     div()
-        .id((id, slot))
-        .tooltip(tooltip(name))
+        .id((side.id("spell"), slot))
+        .tooltip(tooltip(spell_name(state, key)))
         .child(item_icon(state.spell_image(key), ROW_SPELL))
         .into_any_element()
-}
-
-/// Compact ranked standing: "Gold II" over "45 LP" in the tier color.
-fn rank_badge(m: &ChampSelectMember) -> Div {
-    let column = div()
-        .w(px(84.))
-        .flex_none()
-        .flex()
-        .flex_col()
-        .items_end()
-        .gap(px(2.));
-    if m.puuid.is_empty() {
-        return column;
-    }
-    let Some(rank) = &m.rank else {
-        return column.child(
-            div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_HINT)
-                .child("Unranked"),
-        );
-    };
-    let colors = theme::rank_colors(&rank.tier);
-    column
-        .child(
-            div()
-                .text_size(theme::CAPTION)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(colors.text)
-                .child(rank_text(rank)),
-        )
-        .child(
-            div()
-                .text_size(theme::MICRO)
-                .text_color(theme::TEXT_HINT)
-                .child(format!("{} LP", rank.league_points)),
-        )
 }
 
 /// "Gold II", or "Master" for apex tiers.
@@ -507,618 +1289,6 @@ fn role_short(role: Role) -> &'static str {
     }
 }
 
-fn role_name(role: Role) -> &'static str {
-    match role {
-        Role::Top => "Top",
-        Role::Jungle => "Jungle",
-        Role::Middle => "Mid",
-        Role::Bottom => "Bot",
-        Role::Utility => "Support",
-    }
-}
-
-// ---------------------------------------------------------------- build panel
-
-/// The local player's build, import controls and last import result.
-fn build_panel(state: &AppState, entity: &Entity<AppState>, view: &ChampSelectView) -> Div {
-    let Some(pick) = &view.my_pick else {
-        return card()
-            .child(section_header("Your build").child(import_button(state)))
-            .child(import_controls(state, entity))
-            .child(empty_state("Hover or lock in a champion to see its build."));
-    };
-    let champion = state.champion_name(pick.champion_id).unwrap_or("Unknown");
-    let mut subtitle = view
-        .my_role
-        .map(|r| role_name(r).to_owned())
-        .unwrap_or_else(|| "Any role".to_owned());
-    if !pick.locked {
-        subtitle.push_str(" | hovering");
-    }
-    let title = div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_3)
-        .child(champion_icon(
-            state.champion_image(pick.champion_id),
-            champion,
-            px(48.),
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .text_size(theme::HEADING)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(theme::TEXT)
-                        .child(champion.to_owned()),
-                )
-                .child(
-                    div()
-                        .text_size(theme::META)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(subtitle),
-                ),
-        );
-
-    let mut panel = card().child(
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(theme::SPACE_3)
-            .child(title)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::SPACE_2)
-                    .children(view.my_build.as_ref().map(sample_stats))
-                    .child(import_button(state)),
-            ),
-    );
-    panel = panel.child(import_controls(state, entity));
-
-    let Some(build) = &view.my_build else {
-        return panel.child(empty_state(format!(
-            "No build for {champion} yet. Builds come from crawled ranked matches (add a Riot API key in Settings) or from a build override file."
-        )));
-    };
-
-    panel
-        .child(divider())
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_start()
-                .gap(theme::SPACE_6)
-                .child(runes_block(state, build))
-                .child(spells_and_items(state, build)),
-        )
-        .child(divider())
-        .child(skills_block(build))
-}
-
-/// Games and win rate of the build, or a note for overrides without them.
-fn sample_stats(build: &Build) -> Div {
-    let row = div().flex().items_center().gap(theme::SPACE_2);
-    if build.games == 0 {
-        return row.child(
-            div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_LABEL)
-                .child("Custom build"),
-        );
-    }
-    let wr_color = if build.win_rate >= 0.5 {
-        theme::WIN
-    } else {
-        theme::LOSS
-    };
-    row.child(small_stat(
-        "WIN RATE",
-        format!("{:.1}%", build.win_rate * 100.0),
-        wr_color,
-    ))
-    .child(small_stat(
-        "GAMES",
-        thousands(u64::from(build.games)),
-        theme::TEXT,
-    ))
-}
-
-fn small_stat(label: &'static str, value: String, color: Rgba) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .px(theme::SPACE_3)
-        .py(theme::SPACE_1)
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
-        .child(
-            div()
-                .text_size(theme::MICRO)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT_LABEL)
-                .child(label),
-        )
-        .child(
-            div()
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(color)
-                .child(value),
-        )
-}
-
-fn import_button(state: &AppState) -> impl IntoElement {
-    let commands = state.commands.clone();
-    button("champ-select-import", "Import now", ButtonStyle::Primary)
-        .on_click(move |_, _, _| commands.send(Command::ImportNow))
-}
-
-/// Auto-import toggles and the last import result.
-fn import_controls(state: &AppState, entity: &Entity<AppState>) -> Div {
-    let settings = &state.settings;
-    let toggle_with_label = |id: &'static str,
-                             label: &'static str,
-                             on: bool,
-                             set: fn(&mut rl_engine::Settings, bool)| {
-        let entity = entity.clone();
-        div()
-            .flex()
-            .items_center()
-            .gap(theme::SPACE_2)
-            .child(toggle(id, on, move |value, _, cx| {
-                entity.update(cx, |s, cx| s.update_settings(|st| set(st, value), cx));
-            }))
-            .child(
-                div()
-                    .text_size(theme::META)
-                    .text_color(theme::TEXT_SECONDARY)
-                    .child(label),
-            )
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .px(theme::SPACE_3)
-        .py(theme::SPACE_2)
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(theme::SPACE_4)
-                .child(
-                    div()
-                        .text_size(theme::MICRO)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(theme::TEXT_LABEL)
-                        .child("AUTO-IMPORT"),
-                )
-                .child(toggle_with_label(
-                    "champ-select-auto-runes",
-                    "Runes",
-                    settings.auto_import_runes,
-                    |s, v| s.auto_import_runes = v,
-                ))
-                .child(toggle_with_label(
-                    "champ-select-auto-items",
-                    "Items",
-                    settings.auto_import_items,
-                    |s, v| s.auto_import_items = v,
-                ))
-                .child(toggle_with_label(
-                    "champ-select-auto-spells",
-                    "Spells",
-                    settings.auto_import_spells,
-                    |s, v| s.auto_import_spells = v,
-                )),
-        )
-        .child(import_status(state.last_import.as_ref()))
-}
-
-/// What the last import did: what was written, then each problem.
-fn import_status(report: Option<&ImportReport>) -> Div {
-    let column = div().flex().flex_col().gap(px(2.));
-    let Some(report) = report else {
-        return column.child(status_line("No import yet.", theme::TEXT_HINT));
-    };
-    let mut parts = Vec::new();
-    if report.runes {
-        parts.push("runes");
-    }
-    if report.items {
-        parts.push("item set");
-    }
-    if report.spells {
-        parts.push("summoner spells");
-    }
-    let who = if report.champion_name.is_empty() {
-        "the build".to_owned()
-    } else {
-        report.champion_name.clone()
-    };
-    let summary = match (parts.is_empty(), report.problems.is_empty()) {
-        (false, _) => status_line(
-            format!("Imported {} for {who}.", join_words(&parts)),
-            theme::WIN,
-        ),
-        (true, false) => status_line(format!("Import for {who} failed."), theme::LOSS),
-        (true, true) => status_line(format!("Nothing to import for {who}."), theme::TEXT_HINT),
-    };
-    let problem_color = if parts.is_empty() {
-        theme::LOSS
-    } else {
-        theme::YELLOW
-    };
-    column.child(summary).children(
-        report
-            .problems
-            .iter()
-            .map(|p| status_line(p.clone(), problem_color)),
-    )
-}
-
-fn status_line(text: impl Into<gpui::SharedString>, color: Rgba) -> Div {
-    div()
-        .text_size(theme::CAPTION)
-        .text_color(color)
-        .child(text.into())
-}
-
-fn divider() -> Div {
-    div().h(px(1.)).w_full().bg(theme::BORDER)
-}
-
-fn block_title(text: &'static str) -> Div {
-    div()
-        .text_size(theme::SECTION)
-        .font_weight(theme::SEMIBOLD)
-        .text_color(theme::TEXT)
-        .child(text)
-}
-
-fn group_label(text: &'static str) -> Div {
-    div()
-        .text_size(theme::MICRO)
-        .font_weight(theme::SEMIBOLD)
-        .text_color(theme::TEXT_LABEL)
-        .child(text)
-}
-
-// ---------------------------------------------------------------- runes
-
-/// The rune page: primary tree (keystones and three rows), secondary tree
-/// (three rows) and the three stat shard rows. Runes not on the page are
-/// dimmed; when the tree is unknown only the chosen runes are drawn.
-fn runes_block(state: &AppState, build: &Build) -> Div {
-    let page = &build.runes;
-    let data = state.static_data.as_deref();
-    let primary_tree = data.and_then(|d| d.rune_tree(page.primary_style));
-    let sub_tree = data.and_then(|d| d.rune_tree(page.sub_style));
-    let primary_color = theme::rune_tree_color(page.primary_style);
-    let sub_color = theme::rune_tree_color(page.sub_style);
-    let primary_chosen = &page.perks[0..4];
-    let sub_chosen = &page.perks[4..6];
-    let shards = &page.perks[6..9];
-
-    let mut primary = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(theme::SPACE_2)
-        .child(tree_header(
-            state,
-            page.primary_style,
-            primary_tree,
-            primary_color,
-            0,
-        ));
-    match primary_tree {
-        Some(tree) => {
-            for (slot, row) in tree.slots.iter().enumerate() {
-                let size = if slot == 0 { px(40.) } else { px(30.) };
-                let ids: Vec<i64> = row.runes.iter().map(|r| r.id).collect();
-                primary = primary.child(rune_row(
-                    state,
-                    &ids,
-                    primary_chosen,
-                    size,
-                    primary_color,
-                    100 + slot * 10,
-                ));
-            }
-        }
-        None => {
-            primary = primary
-                .child(rune_row(
-                    state,
-                    &primary_chosen[0..1],
-                    primary_chosen,
-                    px(40.),
-                    primary_color,
-                    100,
-                ))
-                .child(rune_row(
-                    state,
-                    &primary_chosen[1..4],
-                    primary_chosen,
-                    px(30.),
-                    primary_color,
-                    110,
-                ));
-        }
-    }
-
-    let mut secondary = div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(theme::SPACE_2)
-        .child(tree_header(state, page.sub_style, sub_tree, sub_color, 1));
-    match sub_tree {
-        Some(tree) => {
-            for (slot, row) in tree.slots.iter().enumerate().skip(1) {
-                let ids: Vec<i64> = row.runes.iter().map(|r| r.id).collect();
-                secondary = secondary.child(rune_row(
-                    state,
-                    &ids,
-                    sub_chosen,
-                    px(28.),
-                    sub_color,
-                    200 + slot * 10,
-                ));
-            }
-        }
-        None => {
-            secondary = secondary.child(rune_row(
-                state,
-                sub_chosen,
-                sub_chosen,
-                px(28.),
-                sub_color,
-                200,
-            ));
-        }
-    }
-
-    secondary = secondary.child(div().h(theme::SPACE_1));
-    for (i, row) in STAT_SHARD_ROWS.iter().enumerate() {
-        let chosen = shards[i];
-        let mut ids = row.to_vec();
-        if chosen > 0 && !ids.contains(&chosen) {
-            // A shard from an older layout: show it next to the current row.
-            ids.push(chosen);
-        }
-        secondary = secondary.child(rune_row(
-            state,
-            &ids,
-            &[chosen],
-            px(22.),
-            theme::YELLOW,
-            300 + i * 10,
-        ));
-    }
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_3)
-        .child(block_title("Runes"))
-        .child(
-            div()
-                .flex()
-                .items_start()
-                .gap(px(40.))
-                .child(primary)
-                .child(secondary),
-        )
-}
-
-/// Tree icon and name in the tree color.
-fn tree_header(
-    state: &AppState,
-    style_id: i64,
-    tree: Option<&RuneTree>,
-    color: Rgba,
-    n: usize,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_1)
-        .mb(theme::SPACE_1)
-        .child(
-            div()
-                .id(("champ-select-tree", n))
-                .child(rune_icon(state.rune_image(style_id), px(20.))),
-        )
-        .child(
-            div()
-                .text_size(theme::CAPTION)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(color)
-                .child(tree.map_or_else(|| "Unknown tree".to_owned(), |t| t.name.clone())),
-        )
-}
-
-/// A row of rune icons; ids in `chosen` get a ring, the others are dimmed.
-/// `base` keeps element ids unique across rows.
-fn rune_row(
-    state: &AppState,
-    ids: &[i64],
-    chosen: &[i64],
-    size: Pixels,
-    ring: Rgba,
-    base: usize,
-) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_1)
-        .children(ids.iter().enumerate().map(|(i, &id)| {
-            let selected = chosen.contains(&id);
-            let name = state
-                .static_data
-                .as_ref()
-                .and_then(|d| d.rune(id))
-                .map_or_else(|| format!("Rune {id}"), |r| r.name.clone());
-            div()
-                .id(ElementId::from(("champ-select-rune", base + i)))
-                .p(px(1.))
-                .border_2()
-                .rounded_full()
-                .border_color(if selected {
-                    ring
-                } else {
-                    theme::alpha(ring, 0.)
-                })
-                .when(!selected, |d| d.opacity(DIM))
-                .tooltip(tooltip(name))
-                .child(rune_icon(state.rune_image(id), size))
-        }))
-}
-
-// ---------------------------------------------------------------- spells and items
-
-/// Summoner spells, starting items, core path, boots and situational items.
-fn spells_and_items(state: &AppState, build: &Build) -> Div {
-    let spells = div().flex().gap(theme::SPACE_2).children(
-        build
-            .spells
-            .iter()
-            .enumerate()
-            .filter(|(_, key)| **key > 0)
-            .map(|(i, &key)| {
-                div()
-                    .id(("champ-select-spell", i))
-                    .flex()
-                    .items_center()
-                    .gap(theme::SPACE_2)
-                    .tooltip(tooltip(spell_name(state, key)))
-                    .child(item_icon(state.spell_image(key), BUILD_ICON))
-                    .child(
-                        div()
-                            .text_size(theme::CAPTION)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child(spell_name(state, key)),
-                    )
-            }),
-    );
-
-    let core = div().flex().items_center().gap(px(3.)).children(
-        build.core_items.iter().enumerate().flat_map(|(i, &id)| {
-            let arrow = (i > 0).then(|| icon_arrow().into_any_element());
-            arrow.into_iter().chain(std::iter::once(item_cell(
-                state,
-                "champ-select-core",
-                i,
-                id,
-            )))
-        }),
-    );
-
-    let mut column = div()
-        .w(px(240.))
-        .flex_none()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_3)
-        .child(block_title("Summoner spells"))
-        .child(spells)
-        .child(block_title("Items"))
-        .child(item_group(
-            "STARTING ITEMS",
-            item_wrap(state, "champ-select-start", &build.starting_items),
-        ))
-        .child(item_group(
-            "CORE BUILD",
-            if build.core_items.is_empty() {
-                no_data()
-            } else {
-                core
-            },
-        ))
-        .child(item_group(
-            "BOOTS",
-            match build.boots {
-                Some(id) => div()
-                    .flex()
-                    .child(item_cell(state, "champ-select-boots", 0, id)),
-                None => no_data().child(" (no boots)"),
-            },
-        ));
-    column = column.child(item_group(
-        "SITUATIONAL",
-        item_wrap(state, "champ-select-situational", &build.situational_items),
-    ));
-    column
-}
-
-fn icon_arrow() -> impl IntoElement {
-    crate::components::icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_HINT)
-}
-
-fn item_group(label: &'static str, content: Div) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_1)
-        .child(group_label(label))
-        .child(content)
-}
-
-/// Item icons that wrap, six per row, or a dash when there are none.
-fn item_wrap(state: &AppState, id: &'static str, items: &[i64]) -> Div {
-    if items.is_empty() {
-        return no_data();
-    }
-    div()
-        .flex()
-        .flex_wrap()
-        .gap(px(3.))
-        .max_w(BUILD_ICON * 6. + px(3. * 5.))
-        .children(
-            items
-                .iter()
-                .enumerate()
-                .map(|(i, &item)| item_cell(state, id, i, item)),
-        )
-}
-
-/// An item icon with its name as tooltip.
-fn item_cell(state: &AppState, id: &'static str, index: usize, item: i64) -> AnyElement {
-    let name = state
-        .static_data
-        .as_ref()
-        .and_then(|d| d.item(item))
-        .map_or_else(|| format!("Item {item}"), |i| i.name.clone());
-    div()
-        .id((id, index))
-        .tooltip(tooltip(name))
-        .child(item_icon(state.item_image(item), BUILD_ICON))
-        .into_any_element()
-}
-
-fn no_data() -> Div {
-    div()
-        .flex()
-        .text_size(theme::CAPTION)
-        .text_color(theme::TEXT_HINT)
-        .child("--")
-}
-
 fn spell_name(state: &AppState, key: i64) -> String {
     state
         .static_data
@@ -1127,154 +1297,332 @@ fn spell_name(state: &AppState, key: i64) -> String {
         .map_or_else(|| format!("Spell {key}"), |s| s.name.clone())
 }
 
-// ---------------------------------------------------------------- skills
+// ---------------------------------------------------------------- ban suggestions
 
-/// Skill max order and the Q/W/E/R by level grid.
-fn skills_block(build: &Build) -> Div {
-    let max_order = div()
+/// Champions nobody can pick any more: both teams' bans and locked picks.
+fn unavailable(view: &ChampSelectView) -> HashSet<i64> {
+    view.my_bans
+        .iter()
+        .chain(&view.their_bans)
+        .copied()
+        .chain(
+            view.my_team
+                .iter()
+                .chain(&view.their_team)
+                .filter(|m| m.locked && m.champion_id > 0)
+                .map(|m| m.champion_id),
+        )
+        .collect()
+}
+
+/// A 70px row of the bans tier list: portrait, name over tier and games,
+/// win rate on the right.
+fn ban_row(state: &AppState, index: usize, entry: &TierEntry) -> AnyElement {
+    let id = entry.stats.champion_id;
+    let name = state.champion_name(id).unwrap_or("Unknown");
+    div()
+        .id(("champ-select-ban-row", index))
         .flex()
-        .flex_col()
-        .gap(theme::SPACE_2)
-        .child(block_title("Skill max order"))
-        .child(div().flex().items_center().gap(theme::SPACE_1).children(
-            build.skill_max.iter().enumerate().flat_map(|(i, &skill)| {
-                let arrow = (i > 0).then(|| icon_arrow().into_any_element());
-                arrow
-                    .into_iter()
-                    .chain(std::iter::once(skill_key(skill).into_any_element()))
-            }),
-        ));
+        .items_center()
+        .gap(theme::SPACE_3)
+        .h(BAN_ROW_HEIGHT)
+        .px(theme::SPACE_3)
+        .hover(|s| s.bg(theme::SHADE6))
+        .child(champion_icon(
+            state.champion_image(id),
+            name,
+            BAN_ROW_PORTRAIT,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(truncate_chars(name, 14)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(theme::SPACE_2)
+                        .child(tier_badge(entry.tier, px(16.)))
+                        .child(
+                            tabular(div())
+                                .text_size(theme::MICRO)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(theme::TEXT_LABEL)
+                                .child(format!("{} GAMES", format_count(entry.stats.games))),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_baseline()
+                .gap(theme::SPACE_2)
+                .child(
+                    div()
+                        .text_size(theme::META)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child("WR"),
+                )
+                .child(
+                    tabular(div())
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(wr_color(entry.stats.win_rate))
+                        .child(format_percent(entry.stats.win_rate)),
+                ),
+        )
+        .into_any_element()
+}
 
-    let grid = if build.skill_order.is_empty() {
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_2)
-            .child(block_title("Skill order"))
-            .child(no_data().child(" (no timeline data)"))
+fn wr_color(win_rate: f64) -> Rgba {
+    if win_rate >= 0.5 {
+        theme::WIN
     } else {
-        div()
-            .flex()
-            .flex_col()
-            .gap(theme::SPACE_2)
-            .child(block_title("Skill order"))
-            .child(skill_grid(&build.skill_order))
-    };
+        theme::TEXT
+    }
+}
 
+/// The header of the right column: the bans of both teams so far.
+fn bans_so_far(state: &AppState, view: &ChampSelectView) -> Div {
+    let count = view.my_bans.len() + view.their_bans.len();
+    let portrait = |side: Side, i: usize, champion_id: i64| {
+        let name = state.champion_name(champion_id).unwrap_or("Unknown");
+        div()
+            .id((side.id("banned"), i))
+            .rounded(theme::RADIUS_SMALL)
+            .border_2()
+            .border_color(theme::alpha(side.color(), 0.6))
+            .tooltip(tooltip(format!("{}: {name}", side.title())))
+            .child(champion_icon(
+                state.champion_image(champion_id),
+                name,
+                BANNED_PORTRAIT,
+            ))
+    };
     div()
         .flex()
         .flex_wrap()
-        .items_start()
-        .gap(theme::SPACE_6)
-        .child(max_order)
-        .child(grid)
-}
-
-/// A 32px key box with the letter in the ability color.
-fn skill_key(skill: Skill) -> Div {
-    let color = skill_color(skill);
-    div()
-        .size(px(32.))
-        .flex_none()
-        .flex()
         .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SMALL)
-        .border_2()
-        .border_color(color)
-        .bg(theme::RAISED)
-        .text_size(theme::BODY)
-        .font_weight(theme::BOLD)
-        .text_color(color)
-        .child(skill.as_char().to_string())
+        .justify_between()
+        .gap(theme::SPACE_4)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(theme::SPACE_1)
+                .child(
+                    div()
+                        .text_size(theme::TITLE)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child("Bans So Far"),
+                )
+                .child(
+                    div()
+                        .text_size(theme::BODY)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(if count == 0 {
+                            "Nobody has banned yet.".to_owned()
+                        } else {
+                            format!(
+                                "Your team {}, enemy team {}.",
+                                view.my_bans.len(),
+                                view.their_bans.len()
+                            )
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(theme::SPACE_1)
+                .children(
+                    view.my_bans
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &c)| portrait(Side::Ally, i, c)),
+                )
+                .when(
+                    !view.my_bans.is_empty() && !view.their_bans.is_empty(),
+                    |d| d.child(div().w(theme::SPACE_2)),
+                )
+                .children(
+                    view.their_bans
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &c)| portrait(Side::Enemy, i, c)),
+                ),
+        )
 }
 
-/// 19 columns: the key, then levels 1 to 18. The taken skill at each level
-/// shows its letter.
-fn skill_grid(order: &[Skill]) -> Div {
-    let header = div()
-        .flex()
-        .gap(px(2.))
-        .child(div().w(CELL_W).flex_none())
-        .children((1..=LEVELS).map(|level| {
+/// "Meta ban suggestions": title, one line on where they come from, and
+/// the top available champions as a 3-column grid of cards.
+fn suggestion_grid(
+    state: &AppState,
+    entries: &[&TierEntry],
+    role: Role,
+    patch: Option<String>,
+    loading: bool,
+) -> Div {
+    let role_label = role_name(Some(role));
+    let description = match patch {
+        Some(patch) => format!(
+            "Highest tier {role_label} champions on patch {patch} that are still available."
+        ),
+        None => format!("Highest tier {role_label} champions that are still available."),
+    };
+    let grid = div().grid().grid_cols(3).gap(theme::SPACE_3);
+    let grid = if loading {
+        grid.children((0..SUGGESTIONS).map(|_| {
             div()
-                .w(CELL_W)
-                .flex_none()
-                .flex()
-                .justify_center()
-                .text_size(theme::MICRO)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(level.to_string())
-        }));
-    let rows = [Skill::Q, Skill::W, Skill::E, Skill::R].map(|skill| {
-        let color = skill_color(skill);
-        div()
-            .flex()
-            .gap(px(2.))
-            .child(
-                div()
-                    .w(CELL_W)
-                    .h(CELL_H)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(theme::CAPTION)
-                    .font_weight(theme::BOLD)
-                    .text_color(color)
-                    .child(skill.as_char().to_string()),
-            )
-            .children((0..LEVELS).map(move |level| {
-                let taken = order.get(level) == Some(&skill);
-                div()
-                    .w(CELL_W)
-                    .h(CELL_H)
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(3.))
-                    .bg(if taken {
-                        theme::mix(theme::RAISED, color, 0.18)
-                    } else {
-                        theme::RAISED
-                    })
-                    .text_size(theme::CAPTION)
-                    .font_weight(theme::BOLD)
-                    .text_color(color)
-                    .when(taken, |d| d.child(skill.as_char().to_string()))
-            }))
-    });
+                .h(px(220.))
+                .bg(theme::RAISED)
+                .rounded(theme::RADIUS_CARD)
+        }))
+    } else if entries.is_empty() {
+        return title_block("Meta ban suggestions", description)
+            .child(empty_state(format!("No tier list for {role_label} yet.")));
+    } else {
+        grid.children(
+            entries
+                .iter()
+                .take(SUGGESTIONS)
+                .enumerate()
+                .map(|(i, e)| suggestion_card(state, i, e)),
+        )
+    };
+    title_block("Meta ban suggestions", description).child(grid)
+}
+
+fn title_block(title: &'static str, description: String) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(2.))
-        .child(header)
-        .children(rows)
+        .gap(theme::SPACE_1)
+        .child(
+            div()
+                .text_size(theme::TITLE)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT)
+                .child(title),
+        )
+        .child(
+            div()
+                .mb(theme::SPACE_4)
+                .text_size(theme::BODY)
+                .text_color(theme::TEXT_SECONDARY)
+                .child(description),
+        )
 }
 
-fn skill_color(skill: Skill) -> Rgba {
-    match skill {
-        Skill::Q => theme::KEY_Q,
-        Skill::W => theme::KEY_W,
-        Skill::E => theme::KEY_E,
-        Skill::R => theme::KEY_R,
-    }
-}
-
-// ---------------------------------------------------------------- formatting
-
-/// `12345` as `"12,345"`.
-fn thousands(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+/// A suggestion card: portrait with a tier border and badge, name, rank of
+/// the suggestion and a "Ban" button.
+fn suggestion_card(state: &AppState, index: usize, entry: &TierEntry) -> AnyElement {
+    let id = entry.stats.champion_id;
+    let name = state.champion_name(id).unwrap_or("Unknown");
+    let tier_color = theme::tier_color(entry.tier);
+    let portrait = div()
+        .relative()
+        .flex_none()
+        .child(
+            div()
+                .p(px(2.))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(tier_color)
+                .child(champion_icon(
+                    state.champion_image(id),
+                    name,
+                    SUGGESTION_PORTRAIT,
+                )),
+        )
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(-8.))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .min_w(px(18.))
+                        .px(px(3.))
+                        .flex()
+                        .justify_center()
+                        .rounded(px(4.))
+                        .bg(theme::SHADE9)
+                        .border_1()
+                        .border_color(tier_color)
+                        .text_size(theme::MICRO)
+                        .line_height(px(14.))
+                        .font_weight(theme::BOLD)
+                        .text_color(tier_color)
+                        .child(entry.tier.as_str()),
+                ),
+        );
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .pt(theme::SPACE_6)
+        .pb(theme::SPACE_4)
+        .px(theme::SPACE_4)
+        .bg(theme::SURFACE)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_CARD)
+        .child(portrait)
+        .child(
+            div()
+                .mt(theme::SPACE_4)
+                .text_size(theme::TITLE)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT)
+                .child(truncate_chars(name, 14)),
+        )
+        .child(
+            div()
+                .text_size(theme::BODY)
+                .text_color(if index == 0 {
+                    theme::YELLOW
+                } else {
+                    theme::TEXT_SECONDARY
+                })
+                .child(format!("#{} Suggestion", index + 1)),
+        )
+        .child(
+            // Riftlight has no way to hover a ban in the client yet, so the
+            // button explains where to ban instead of acting.
+            div()
+                .id(("champ-select-ban", index))
+                .mt(theme::SPACE_3)
+                .w_full()
+                .h(theme::CONTROL_HEIGHT)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_SMALL)
+                .bg(theme::RAISED)
+                .text_size(theme::BODY)
+                .font_weight(theme::MEDIUM)
+                .text_color(theme::TEXT_SECONDARY)
+                .tooltip(tooltip(format!("Ban {name} in the League client")))
+                .child("Ban"),
+        )
+        .into_any_element()
 }
 
 /// `["a", "b", "c"]` as `"a, b and c"`.
@@ -1288,14 +1636,45 @@ fn join_words(words: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    use rl_engine::planner::MyPick;
+
     use super::*;
 
-    #[test]
-    fn formats_thousands() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(999), "999");
-        assert_eq!(thousands(1_000), "1,000");
-        assert_eq!(thousands(1_234_567), "1,234,567");
+    fn member(champion_id: i64, locked: bool) -> ChampSelectMember {
+        ChampSelectMember {
+            cell_id: 0,
+            champion_id,
+            locked,
+            assigned_position: None,
+            display_name: None,
+            puuid: String::new(),
+            rank: None,
+            spells: (0, 0),
+            is_local: false,
+        }
+    }
+
+    fn view(pick_locked: Option<bool>, phase: &str) -> ChampSelectView {
+        ChampSelectView {
+            phase: phase.to_owned(),
+            time_left: Duration::from_secs(30),
+            received_at: Instant::now(),
+            queue_id: None,
+            my_team: vec![member(103, true), member(64, false)],
+            their_team: vec![member(86, true)],
+            my_bans: vec![238],
+            their_bans: vec![99],
+            my_pick: pick_locked.map(|locked| MyPick {
+                cell_id: 0,
+                champion_id: 103,
+                locked,
+                assigned_role: None,
+            }),
+            my_role: None,
+            my_build: None,
+        }
     }
 
     #[test]
@@ -1307,10 +1686,33 @@ mod tests {
     }
 
     #[test]
-    fn labels_phases_and_queues() {
+    fn labels_phases() {
         assert_eq!(phase_label("BAN_PICK"), "Bans and picks");
         assert_eq!(phase_label("SOMETHING_NEW"), "something new");
-        assert_eq!(queue_name(420), "Ranked Solo/Duo");
-        assert_eq!(queue_name(12345), "Queue 12345");
+    }
+
+    #[test]
+    fn opens_builds_once_the_pick_is_locked() {
+        assert_eq!(auto_tab(&view(None, "BAN_PICK")), Tab::Suggestions);
+        assert_eq!(auto_tab(&view(Some(false), "BAN_PICK")), Tab::Suggestions);
+        assert_eq!(auto_tab(&view(Some(true), "BAN_PICK")), Tab::Builds);
+        assert_eq!(auto_tab(&view(None, "FINALIZATION")), Tab::Builds);
+    }
+
+    #[test]
+    fn bans_and_locked_picks_are_unavailable() {
+        let taken = unavailable(&view(None, "BAN_PICK"));
+        assert_eq!(taken, HashSet::from([238, 99, 103, 86]));
+    }
+
+    #[test]
+    fn summarizes_imports() {
+        assert_eq!(import_summary(None).0, "No import yet");
+        let report = ImportReport {
+            runes: true,
+            spells: true,
+            ..ImportReport::default()
+        };
+        assert_eq!(import_summary(Some(&report)).0, "Imported runes and spells");
     }
 }

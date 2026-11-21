@@ -4,6 +4,20 @@
 //! application with the main window. Closing the main window quits the app
 //! (the overlay window, if open, closes with it), and quitting asks the
 //! engine to stop.
+//!
+//! Environment variables for development and screenshots:
+//! - `RIFTLIGHT_DEMO=1`: demo mode. The engine is not started, so the app
+//!   never talks to the League client, the game or the Riot API. Instead
+//!   `demo.rs` fills every page with synthetic data and a small stand-in
+//!   backend answers the pages' requests. Data Dragon data and images come
+//!   from the cache (missing ones are downloaded, or stay placeholders when
+//!   offline). Settings changes are not saved.
+//! - `RIFTLIGHT_PAGE=<page>`: open this page at startup. One of `home`,
+//!   `champ_select`, `champions`, `champion_detail` (Champions with the
+//!   detail panel of a demo champion), `live_game`, `search`, `settings` or
+//!   `overlay` (Live Game, plus the overlay window; in demo mode only).
+//! - `RIFTLIGHT_WINDOW_TITLE=<title>`: main window title instead of
+//!   "Riftlight". The overlay window is then titled "<title> Overlay".
 
 mod app_view;
 mod assets;
@@ -11,6 +25,8 @@ mod assets;
 // rest as they are filled in. Unused items are expected here.
 #[allow(dead_code)]
 mod components;
+mod demo;
+mod format;
 mod overlay;
 #[allow(dead_code)]
 mod state;
@@ -25,10 +41,13 @@ use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
     actions, px, size,
 };
-use rl_engine::{Engine, EngineHandle, Notification, NotificationLevel, Paths, Settings};
+use rl_engine::{
+    Command, Engine, EngineEvent, EngineHandle, Notification, NotificationLevel, Paths, Settings,
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::app_view::AppView;
+use crate::demo::StartPage;
 use crate::state::{AppState, Commands, EngineBridge};
 
 actions!(riftlight, [Quit]);
@@ -63,6 +82,21 @@ fn main() {
         });
         Paths::under(&root)
     });
+    let start_page = StartPage::from_env();
+    if demo::enabled() {
+        let settings = demo::settings(start_page);
+        let (commands, events) = demo::start_backend(&paths, settings.clone());
+        let backend = Backend {
+            commands,
+            events,
+            engine: None,
+        };
+        Application::new()
+            .with_assets(assets::Assets)
+            .run(move |cx: &mut App| run(cx, backend, settings, notes, start_page, true));
+        return;
+    }
+
     let settings = match Settings::load(&paths.settings_file()) {
         Ok(settings) => settings,
         Err(e) => {
@@ -84,25 +118,54 @@ fn main() {
         }
     };
 
+    let backend = Backend {
+        commands: engine.commands.clone(),
+        events: engine.events.clone(),
+        engine: Some(engine),
+    };
     Application::new()
         .with_assets(assets::Assets)
-        .run(move |cx: &mut App| run(cx, engine, settings, notes));
+        .run(move |cx: &mut App| run(cx, backend, settings, notes, start_page, false));
+}
+
+/// The channels the UI talks to: the engine's, or the demo backend's.
+struct Backend {
+    commands: async_channel::Sender<Command>,
+    events: async_channel::Receiver<EngineEvent>,
+    /// The engine, to stop it on quit. `None` in demo mode.
+    engine: Option<EngineHandle>,
 }
 
 /// Builds the app inside gpui's launch callback.
-fn run(cx: &mut App, engine: EngineHandle, settings: Settings, notes: Vec<Notification>) {
+fn run(
+    cx: &mut App,
+    backend: Backend,
+    settings: Settings,
+    notes: Vec<Notification>,
+    start_page: Option<StartPage>,
+    demo_mode: bool,
+) {
     components::text_input::bind_keys(cx);
     cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());
 
-    let commands = Commands::new(engine.commands.clone());
-    let events = engine.events.clone();
-    let state = cx.new(|_| AppState::new(settings, commands, notes));
-    EngineBridge::spawn(&state, events, cx);
+    let commands = Commands::new(backend.commands);
+    let demo_events = demo_mode.then(|| demo::initial_events(&settings));
+    let state = cx.new(|cx| {
+        let mut state = AppState::new(settings, commands, notes);
+        for event in demo_events.into_iter().flatten() {
+            state.apply(event, cx);
+        }
+        if let Some(start) = start_page {
+            state.navigate(start.page(), cx);
+        }
+        state
+    });
+    EngineBridge::spawn(&state, backend.events, cx);
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
     // takes at most about a second.
-    let engine = Rc::new(RefCell::new(Some(engine)));
+    let engine = Rc::new(RefCell::new(backend.engine));
     cx.on_app_quit(move |_| {
         let engine = engine.borrow_mut().take();
         async move {
@@ -113,11 +176,15 @@ fn run(cx: &mut App, engine: EngineHandle, settings: Settings, notes: Vec<Notifi
     })
     .detach();
 
+    let title = std::env::var("RIFTLIGHT_WINDOW_TITLE")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| "Riftlight".to_owned());
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
-            title: Some("Riftlight".into()),
+            title: Some(title.clone().into()),
             ..Default::default()
         }),
         window_min_size: Some(size(px(960.), px(600.))),
@@ -126,7 +193,7 @@ fn run(cx: &mut App, engine: EngineHandle, settings: Settings, notes: Vec<Notifi
     };
     let window = match cx.open_window(options, |window, cx| {
         // Wayland ignores `TitlebarOptions::title`; set it explicitly.
-        window.set_window_title("Riftlight");
+        window.set_window_title(&title);
         let state = state.clone();
         cx.new(|cx| AppView::new(state, cx))
     }) {
@@ -146,5 +213,9 @@ fn run(cx: &mut App, engine: EngineHandle, settings: Settings, notes: Vec<Notifi
         }
     })
     .detach();
+    if start_page == Some(StartPage::ChampionDetail) {
+        let (champion_id, role) = demo::DETAIL_CHAMPION;
+        state.update(cx, |s, cx| s.open_champion(champion_id, Some(role), cx));
+    }
     cx.activate(true);
 }

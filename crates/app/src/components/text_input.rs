@@ -93,6 +93,10 @@ pub struct TextInput {
     content: SharedString,
     placeholder: SharedString,
     masked: bool,
+    /// Icon drawn before the text (the top bar search glass).
+    leading_icon: Option<&'static str>,
+    /// Key hint drawn at the right end ("Ctrl K").
+    key_hint: Option<SharedString>,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -118,6 +122,8 @@ impl TextInput {
             content: SharedString::default(),
             placeholder: placeholder.into(),
             masked: false,
+            leading_icon: None,
+            key_hint: None,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -167,6 +173,23 @@ impl TextInput {
     ) {
         self.placeholder = placeholder.into();
         cx.notify();
+    }
+
+    /// Draws `icon` (an [`crate::assets::icons`] path) before the text.
+    pub fn with_leading_icon(mut self, icon: &'static str) -> Self {
+        self.leading_icon = Some(icon);
+        self
+    }
+
+    /// Draws a key hint chip ("Ctrl K") at the right end.
+    pub fn with_key_hint(mut self, hint: impl Into<SharedString>) -> Self {
+        self.key_hint = Some(hint.into());
+        self
+    }
+
+    /// True while the input has keyboard focus.
+    pub fn is_focused(&self, window: &Window) -> bool {
+        self.focus_handle.is_focused(window)
     }
 
     /// Moves keyboard focus to the input.
@@ -777,11 +800,27 @@ impl Render for TextInput {
             .text_color(theme::TEXT)
             .text_size(theme::BODY)
             .line_height(px(20.))
+            .gap(theme::SPACE_2)
+            .children(
+                self.leading_icon
+                    .map(|path| crate::components::icon(path, px(16.), theme::TEXT_LABEL)),
+            )
             .child(
                 div()
                     .flex_1()
                     .overflow_hidden()
                     .child(TextElement { input: cx.entity() }),
             )
+            .children(self.key_hint.clone().map(|hint| {
+                div()
+                    .flex_none()
+                    .px(px(6.))
+                    .py(px(1.))
+                    .rounded(px(4.))
+                    .bg(theme::SHADE5)
+                    .text_size(theme::CAPTION)
+                    .text_color(theme::TEXT_LABEL)
+                    .child(hint)
+            }))
     }
 }

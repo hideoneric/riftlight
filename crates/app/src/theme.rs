@@ -10,7 +10,9 @@
 //! `text_color`, `border_color`). Use [`alpha`] for a transparent variant
 //! and [`mix`] for tints such as the match card result tint.
 
-use gpui::{FontWeight, Pixels, Rgba, px};
+use std::sync::Arc;
+
+use gpui::{FontFeatures, FontWeight, Pixels, Rgba, px};
 use rl_engine::stats::TierGrade;
 
 /// Builds an opaque color from `0xRRGGBB`.
@@ -225,8 +227,19 @@ pub const OVERLAY_TEXT_SHADOW: Rgba = alpha(hex(0x000000), 0.6);
 
 // ---------------------------------------------------------------- type scale
 
-/// Font family. gpui falls back to its default font when Inter is missing.
+/// Font family. When Inter is not installed, gpui's text system falls back
+/// to its built-in stack (Helvetica, Segoe UI, Ubuntu, Cantarell, Noto Sans,
+/// DejaVu Sans, Arial; the first one present wins), so a missing Inter never
+/// fails to render.
 pub const FONT_FAMILY: &str = "Inter";
+
+/// OpenType features for numbers that line up in columns: tabular figures
+/// (`tnum`). Apply them to number cells with
+/// [`crate::components::tabular`], not to whole windows: Inter's `tnum`
+/// also widens the hyphen, which spaces out names like "Nine-Tailed".
+pub fn tabular_features() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
+}
 
 /// 36px bold: gauge scores.
 pub const DISPLAY: Pixels = px(36.);
@@ -284,3 +297,121 @@ pub const TOP_BAR_HEIGHT: Pixels = px(48.);
 pub const PAGE_MAX_WIDTH: Pixels = px(1280.);
 /// Height of inputs, dropdowns and buttons.
 pub const CONTROL_HEIGHT: Pixels = px(36.);
+/// Height of small segmented controls (build list sort).
+pub const CONTROL_HEIGHT_SMALL: Pixels = px(32.);
+/// Height of a table header row.
+pub const TABLE_HEADER_HEIGHT: Pixels = px(34.);
+/// Height of a table body row.
+pub const TABLE_ROW_HEIGHT: Pixels = px(59.);
+/// Height of a list row inside a card (queues, champion performance).
+pub const LIST_ROW_HEIGHT: Pixels = px(50.);
+/// Height of the stat strip card.
+pub const STAT_STRIP_HEIGHT: Pixels = px(82.);
+/// Gap between match cards.
+pub const MATCH_CARD_GAP: Pixels = px(9.);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every token in the "Color palette" table of docs/ARCHITECTURE.md and
+    /// the extra tokens of docs/UI_REFERENCE.md "Riftlight styling".
+    fn token(name: &str) -> Option<Rgba> {
+        Some(match name {
+            "shade0" => SHADE0,
+            "shade1" => SHADE1,
+            "shade2" => SHADE2,
+            "shade3" => SHADE3,
+            "shade4" => SHADE4,
+            "shade5" => SHADE5,
+            "shade6" => SHADE6,
+            "shade7" => SHADE7,
+            "shade8" => SHADE8,
+            "shade9" => SHADE9,
+            "shade10" => SHADE10,
+            "nav_bar" => NAV_BAR,
+            "primary" => PRIMARY,
+            "primary_hover" => PRIMARY_HOVER,
+            "win" => WIN,
+            "loss" => LOSS,
+            "turq" => TURQ,
+            "yellow" => YELLOW,
+            "blue" => BLUE,
+            "red" => RED,
+            "ap" => AP,
+            "ad" => AD,
+            "true_dmg" => TRUE_DMG,
+            "bar" => BAR,
+            "tier_1" => TIER_1,
+            "tier_2" => TIER_2,
+            "tier_3" => TIER_3,
+            "tier_4" => TIER_4,
+            "tier_5" => TIER_5,
+            "tier_none" => TIER_NONE,
+            "rune_precision" => RUNE_PRECISION,
+            "rune_domination" => RUNE_DOMINATION,
+            "rune_sorcery" => RUNE_SORCERY,
+            "rune_resolve" => RUNE_RESOLVE,
+            "rune_inspiration" => RUNE_INSPIRATION,
+            "key_q" => KEY_Q,
+            "key_w" => KEY_W,
+            "key_e" => KEY_E,
+            "key_r" => KEY_R,
+            _ => return None,
+        })
+    }
+
+    /// Table rows like "| `shade0` | `#F3F4F6` | ..." in a markdown file:
+    /// (token, hex value). Translucent values ("`#FFFFFF` at 15% opacity")
+    /// are skipped; they are checked by name below.
+    fn table_tokens(doc: &str) -> Vec<(String, u32)> {
+        doc.lines()
+            .filter_map(|line| {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                cells.windows(2).find_map(|pair| {
+                    let name = pair[0].strip_prefix('`')?.strip_suffix('`')?;
+                    if pair[1].contains("opacity") {
+                        return None;
+                    }
+                    let hex = pair[1].strip_prefix("`#")?.get(..6)?;
+                    Some((name.to_owned(), u32::from_str_radix(hex, 16).ok()?))
+                })
+            })
+            .collect()
+    }
+
+    fn check_doc(doc: &str, min_rows: usize) {
+        let rows = table_tokens(doc);
+        assert!(rows.len() >= min_rows, "found only {} rows", rows.len());
+        for (name, value) in rows {
+            let color = token(&name).unwrap_or_else(|| panic!("theme has no token `{name}`"));
+            assert_eq!(color, hex(value), "token `{name}`");
+        }
+    }
+
+    #[test]
+    fn palette_matches_architecture_doc() {
+        check_doc(include_str!("../../../docs/ARCHITECTURE.md"), 22);
+    }
+
+    #[test]
+    fn styling_tokens_match_ui_reference() {
+        check_doc(include_str!("../../../docs/UI_REFERENCE.md"), 40);
+    }
+
+    #[test]
+    fn rank_colors_match_architecture_doc() {
+        let gold = rank_colors("GOLD");
+        assert_eq!(gold.fill, hex(0xCD8837));
+        assert_eq!(gold.text, hex(0xF1A64E));
+        assert_eq!(rank_colors("Challenger").fill, hex(0xF4C874));
+        assert_eq!(rank_colors("").text, SHADE3);
+    }
+
+    #[test]
+    fn overlay_tokens() {
+        assert_eq!(OVERLAY_BG, alpha(SHADE10, 0.75));
+        assert_eq!(OVERLAY_BORDER, alpha(hex(0xFFFFFF), 0.15));
+        assert_eq!(OVERLAY_TEXT_SHADOW, alpha(hex(0x000000), 0.6));
+    }
+}

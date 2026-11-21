@@ -16,10 +16,12 @@ use gpui::{App, Context, Entity};
 use rl_engine::ddragon::{ImageKind, StaticData};
 use rl_engine::lcu::GameflowPhase;
 use rl_engine::lcu::models::{EogStatsBlock, MatchHistory, RankedStats, Summoner};
+use rl_engine::riot_api::Platform;
 use rl_engine::stats::{CrawlProgress, Role, TierEntry};
 use rl_engine::{
-    ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
-    LiveGameSnapshot, Notification, NotificationLevel, RankView, Settings, SummonerProfile,
+    BuildOrigin, ChampSelectView, ChampionBuildView, Command, ConnectionState, Counters,
+    EngineEvent, ImportReport, LiveGameSnapshot, Notification, NotificationLevel, RankView,
+    Settings, SummonerProfile,
 };
 
 use crate::views::Page;
@@ -74,8 +76,8 @@ pub enum LookupState {
     Idle,
     /// Waiting for the engine; holds the Riot ID searched for.
     Loading(String),
-    /// The player was found.
-    Found(Box<SummonerProfile>),
+    /// The player was found on the platform.
+    Found(Box<SummonerProfile>, Platform),
     /// The lookup failed; holds the error text.
     Failed(String),
 }
@@ -91,13 +93,30 @@ pub struct ChampionState {
     pub build: Option<Box<ChampionBuildView>>,
 }
 
+impl ChampionState {
+    /// True when `view` answers the current selection: same champion, and
+    /// the same role when one was requested. The engine answers requests in
+    /// any order, so an answer to an earlier selection can arrive last.
+    fn answers_selection(&self, view: &ChampionBuildView) -> bool {
+        self.selected.is_some_and(|(champion_id, role)| {
+            view.champion_id == champion_id && role.is_none_or(|r| view.role == Some(r))
+        })
+    }
+}
+
 /// One role's tier list.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct TierList {
     /// Patch of the statistics, `None` when no stats exist.
     pub patch: Option<String>,
     /// Entries, best first.
     pub entries: Vec<TierEntry>,
+    /// Blitz.gg or local stats.
+    pub source: BuildOrigin,
+    /// Strong and weak matchups by champion key (Blitz.gg only).
+    pub counters: HashMap<i64, Counters>,
+    /// Why Blitz.gg was not used, when it was the chosen source.
+    pub note: Option<String>,
 }
 
 type ImageKey = (ImageKind, String);
@@ -140,6 +159,11 @@ pub struct AppState {
     pub crawler: Option<CrawlProgress>,
     /// Summoner search state.
     pub lookup: LookupState,
+    /// Riot ID and platform of the lookup the engine is working on. Its
+    /// answer does not say which request it belongs to and lookups finish
+    /// in any order, so only one is sent at a time (see
+    /// [`AppState::lookup_summoner`]).
+    lookup_sent: Option<(String, Platform)>,
     /// Champion page selection and data.
     pub champion: ChampionState,
     /// Tier lists by role, as loaded.
@@ -180,6 +204,7 @@ impl AppState {
             static_data: None,
             crawler: None,
             lookup: LookupState::Idle,
+            lookup_sent: None,
             champion: ChampionState::default(),
             tier_lists: HashMap::new(),
             tier_lists_loading: HashSet::new(),
@@ -252,22 +277,43 @@ impl AppState {
             }
             EngineEvent::CrawlerProgress(progress) => self.crawler = Some(progress),
             EngineEvent::SummonerLookup(result) => {
-                self.lookup = match result {
-                    Ok(profile) => LookupState::Found(profile),
-                    Err(e) => LookupState::Failed(e),
-                };
+                let sent = self.lookup_sent.take();
+                match lookup_answer(&self.lookup, sent, self.settings.platform) {
+                    LookupAnswer::Show(platform) => {
+                        self.lookup = match result {
+                            Ok(profile) => LookupState::Found(profile, platform),
+                            Err(e) => LookupState::Failed(e),
+                        };
+                    }
+                    LookupAnswer::SendWanted => self.send_lookup(),
+                    LookupAnswer::Drop => {}
+                }
             }
             EngineEvent::ChampionBuild(view) => {
-                self.champion.loading = false;
-                self.champion.build = Some(view);
+                if self.champion.answers_selection(&view) {
+                    self.champion.loading = false;
+                    self.champion.build = Some(view);
+                }
             }
             EngineEvent::TierList {
                 role,
                 patch,
                 entries,
+                source,
+                counters,
+                note,
             } => {
                 self.tier_lists_loading.remove(&role);
-                self.tier_lists.insert(role, TierList { patch, entries });
+                self.tier_lists.insert(
+                    role,
+                    TierList {
+                        patch,
+                        entries,
+                        source,
+                        counters,
+                        note,
+                    },
+                );
             }
             EngineEvent::Settings(settings) => self.settings = *settings,
             EngineEvent::Notification(note) => self.push_toast(note.level, note.message),
@@ -336,10 +382,24 @@ impl AppState {
             return;
         }
         self.lookup = LookupState::Loading(riot_id.to_owned());
-        self.commands.send(Command::LookupSummoner {
-            riot_id: riot_id.to_owned(),
-        });
+        // With a lookup in flight, this one is sent when that answer
+        // arrives (see the `SummonerLookup` arm of `apply`).
+        if self.lookup_sent.is_none() {
+            self.send_lookup();
+        }
         cx.notify();
+    }
+
+    /// Sends the lookup in `LookupState::Loading` with the current platform.
+    /// Settings changes go to the engine on the same channel first, so the
+    /// engine uses this platform too.
+    fn send_lookup(&mut self) {
+        let LookupState::Loading(riot_id) = &self.lookup else {
+            return;
+        };
+        let riot_id = riot_id.clone();
+        self.lookup_sent = Some((riot_id.clone(), self.settings.platform));
+        self.commands.send(Command::LookupSummoner { riot_id });
     }
 
     /// Requests a role's tier list unless a request is already pending.
@@ -556,6 +616,37 @@ impl AppState {
     }
 }
 
+/// What to do with a `SummonerLookup` answer.
+#[derive(Debug, PartialEq)]
+enum LookupAnswer {
+    /// Show it; the player was looked up on this platform.
+    Show(Platform),
+    /// It answers an older search: drop it and send the wanted one.
+    SendWanted,
+    /// Nothing wants it.
+    Drop,
+}
+
+/// Decides what to do with a lookup answer. `sent` is the request it
+/// answers, `None` for an answer nobody asked for (demo startup data).
+fn lookup_answer(
+    lookup: &LookupState,
+    sent: Option<(String, Platform)>,
+    platform: Platform,
+) -> LookupAnswer {
+    match (lookup, sent) {
+        (LookupState::Loading(wanted), Some((riot_id, sent_platform))) => {
+            if *wanted == riot_id && sent_platform == platform {
+                LookupAnswer::Show(sent_platform)
+            } else {
+                LookupAnswer::SendWanted
+            }
+        }
+        (LookupState::Loading(_), None) => LookupAnswer::Drop,
+        (_, sent) => LookupAnswer::Show(sent.map_or(platform, |(_, p)| p)),
+    }
+}
+
 /// Connects the engine's event channel to an [`AppState`] entity.
 pub struct EngineBridge;
 
@@ -601,5 +692,81 @@ impl EngineBridge {
             }
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(champion_id: i64, role: Option<Role>) -> ChampionBuildView {
+        ChampionBuildView {
+            champion_id,
+            role,
+            patch: None,
+            build: None,
+            variants: Vec::new(),
+            roles: Vec::new(),
+            blitz_stats: None,
+            blitz_error: None,
+            aggregate: None,
+            matchups: Vec::new(),
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn late_build_for_an_earlier_selection_is_ignored() {
+        let champion = ChampionState {
+            selected: Some((222, None)),
+            loading: true,
+            build: None,
+        };
+        // Ahri (103) was opened first; its answer arrives after Jinx's.
+        assert!(!champion.answers_selection(&view(103, Some(Role::Middle))));
+        assert!(champion.answers_selection(&view(222, Some(Role::Bottom))));
+
+        let champion = ChampionState {
+            selected: Some((103, Some(Role::Middle))),
+            ..champion
+        };
+        // A late answer to `(103, None)` that resolved to another role.
+        assert!(!champion.answers_selection(&view(103, Some(Role::Top))));
+        assert!(champion.answers_selection(&view(103, Some(Role::Middle))));
+
+        let nothing = ChampionState::default();
+        assert!(!nothing.answers_selection(&view(103, None)));
+    }
+
+    #[test]
+    fn lookup_answer_matches_the_wanted_search() {
+        let loading = |id: &str| LookupState::Loading(id.to_owned());
+        let sent = |id: &str, p| Some((id.to_owned(), p));
+        let euw = Platform::Euw1;
+        let na = Platform::Na1;
+
+        assert_eq!(
+            lookup_answer(&loading("B#2"), sent("B#2", euw), euw),
+            LookupAnswer::Show(euw)
+        );
+        // The user searched again while "A#1" was in flight.
+        assert_eq!(
+            lookup_answer(&loading("B#2"), sent("A#1", euw), euw),
+            LookupAnswer::SendWanted
+        );
+        // The region changed while the lookup was in flight.
+        assert_eq!(
+            lookup_answer(&loading("A#1"), sent("A#1", euw), na),
+            LookupAnswer::SendWanted
+        );
+        // Demo startup data: shown under the current region.
+        assert_eq!(
+            lookup_answer(&LookupState::Idle, None, na),
+            LookupAnswer::Show(na)
+        );
+        assert_eq!(
+            lookup_answer(&loading("A#1"), None, euw),
+            LookupAnswer::Drop
+        );
     }
 }

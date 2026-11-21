@@ -8,8 +8,10 @@
 //! - [`MatchSummary::from_lcu`] for an LCU match history game (the client
 //!   only lists the requested player, so the team columns stay hidden).
 //!
-//! Then [`match_row`] draws the card. The badge line (MVP, First Blood) from
-//! the reference is left out because neither source reports badges.
+//! Then [`match_row`] draws the card. The badge line (MVP, First Blood) and
+//! the MVP gold tint from the reference are left out because neither source
+//! reports badges or MVP. The champion name and level are in the portrait's
+//! tooltip, as the reference's result line has no room for them.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,7 +21,8 @@ use gpui::{
 use rl_engine::lcu::models::MatchHistoryGame;
 use rl_engine::riot_api::dto::MatchDto;
 
-use crate::components::{champion_icon, item_icon, rune_icon};
+use crate::components::{champion_icon, item_icon, rune_icon, tabular, tooltip, truncate_chars};
+use crate::format::format_count;
 use crate::state::AppState;
 use crate::theme;
 
@@ -40,7 +43,9 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    fn new(win: bool, duration_secs: i64) -> Outcome {
+    /// Win or loss, or a remake for a game shorter than
+    /// [`REMAKE_MAX_SECS`].
+    pub fn new(win: bool, duration_secs: i64) -> Outcome {
         if duration_secs > 0 && duration_secs < REMAKE_MAX_SECS {
             Outcome::Remake
         } else if win {
@@ -175,10 +180,6 @@ impl MatchSummary {
     /// Summarizes an LCU match history game for the player with `puuid`.
     /// The client lists only the requested player, so a game with a single
     /// participant uses that one when the identity does not match.
-    #[expect(
-        dead_code,
-        reason = "Home still renders its own row; integration switches it to this"
-    )]
     pub fn from_lcu(game: &MatchHistoryGame, puuid: &str) -> Option<MatchSummary> {
         let me = game
             .participant_by_puuid(puuid)
@@ -296,19 +297,29 @@ pub fn kda_color(kda: Option<f64>) -> Rgba {
     }
 }
 
-/// "3.25 KDA" style value text, "Perfect" for a deathless game.
+/// "3.3" (for "3.3 KDA"), "Perfect" for a deathless game.
 pub fn kda_text(kda: Option<f64>) -> String {
     match kda {
-        Some(k) => format!("{k:.2}"),
+        Some(k) => format!("{k:.1}"),
         None => "Perfect".to_owned(),
     }
 }
 
 // ---------------------------------------------------------------- card
 
-/// Draws a match card. `id` must be unique on the page, e.g.
-/// `("search-match", index)`.
+/// Width of the two team columns together.
+const PLAYERS_WIDTH: f32 = 160.;
+
+/// Player names in the team columns are cut to this many characters.
+const PLAYER_NAME_CHARS: usize = 7;
+
+/// Draws a match card (UI_REFERENCE "Match history row"): the champion
+/// portrait, the result line, stats with spells, runes and items, and both
+/// teams when the source lists them. Stack cards with
+/// `theme::MATCH_CARD_GAP` between them. `id` must be unique on the page,
+/// e.g. `("search-match", index)`.
 pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -> Stateful<Div> {
+    let id = id.into();
     let color = m.outcome.color();
     let tint = |amount: f32| {
         linear_gradient(
@@ -333,7 +344,7 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
 
     let kda = m.kda();
     let minutes = m.minutes();
-    let line2 = div()
+    let line2 = tabular(div())
         .flex()
         .flex_wrap()
         .items_center()
@@ -351,7 +362,7 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
         .child(stat_pair(
             format!("{:.0} GPM", m.gold as f64 / minutes),
             theme::TEXT,
-            format!("{:.1}k gold", m.gold as f64 / 1000.0),
+            format!("{} gold", format_count(m.gold)),
         ))
         .child(
             div()
@@ -372,10 +383,53 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
                         .items_center()
                         .gap(px(2.))
                         .child(rune_icon(state.rune_image(m.keystone), px(22.)))
-                        .child(rune_icon(state.rune_image(m.sub_style), px(18.))),
+                        .child(
+                            div()
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(rune_icon(state.rune_image(m.sub_style), px(18.))),
+                        ),
                 ),
         )
         .child(items_grid(&m.items, state));
+
+    let mut line1 = div().flex().items_center().gap(theme::SPACE_2).child(
+        div()
+            .text_size(theme::HEADING)
+            .font_weight(theme::SEMIBOLD)
+            .text_color(color)
+            .child(m.outcome.label()),
+    );
+    for part in meta {
+        line1 = line1
+            .child(div().size(px(4.)).rounded_full().bg(theme::TEXT_HINT))
+            .child(
+                div()
+                    .text_size(theme::META)
+                    .text_color(theme::TEXT_SECONDARY)
+                    .child(part),
+            );
+    }
+
+    let portrait = div()
+        .id(ElementId::NamedChild(
+            Box::new(id.clone()),
+            "portrait".into(),
+        ))
+        .flex_none()
+        .size(px(52.))
+        .rounded(theme::RADIUS_SMALL)
+        .border_2()
+        .border_color(color)
+        .overflow_hidden()
+        .tooltip(tooltip(format!("{champion_name}, level {}", m.champ_level)))
+        .child(champion_icon(
+            state.champion_image(m.champion_id),
+            &champion_name,
+            px(48.),
+        ));
 
     div()
         .id(id)
@@ -386,34 +440,8 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
         .border_1()
         .border_color(theme::alpha(color, 0.35))
         .bg(tint(0.14))
-        .hover(move |s| s.bg(tint(0.22)).border_color(color))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(theme::SPACE_1)
-                .flex_none()
-                .child(
-                    div()
-                        .size(px(56.))
-                        .rounded(px(8.))
-                        .border_2()
-                        .border_color(color)
-                        .overflow_hidden()
-                        .child(champion_icon(
-                            state.champion_image(m.champion_id),
-                            &champion_name,
-                            px(52.),
-                        )),
-                )
-                .child(
-                    div()
-                        .text_size(theme::CAPTION)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(format!("Lv {}", m.champ_level)),
-                ),
-        )
+        .hover(move |s| s.bg(tint(0.20)).border_color(theme::alpha(color, 0.6)))
+        .child(portrait)
         .child(
             div()
                 .flex_1()
@@ -421,25 +449,7 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
                 .flex()
                 .flex_col()
                 .gap(theme::SPACE_3)
-                .child(
-                    div()
-                        .flex()
-                        .items_baseline()
-                        .gap(theme::SPACE_2)
-                        .child(
-                            div()
-                                .text_size(theme::HEADING)
-                                .font_weight(theme::SEMIBOLD)
-                                .text_color(color)
-                                .child(m.outcome.label()),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::META)
-                                .text_color(theme::TEXT_SECONDARY)
-                                .child(format!("{champion_name} \u{b7} {}", meta.join(" \u{b7} "))),
-                        ),
-                )
+                .child(line1)
                 .child(line2),
         )
         .when(!m.allies.is_empty() || !m.enemies.is_empty(), |row| {
@@ -447,7 +457,7 @@ pub fn match_row(id: impl Into<ElementId>, m: &MatchSummary, state: &AppState) -
                 div()
                     .flex()
                     .flex_none()
-                    .w(px(160.))
+                    .w(px(PLAYERS_WIDTH))
                     .gap(theme::SPACE_1)
                     .child(team_column(&m.allies, state))
                     .child(team_column(&m.enemies, state)),
@@ -475,7 +485,8 @@ fn stat_pair(value: String, value_color: Rgba, detail: String) -> Div {
         )
 }
 
-/// Items in two rows: three items and the trinket, then three items.
+/// Items in two rows of four 24px icons: items 1 to 4, then items 5 and 6
+/// and the trinket last.
 fn items_grid(items: &[i64; 7], state: &AppState) -> Div {
     let icon = |id: i64| item_icon(state.item_image(id), px(24.));
     div()
@@ -486,17 +497,18 @@ fn items_grid(items: &[i64; 7], state: &AppState) -> Div {
             div()
                 .flex()
                 .gap(px(2.))
-                .children([items[0], items[1], items[2], items[6]].map(icon)),
+                .children([items[0], items[1], items[2], items[3]].map(icon)),
         )
         .child(
             div()
                 .flex()
                 .gap(px(2.))
-                .children([items[3], items[4], items[5]].map(icon)),
+                .children([items[4], items[5], items[6]].map(icon)),
         )
 }
 
-/// Five 22px rows: champion icon and a truncated name.
+/// Five 22px rows: a 16px champion icon and the name cut to
+/// [`PLAYER_NAME_CHARS`] characters; the card's player in primary text.
 fn team_column(players: &[TeamPlayer], state: &AppState) -> Div {
     div()
         .flex()
@@ -519,14 +531,15 @@ fn team_column(players: &[TeamPlayer], state: &AppState) -> Div {
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .truncate()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .text_size(theme::CAPTION)
                         .text_color(if p.is_owner {
                             theme::TEXT
                         } else {
                             theme::TEXT_SECONDARY
                         })
-                        .child(p.name.clone()),
+                        .child(truncate_chars(&p.name, PLAYER_NAME_CHARS)),
                 )
         }))
 }

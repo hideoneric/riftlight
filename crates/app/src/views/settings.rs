@@ -1,24 +1,28 @@
 //! Settings.
 //!
-//! Layout (docs/UI_REFERENCE.md, "Settings"): a 220px section list on the
-//! left and, next to it, the cards of the selected section (max 720px
-//! wide). Each card has 56px rows: label over description on the left,
-//! control on the right.
+//! Layout (docs/UI_REFERENCE.md, "Settings"): a page header, then a 220px
+//! section list card on the left (40px rows, the selected one with the
+//! accent bar and tint of a selected list row) and, next to it, the cards
+//! of the selected section (max 720px wide). Each card has 56px rows:
+//! label over description on the left, control on the right.
 //!
 //! Sections and the [`Settings`] fields they edit:
-//! - Client automation: `auto_accept`, `accept_delay_ms` (0 to
-//!   [`MAX_ACCEPT_DELAY_MS`]), `auto_import_runes`, `auto_import_items`,
+//! - General: `auto_accept`, `accept_delay_ms` (0 to
+//!   [`MAX_ACCEPT_DELAY_MS`]), `locale`.
+//! - Champion Select: `auto_import_runes`, `auto_import_items`,
 //!   `auto_import_spells`, `flash_key`, `rune_page_prefix`,
 //!   `replace_selected_page_when_full`.
-//! - Data: `platform`, `riot_api_key` (masked, with Show / Hide),
-//!   `crawler_enabled` with Start / Stop and `state.crawler` progress,
-//!   `locale`.
 //! - Overlay: `overlay.enabled`, `overlay.objective_timers`,
 //!   `overlay.camp_timers`.
-//! - About: version, data sources, the Riot Games legal notice.
+//! - Riot API: `platform`, `riot_api_key` (masked, with Show / Hide).
+//! - Data: `build_source`, `blitz_build_tier`, `blitz_base_url` (blank
+//!   resets to the default), `crawler_enabled` with Start / Stop and
+//!   `state.crawler` progress.
+//! - About: version, settings file, data sources, the Riot Games legal
+//!   notice.
 //!
 //! Toggles, dropdowns and the stepper call `AppState::update_settings` at
-//! once. The two text inputs save on Enter or when they lose focus. While
+//! once. The three text inputs save on Enter or when they lose focus. While
 //! an input holds unsaved text it keeps it; otherwise it shows the saved
 //! value whenever the engine confirms a change.
 //!
@@ -26,20 +30,22 @@
 //! button. A bad key shows up as an error from summoner search or the
 //! crawler.
 
-use std::f32::consts::FRAC_PI_2;
-
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, Entity, Focusable, IntoElement, MouseButton,
-    Render, SharedString, Stateful, Subscription, Transformation, Window, anchored, deferred, div,
-    point, prelude::*, px, radians, relative,
+    Render, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point,
+    prelude::*, px, relative,
 };
+use rl_engine::blitz::DEFAULT_BASE_URL;
 use rl_engine::riot_api::Platform;
 use rl_engine::settings::{DEFAULT_PAGE_PREFIX, MAX_ACCEPT_DELAY_MS};
 use rl_engine::stats::{CrawlProgress, CrawlState};
-use rl_engine::{Command, FlashKey, Paths, Settings};
+use rl_engine::{BlitzBuildTier, BuildSource, Command, FlashKey, Paths, Settings};
 
-use crate::assets::icons;
-use crate::components::{ButtonStyle, TextInput, TextInputEvent, button, card, icon, toggle};
+use crate::components::{
+    ButtonStyle, PageHeader, SegmentStyle, TextInput, TextInputEvent, button, card,
+    dropdown_button, segmented, selected_row, tabular, toggle,
+};
+use crate::format::platform_name;
 use crate::state::AppState;
 use crate::theme;
 
@@ -86,7 +92,7 @@ const LEGAL_NOTICE: &str = "Riftlight is not endorsed by Riot Games and does not
     trademarks of Riot Games, Inc.";
 
 /// Where Riftlight gets its data, as (source, detail) lines for About.
-const DATA_SOURCES: [(&str, &str); 4] = [
+const DATA_SOURCES: [(&str, &str); 5] = [
     (
         "League Client API",
         "Local client on this computer: profile, ranked, match history, champ select, imports",
@@ -103,30 +109,44 @@ const DATA_SOURCES: [(&str, &str); 4] = [
         "Riot Games API",
         "api.riotgames.com with your key: summoner search, match crawler",
     ),
+    (
+        "Blitz.gg",
+        "blitz.gg's public website API: champion builds and tier lists, cached for 2 hours",
+    ),
 ];
+
+/// Shown under the build source settings.
+const BLITZ_NOTE: &str = "Blitz.gg data comes from blitz.gg's public website API. It is not an \
+    official API and may change without notice. Riftlight caches each response for 2 hours.";
 
 /// Sections of the left-hand list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Section {
-    Automation,
-    Data,
+    General,
+    ChampSelect,
     Overlay,
+    RiotApi,
+    Data,
     About,
 }
 
 impl Section {
-    const ALL: [Section; 4] = [
-        Section::Automation,
-        Section::Data,
+    const ALL: [Section; 6] = [
+        Section::General,
+        Section::ChampSelect,
         Section::Overlay,
+        Section::RiotApi,
+        Section::Data,
         Section::About,
     ];
 
     fn label(self) -> &'static str {
         match self {
-            Section::Automation => "Client automation",
-            Section::Data => "Data",
+            Section::General => "General",
+            Section::ChampSelect => "Champion Select",
             Section::Overlay => "Overlay",
+            Section::RiotApi => "Riot API",
+            Section::Data => "Data",
             Section::About => "About",
         }
     }
@@ -156,9 +176,11 @@ pub struct SettingsPage {
     open_menu: Option<Menu>,
     prefix_input: Entity<TextInput>,
     key_input: Entity<TextInput>,
+    url_input: Entity<TextInput>,
     /// The input holds text that differs from the saved value.
     prefix_dirty: bool,
     key_dirty: bool,
+    url_dirty: bool,
     key_visible: bool,
     /// `<config>/settings.toml`, for About. `None` when the system has no
     /// standard config directory.
@@ -181,6 +203,7 @@ impl SettingsPage {
             input.set_masked(true, cx);
             input
         });
+        let url_input = cx.new(|cx| TextInput::new(DEFAULT_BASE_URL, cx));
         let _inputs = vec![
             cx.subscribe(&prefix_input, |page, input, event, cx| match event {
                 TextInputEvent::Changed => {
@@ -196,18 +219,27 @@ impl SettingsPage {
                 }
                 TextInputEvent::Submitted => page.commit_key(cx),
             }),
+            cx.subscribe(&url_input, |page, input, event, cx| match event {
+                TextInputEvent::Changed => {
+                    page.url_dirty =
+                        input.read(cx).text() != page.state.read(cx).settings.blitz_base_url;
+                }
+                TextInputEvent::Submitted => page.commit_url(cx),
+            }),
         ];
         let settings_file = Paths::from_project_dirs()
             .map(|p| SharedString::from(p.settings_file().display().to_string()));
         let mut page = Self {
             state,
             _observe,
-            section: Section::Automation,
+            section: Section::General,
             open_menu: None,
             prefix_input,
             key_input,
+            url_input,
             prefix_dirty: false,
             key_dirty: false,
+            url_dirty: false,
             key_visible: false,
             settings_file,
             _inputs,
@@ -222,6 +254,11 @@ impl SettingsPage {
         let settings = &self.state.read(cx).settings;
         let prefix = settings.rune_page_prefix.clone();
         let key = saved_key(settings);
+        let url = settings.blitz_base_url.clone();
+        if !self.url_dirty && self.url_input.read(cx).text() != url {
+            self.url_input
+                .update(cx, |input, cx| input.set_text(url, cx));
+        }
         if !self.prefix_dirty && self.prefix_input.read(cx).text() != prefix {
             self.prefix_input
                 .update(cx, |input, cx| input.set_text(prefix, cx));
@@ -259,13 +296,34 @@ impl SettingsPage {
         self.sync_inputs(cx);
     }
 
+    /// Saves the Blitz.gg base URL. A blank input resets it to the default.
+    fn commit_url(&mut self, cx: &mut Context<Self>) {
+        let text = self.url_input.read(cx).text().trim().to_owned();
+        let url = if text.is_empty() {
+            DEFAULT_BASE_URL.to_owned()
+        } else {
+            text
+        };
+        self.url_dirty = false;
+        self.state.update(cx, |state, cx| {
+            state.update_settings(|s| s.blitz_base_url = url, cx)
+        });
+        self.sync_inputs(cx);
+    }
+
     fn register_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self._blur.is_empty() {
             return;
         }
         let prefix = self.prefix_input.read(cx).focus_handle(cx);
         let key = self.key_input.read(cx).focus_handle(cx);
+        let url = self.url_input.read(cx).focus_handle(cx);
         self._blur = vec![
+            cx.on_blur(&url, window, |page, _, cx| {
+                if page.url_dirty {
+                    page.commit_url(cx);
+                }
+            }),
             cx.on_blur(&prefix, window, |page, _, cx| {
                 if page.prefix_dirty {
                     page.commit_prefix(cx);
@@ -294,32 +352,36 @@ impl SettingsPage {
 
     // ------------------------------------------------------------ sections
 
+    /// The section list: a card of 40px rows; the selected row gets the
+    /// accent bar and tint of a selected list row.
     fn section_list(&self, cx: &mut Context<Self>) -> Div {
         div()
             .w(px(220.))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .py(theme::SPACE_2)
+            .bg(theme::SURFACE)
+            .border_1()
+            .border_color(theme::BORDER)
+            .rounded(theme::RADIUS_CARD)
+            .overflow_hidden()
             .children(Section::ALL.into_iter().enumerate().map(|(i, section)| {
                 let selected = section == self.section;
-                div()
+                let row = div()
                     .id(("settings-section", i))
                     .flex()
                     .items_center()
                     .h(px(40.))
-                    .px(theme::SPACE_3)
-                    .rounded(theme::RADIUS_SMALL)
+                    .px(theme::SPACE_4)
                     .text_size(theme::BODY)
                     .cursor_pointer()
                     .map(|d| {
                         if selected {
-                            d.bg(theme::RAISED)
-                                .text_color(theme::TEXT)
-                                .font_weight(theme::SEMIBOLD)
+                            d.text_color(theme::TEXT).font_weight(theme::SEMIBOLD)
                         } else {
-                            d.text_color(theme::TEXT_LABEL)
-                                .hover(|s| s.bg(theme::HOVER).text_color(theme::TEXT))
+                            d.text_color(theme::TEXT_SECONDARY)
+                                .hover(|s| s.bg(theme::RAISED).text_color(theme::TEXT))
                         }
                     })
                     .on_click(cx.listener(move |page, _, _, cx| {
@@ -327,11 +389,12 @@ impl SettingsPage {
                         page.open_menu = None;
                         cx.notify();
                     }))
-                    .child(section.label())
+                    .child(section.label());
+                selected_row(row, selected)
             }))
     }
 
-    fn automation(&self, settings: &Settings) -> Vec<AnyElement> {
+    fn general(&self, settings: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let accept = group(
             "Ready check",
             vec![
@@ -345,13 +408,46 @@ impl SettingsPage {
                 row(
                     "Accept delay",
                     "Wait this long before accepting, so you can still decline.",
-                    self.delay_stepper(settings.accept_delay_ms),
+                    self.delay_stepper(settings.accept_delay_ms, settings.auto_accept),
                 )
                 .when(!settings.auto_accept, |d| d.opacity(0.5)),
             ],
         );
+
+        let locales = LOCALES
+            .iter()
+            .map(|(code, name)| (SharedString::from(*name), SharedString::from(*code)))
+            .collect();
+        let locale_index = LOCALES.iter().position(|(c, _)| *c == settings.locale);
+        let locale_label = match locale_index {
+            Some(i) => LOCALES[i].1.to_owned(),
+            None => settings.locale.clone(),
+        };
+        let game_data = group(
+            "Game data",
+            vec![row(
+                "Language",
+                "Language of champion, item and rune names from Data Dragon.",
+                self.dropdown(
+                    Menu::Locale,
+                    locale_label.into(),
+                    locales,
+                    locale_index,
+                    |s, i| {
+                        if let Some((code, _)) = LOCALES.get(i) {
+                            s.locale = (*code).to_owned();
+                        }
+                    },
+                    cx,
+                ),
+            )],
+        );
+        vec![accept.into_any_element(), game_data.into_any_element()]
+    }
+
+    fn champ_select(&self, settings: &Settings) -> Vec<AnyElement> {
         let import = group(
-            "Champion select import",
+            "Imports",
             vec![
                 row(
                     "Import runes",
@@ -385,6 +481,11 @@ impl SettingsPage {
                     "Which key Flash goes on when the build includes it.",
                     self.flash_selector(settings.flash_key),
                 ),
+            ],
+        );
+        let pages = group(
+            "Rune pages",
+            vec![
                 row(
                     "Rune page name",
                     "Prefix of the rune pages and item sets Riftlight creates. Pages with \
@@ -403,15 +504,10 @@ impl SettingsPage {
                 ),
             ],
         );
-        vec![accept.into_any_element(), import.into_any_element()]
+        vec![import.into_any_element(), pages.into_any_element()]
     }
 
-    fn data(
-        &self,
-        settings: &Settings,
-        crawler: Option<&CrawlProgress>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    fn riot_api(&self, settings: &Settings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let platform_index = Platform::ALL
             .iter()
             .position(|p| *p == settings.platform)
@@ -420,15 +516,6 @@ impl SettingsPage {
             .iter()
             .map(|p| (SharedString::from(platform_name(*p)), p.as_str().into()))
             .collect();
-        let locales = LOCALES
-            .iter()
-            .map(|(code, name)| (SharedString::from(*name), SharedString::from(*code)))
-            .collect();
-        let locale_index = LOCALES.iter().position(|(c, _)| *c == settings.locale);
-        let locale_label = match locale_index {
-            Some(i) => LOCALES[i].1.to_owned(),
-            None => settings.locale.clone(),
-        };
 
         let key_status = if Settings::api_key_from_env() {
             note(
@@ -498,6 +585,58 @@ impl SettingsPage {
             ],
         );
 
+        vec![api.into_any_element()]
+    }
+
+    fn data(&self, settings: &Settings, crawler: Option<&CrawlProgress>) -> Vec<AnyElement> {
+        let blitz = settings.build_source == BuildSource::Blitz;
+        let builds = group(
+            "Builds",
+            vec![
+                row(
+                    "Build source",
+                    "Where champ select imports and the Champions page get builds. Your \
+                     build override files always win. Blitz.gg falls back to local stats.",
+                    self.segmented(
+                        "settings-source",
+                        &[
+                            (BuildSource::Blitz, "Blitz.gg"),
+                            (BuildSource::LocalStats, "Local stats"),
+                            (BuildSource::OverridesOnly, "Overrides"),
+                        ],
+                        settings.build_source,
+                        |s, v| s.build_source = v,
+                    ),
+                ),
+                row(
+                    "Blitz.gg player pool",
+                    "Ranks the ranked builds are computed from.",
+                    self.segmented(
+                        "settings-tier",
+                        &[
+                            (BlitzBuildTier::Standard, BlitzBuildTier::Standard.label()),
+                            (BlitzBuildTier::Pro, BlitzBuildTier::Pro.label()),
+                        ],
+                        settings.blitz_build_tier,
+                        |s, v| s.blitz_build_tier = v,
+                    ),
+                )
+                .when(!blitz, |d| d.opacity(0.5)),
+                div()
+                    .flex()
+                    .flex_col()
+                    .pb(theme::SPACE_3)
+                    .child(row(
+                        "Blitz.gg data URL",
+                        "Base URL of the data API. Clear it and press Enter to restore the \
+                         default.",
+                        div().w(px(300.)).child(self.url_input.clone()),
+                    ))
+                    .child(note(BLITZ_NOTE, theme::TEXT_HINT))
+                    .when(!blitz, |d| d.opacity(0.5)),
+            ],
+        );
+
         let has_key = settings.api_key().is_some();
         let crawler = group(
             "Match crawler",
@@ -516,31 +655,7 @@ impl SettingsPage {
             ],
         );
 
-        let game_data = group(
-            "Game data",
-            vec![row(
-                "Language",
-                "Language of champion, item and rune names from Data Dragon.",
-                self.dropdown(
-                    Menu::Locale,
-                    locale_label.into(),
-                    locales,
-                    locale_index,
-                    |s, i| {
-                        if let Some((code, _)) = LOCALES.get(i) {
-                            s.locale = (*code).to_owned();
-                        }
-                    },
-                    cx,
-                ),
-            )],
-        );
-
-        vec![
-            api.into_any_element(),
-            crawler.into_any_element(),
-            game_data.into_any_element(),
-        ]
+        vec![builds.into_any_element(), crawler.into_any_element()]
     }
 
     fn overlay(&self, settings: &Settings) -> Vec<AnyElement> {
@@ -654,8 +769,10 @@ impl SettingsPage {
 
     // ------------------------------------------------------------ controls
 
-    /// `- 2.0 s +` stepper for the accept delay.
-    fn delay_stepper(&self, delay_ms: u64) -> Div {
+    /// `- 2.0 s +` stepper for the accept delay, drawn as a segmented
+    /// group: two 36px step buttons around the value.
+    /// With `enabled` false (auto-accept off) the steps ignore clicks.
+    fn delay_stepper(&self, delay_ms: u64, enabled: bool) -> Div {
         let delay_ms = delay_ms.min(MAX_ACCEPT_DELAY_MS);
         let step = |id: &'static str, label: &'static str, enabled: bool, target: u64| {
             let state = self.state.clone();
@@ -665,16 +782,14 @@ impl SettingsPage {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(theme::RADIUS_SMALL)
-                .bg(theme::RAISED)
                 .text_size(theme::SECTION)
                 .font_weight(theme::SEMIBOLD)
                 .child(label)
                 .map(|d| {
                     if enabled {
-                        d.text_color(theme::TEXT)
+                        d.text_color(theme::TEXT_SECONDARY)
                             .cursor_pointer()
-                            .hover(|s| s.bg(theme::HOVER))
+                            .hover(|s| s.bg(theme::SHADE6).text_color(theme::TEXT))
                             .on_click(move |_, _, cx| {
                                 state.update(cx, |state, cx| {
                                     state.update_settings(|s| s.accept_delay_ms = target, cx)
@@ -688,70 +803,79 @@ impl SettingsPage {
         div()
             .flex()
             .items_center()
-            .gap(theme::SPACE_2)
+            .h(theme::CONTROL_HEIGHT)
+            .border_1()
+            .border_color(theme::BORDER)
+            .rounded(theme::RADIUS_SMALL)
+            .overflow_hidden()
             .child(step(
                 "settings-delay-down",
-                "-",
-                delay_ms > 0,
+                "\u{2212}",
+                enabled && delay_ms > 0,
                 delay_ms.saturating_sub(DELAY_STEP_MS),
             ))
             .child(
-                div()
-                    .w(px(56.))
+                tabular(div())
+                    .w(px(64.))
+                    .h_full()
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(theme::BORDER)
+                    .bg(theme::SHADE6)
                     .text_size(theme::BODY)
+                    .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)
                     .child(format!("{:.1} s", delay_ms as f64 / 1000.0)),
             )
             .child(step(
                 "settings-delay-up",
                 "+",
-                delay_ms < MAX_ACCEPT_DELAY_MS,
+                enabled && delay_ms < MAX_ACCEPT_DELAY_MS,
                 (delay_ms + DELAY_STEP_MS).min(MAX_ACCEPT_DELAY_MS),
             ))
     }
 
     /// Two-segment D / F selector.
     fn flash_selector(&self, current: FlashKey) -> Div {
-        let segment = |key: FlashKey, id: &'static str, label: &'static str| {
-            let state = self.state.clone();
-            let selected = key == current;
-            div()
-                .id(id)
-                .w(px(44.))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .cursor_pointer()
-                .map(|d| {
-                    if selected {
-                        d.bg(theme::HOVER).text_color(theme::TEXT)
-                    } else {
-                        d.text_color(theme::TEXT_LABEL)
-                            .hover(|s| s.text_color(theme::TEXT))
-                    }
-                })
-                .on_click(move |_, _, cx| {
+        self.segmented(
+            "settings-flash",
+            &[(FlashKey::D, "D"), (FlashKey::F, "F")],
+            current,
+            |s, key| s.flash_key = key,
+        )
+    }
+
+    /// The shared segmented group with one segment per `(value, label)`;
+    /// clicking one calls `apply` with its value.
+    fn segmented<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: &[(T, &'static str)],
+        current: T,
+        apply: fn(&mut Settings, T),
+    ) -> Div {
+        let state = self.state.clone();
+        let values: Vec<T> = options.iter().map(|(value, _)| *value).collect();
+        let selected = values
+            .iter()
+            .position(|v| *v == current)
+            .unwrap_or(usize::MAX);
+        segmented(
+            id,
+            options.iter().map(|(_, label)| *label),
+            selected,
+            SegmentStyle::Group,
+            move |i, _, cx| {
+                if let Some(&value) = values.get(i) {
                     state.update(cx, |state, cx| {
-                        state.update_settings(|s| s.flash_key = key, cx)
-                    })
-                })
-                .child(label)
-        };
-        div()
-            .flex()
-            .h(theme::CONTROL_HEIGHT)
-            .p(px(3.))
-            .gap(px(2.))
-            .rounded(theme::RADIUS_SMALL)
-            .bg(theme::RAISED)
-            .child(segment(FlashKey::D, "settings-flash-d", "D"))
-            .child(segment(FlashKey::F, "settings-flash-f", "F"))
+                        state.update_settings(|s| apply(s, value), cx)
+                    });
+                }
+            },
+        )
     }
 
     /// A dropdown: a button with the current value that opens a scrolling
@@ -767,23 +891,9 @@ impl SettingsPage {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let open = self.open_menu == Some(menu);
-        let trigger = div()
-            .id((menu.id(), 0usize))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(theme::SPACE_2)
+        let trigger = dropdown_button((menu.id(), 0usize), None, current)
             .w_full()
-            .h(theme::CONTROL_HEIGHT)
-            .px(theme::SPACE_3)
-            .rounded(theme::RADIUS_SMALL)
-            .bg(theme::RAISED)
-            .border_1()
-            .border_color(if open { theme::PRIMARY } else { theme::BORDER })
-            .text_size(theme::BODY)
-            .text_color(theme::TEXT)
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::HOVER))
+            .when(open, |d| d.border_color(theme::PRIMARY))
             .on_click(cx.listener(move |page, _, _, cx| {
                 page.open_menu = if page.open_menu == Some(menu) {
                     None
@@ -791,14 +901,7 @@ impl SettingsPage {
                     Some(menu)
                 };
                 cx.notify();
-            }))
-            .child(div().overflow_hidden().child(current))
-            .child(
-                // The chevron points down while closed and up while open.
-                icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_LABEL).with_transformation(
-                    Transformation::rotate(radians(if open { -FRAC_PI_2 } else { FRAC_PI_2 })),
-                ),
-            );
+            }));
 
         let list = div()
             .id((menu.id(), 1usize))
@@ -938,17 +1041,19 @@ impl SettingsPage {
                     .child(action),
             )
             .when_some(fraction, |d, fraction| {
+                // A local bar: the shared `progress_bar` fill uses
+                // `h_full()`, which collapses to zero height in this column.
                 d.child(
                     div()
-                        .h(px(6.))
                         .w_full()
-                        .rounded(px(3.))
+                        .h(px(4.))
+                        .rounded(px(2.))
                         .bg(theme::RAISED)
                         .child(
                             div()
-                                .h_full()
+                                .h(px(4.))
                                 .w(relative(fraction))
-                                .rounded(px(3.))
+                                .rounded(px(2.))
                                 .bg(theme::BAR),
                         ),
                 )
@@ -966,28 +1071,38 @@ impl Render for SettingsPage {
             (state.settings.clone(), state.crawler.clone())
         };
         let cards = match self.section {
-            Section::Automation => self.automation(&settings),
-            Section::Data => self.data(&settings, crawler.as_ref(), cx),
+            Section::General => self.general(&settings, cx),
+            Section::ChampSelect => self.champ_select(&settings),
             Section::Overlay => self.overlay(&settings),
+            Section::RiotApi => self.riot_api(&settings, cx),
+            Section::Data => self.data(&settings, crawler.as_ref()),
             Section::About => self.about(),
         };
-        div().flex().flex_col().child(
-            div()
-                .flex()
-                .items_start()
-                .gap(theme::SPACE_6)
-                .child(self.section_list(cx))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .max_w(px(720.))
-                        .gap(theme::SPACE_4)
-                        .children(cards),
-                ),
-        )
+        div()
+            .flex()
+            .flex_col()
+            .gap(theme::SPACE_6)
+            .child(
+                PageHeader::new("Settings")
+                    .description("Changes apply and are saved as soon as you make them."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(theme::SPACE_6)
+                    .child(self.section_list(cx))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .max_w(px(720.))
+                            .gap(theme::SPACE_4)
+                            .children(cards),
+                    ),
+            )
     }
 }
 
@@ -1065,29 +1180,6 @@ fn value_text(text: String) -> Div {
         .text_size(theme::BODY)
         .text_color(theme::TEXT_SECONDARY)
         .child(text)
-}
-
-/// Readable name of a platform.
-fn platform_name(platform: Platform) -> &'static str {
-    match platform {
-        Platform::Na1 => "North America",
-        Platform::Euw1 => "Europe West",
-        Platform::Eun1 => "Europe Nordic & East",
-        Platform::Kr => "Korea",
-        Platform::Jp1 => "Japan",
-        Platform::Br1 => "Brazil",
-        Platform::La1 => "Latin America North",
-        Platform::La2 => "Latin America South",
-        Platform::Oc1 => "Oceania",
-        Platform::Tr1 => "Turkey",
-        Platform::Ru => "Russia",
-        Platform::Ph2 => "Philippines (now SG2)",
-        Platform::Sg2 => "Southeast Asia",
-        Platform::Th2 => "Thailand (now SG2)",
-        Platform::Tw2 => "Taiwan, Hong Kong, Macao",
-        Platform::Vn2 => "Vietnam",
-        Platform::Me1 => "Middle East",
-    }
 }
 
 fn crawl_state_label(state: CrawlState) -> &'static str {

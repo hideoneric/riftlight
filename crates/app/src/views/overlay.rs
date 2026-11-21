@@ -13,8 +13,10 @@
 //!   respawn. Countdowns turn yellow under 30 s. When a timer reaches 0 the
 //!   row shows "Up" in the win color for 10 s. After that a monster that is
 //!   still alive shows a gray "Up" and an inhibitor row disappears.
-//! - "Camps" lists running manual camp timers (click a row to reset it) and
-//!   a row of buttons that start a timer for the other camps.
+//! - "Camp timers" follows the reference camp panel: a summary row with the
+//!   next camp to respawn, a divider, then one row per camp with its name,
+//!   countdown and respawn time ("--" when no timer runs). Click an idle row
+//!   when the camp dies to start its timer; click a running row to reset it.
 //! - A section is hidden when its setting is off or it has nothing to show;
 //!   both are hidden off Summoner's Rift.
 //!
@@ -23,11 +25,10 @@
 //! and the clock stops while the game is paused.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use gpui::{
-    Context, Entity, Font, FontFeatures, IntoElement, MouseButton, Render, Subscription, Window,
-    WindowControlArea, div, font, prelude::*, px,
+    Context, Entity, IntoElement, MouseButton, Render, Subscription, Window, WindowControlArea,
+    div, prelude::*, px,
 };
 use rl_engine::Command;
 use rl_engine::live_client::models::Team;
@@ -35,7 +36,7 @@ use rl_engine::live_client::timers::Seconds;
 use rl_engine::live_client::{CampKind, CampTimer, ObjectiveKind, ObjectiveTimer, TimerState};
 
 use crate::assets::icons;
-use crate::components::{empty_state, icon, icon_button, scroll_container};
+use crate::components::{empty_state, icon, icon_button, scroll_container, tabular, tooltip};
 use crate::state::{AppState, Commands};
 use crate::theme;
 
@@ -48,8 +49,16 @@ const SOON: Seconds = 30.0;
 /// `gameData.mapNumber` of Summoner's Rift. Camp timings only apply there.
 const SUMMONERS_RIFT: u32 = 11;
 
-/// Height of an objective or camp row.
+/// Height of an objective row.
 const ROW_HEIGHT: gpui::Pixels = px(32.);
+
+/// Height of a camp row. The reference panel uses 40px rows; the overlay
+/// window is 380px tall, so rows are tighter to fit objectives and all
+/// seven camps.
+const CAMP_ROW_HEIGHT: gpui::Pixels = px(30.);
+
+/// Width of the camp panel's time and respawn columns.
+const CAMP_COLUMN: gpui::Pixels = px(64.);
 
 /// Width of the countdown column, enough for "88:88" in `theme::TITLE`.
 const COUNTDOWN_WIDTH: gpui::Pixels = px(68.);
@@ -229,27 +238,7 @@ fn format_clock(seconds: Seconds, round_up: bool) -> String {
     format!("{}:{:02}", whole / 60, whole % 60)
 }
 
-/// Short camp name for the start buttons.
-fn camp_short_name(kind: CampKind) -> &'static str {
-    match kind {
-        CampKind::Blue => "Blue",
-        CampKind::Red => "Red",
-        CampKind::Gromp => "Gromp",
-        CampKind::Wolves => "Wolves",
-        CampKind::Raptors => "Raptors",
-        CampKind::Krugs => "Krugs",
-        CampKind::Scuttle => "Scuttle",
-    }
-}
-
 // ---------------------------------------------------------------- elements
-
-/// Inter with tabular digits, so countdowns do not shift as they tick.
-fn tabular_font() -> Font {
-    let mut f = font(theme::FONT_FAMILY);
-    f.features = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
-    f
-}
 
 /// The translucent panel that fills the window.
 fn panel(header: impl IntoElement, body: impl IntoElement) -> gpui::Div {
@@ -289,18 +278,17 @@ fn header(
         .gap(theme::SPACE_2)
         .window_control_area(WindowControlArea::Drag)
         .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
-        .child(icon(icons::LOGO, px(12.), theme::PRIMARY))
+        .child(icon(icons::LOGO, px(14.), theme::PRIMARY))
         .child(
             div()
-                .text_size(theme::MICRO)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT_LABEL)
+                .text_size(theme::BODY)
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
                 .child("RIFTLIGHT"),
         )
         .child(div().flex_1())
         .children(game_time.map(|t| {
-            div()
-                .font(tabular_font())
+            tabular(div())
                 .text_size(theme::CAPTION)
                 .font_weight(theme::MEDIUM)
                 .text_color(theme::TEXT_SECONDARY)
@@ -339,11 +327,10 @@ fn countdown_cell(countdown: Countdown) -> gpui::Div {
         Countdown::JustUp => ("Up".to_owned(), theme::WIN),
         Countdown::Up => ("Up".to_owned(), theme::TEXT_HINT),
     };
-    div()
+    tabular(div())
         .w(COUNTDOWN_WIDTH)
         .flex_none()
         .text_right()
-        .font(tabular_font())
         .text_size(theme::TITLE)
         .font_weight(theme::SEMIBOLD)
         .text_color(color)
@@ -414,84 +401,136 @@ fn objective_row(timer: &ObjectiveTimer, countdown: Countdown) -> gpui::Div {
         .child(countdown_cell(countdown))
 }
 
-/// Running camp timers as rows (click to reset) and start buttons for the
-/// other camps.
+/// The camp timer panel: a summary row with the next camp to respawn, a
+/// divider, then one row per camp (name, countdown, respawn time). Click an
+/// idle row to start its timer when the camp dies; click a running row to
+/// reset it.
 fn camp_section(camps: &[CampTimer], now: Seconds, commands: &Commands) -> gpui::Div {
-    let mut running = Vec::new();
-    let mut idle = Vec::new();
-    for kind in CampKind::ALL {
-        let countdown = camps
-            .iter()
-            .find(|c| c.kind == kind)
-            .and_then(|c| camp_countdown(c, now));
-        match countdown {
-            Some(countdown) => running.push((kind, countdown)),
-            None => idle.push(kind),
-        }
-    }
+    let timers: Vec<(CampKind, Option<(&CampTimer, Countdown)>)> = CampKind::ALL
+        .into_iter()
+        .map(|kind| {
+            let running = camps
+                .iter()
+                .find(|c| c.kind == kind)
+                .and_then(|c| camp_countdown(c, now).map(|countdown| (c, countdown)));
+            (kind, running)
+        })
+        .collect();
 
-    let rows = running.into_iter().map(|(kind, countdown)| {
+    let next = timers
+        .iter()
+        .filter_map(|(kind, running)| running.map(|(timer, c)| (*kind, timer, c)))
+        .min_by(|a, b| a.1.respawns_at().total_cmp(&b.1.respawns_at()));
+    let summary = match next {
+        Some((kind, timer, countdown)) => camp_line(
+            div()
+                .text_size(theme::HEADING)
+                .font_weight(theme::SEMIBOLD)
+                .child(kind.label()),
+            countdown_text(countdown, theme::HEADING),
+            respawn_at(timer),
+        ),
+        None => camp_line(
+            div()
+                .text_size(theme::HEADING)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::TEXT_SECONDARY)
+                .child("No camp timers"),
+            idle_time(theme::HEADING),
+            div(),
+        ),
+    };
+
+    let rows = timers.into_iter().map(|(kind, running)| {
         let commands = commands.clone();
+        let (name_color, time, at, hint) = match running {
+            Some((timer, countdown)) => (
+                theme::TEXT,
+                countdown_text(countdown, theme::BODY),
+                respawn_at(timer),
+                "Click to reset",
+            ),
+            None => (
+                theme::TEXT_SECONDARY,
+                idle_time(theme::BODY),
+                div(),
+                "Click when the camp dies",
+            ),
+        };
+        let reset = running.is_some();
         div()
             .id(("overlay-camp", kind as usize))
-            .h(ROW_HEIGHT)
+            .h(CAMP_ROW_HEIGHT)
             .px(theme::SPACE_1)
-            .flex()
-            .items_center()
-            .gap(theme::SPACE_2)
             .rounded(theme::RADIUS_SMALL)
             .cursor_pointer()
             .hover(|s| s.bg(theme::alpha(theme::HOVER, 0.6)))
-            .on_click(move |_, _, _| commands.send(Command::ResetCampTimer(kind)))
-            .child(icon(icons::CLOSE, px(10.), theme::TEXT_HINT))
-            .child(
+            .tooltip(tooltip(hint))
+            .on_click(move |_, _, _| {
+                commands.send(if reset {
+                    Command::ResetCampTimer(kind)
+                } else {
+                    Command::StartCampTimer(kind)
+                })
+            })
+            .child(camp_line(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(theme::META)
-                    .font_weight(theme::MEDIUM)
+                    .text_size(theme::BODY)
+                    .font_weight(theme::SEMIBOLD)
+                    .text_color(name_color)
                     .child(kind.label()),
-            )
-            .child(countdown_cell(countdown))
+                time,
+                at,
+            ))
     });
 
-    let buttons = idle.into_iter().map(|kind| {
-        let commands = commands.clone();
-        div()
-            .id(("overlay-camp-start", kind as usize))
-            .h(px(24.))
-            .px(theme::SPACE_2)
-            .flex()
-            .items_center()
-            .rounded(theme::RADIUS_SMALL)
-            .border_1()
-            .border_color(theme::OVERLAY_BORDER)
-            .text_size(theme::CAPTION)
-            .text_color(theme::TEXT_SECONDARY)
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::HOVER).text_color(theme::TEXT))
-            .on_click(move |_, _, _| commands.send(Command::StartCampTimer(kind)))
-            .child(camp_short_name(kind))
-    });
-
-    section("Camps")
+    section("Camp timers")
+        .child(div().h(CAMP_ROW_HEIGHT).px(theme::SPACE_1).child(summary))
+        .child(div().my(theme::SPACE_1).h(px(1.)).bg(theme::OVERLAY_BORDER))
         .children(rows)
-        .child(
-            div()
-                .pt(theme::SPACE_1)
-                .flex()
-                .flex_wrap()
-                .gap(theme::SPACE_1)
-                .children(buttons),
-        )
-        .child(
-            div()
-                .pt(theme::SPACE_1)
-                .text_size(theme::MICRO)
-                .text_color(theme::TEXT_HINT)
-                .child("Click a camp when it dies"),
-        )
+}
+
+/// A camp panel line: name (flex), time and a third column, both 64px.
+fn camp_line(name: gpui::Div, time: gpui::Div, at: gpui::Div) -> gpui::Div {
+    div()
+        .size_full()
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .child(name.flex_1().min_w_0().truncate())
+        .child(time.w(CAMP_COLUMN).flex_none())
+        .child(at.w(CAMP_COLUMN).flex_none())
+}
+
+/// A camp countdown in `size` text: gold when soon, "Up" in the win color.
+fn countdown_text(countdown: Countdown, size: gpui::Pixels) -> gpui::Div {
+    let (text, color) = match countdown {
+        Countdown::Time(left) if left <= SOON => (format_clock(left, true), theme::YELLOW),
+        Countdown::Time(left) => (format_clock(left, true), theme::TEXT),
+        Countdown::JustUp | Countdown::Up => ("Up".to_owned(), theme::WIN),
+    };
+    tabular(div())
+        .text_size(size)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(color)
+        .child(text)
+}
+
+/// "--" in the hint color, for camps without a timer.
+fn idle_time(size: gpui::Pixels) -> gpui::Div {
+    div()
+        .text_size(size)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::TEXT_HINT)
+        .child("--")
+}
+
+/// Game time at which a camp respawns, in small secondary text.
+fn respawn_at(timer: &CampTimer) -> gpui::Div {
+    tabular(div())
+        .text_size(theme::CAPTION)
+        .text_color(theme::TEXT_SECONDARY)
+        .child(format!("at {}", format_clock(timer.respawns_at(), false)))
 }
 
 #[cfg(test)]

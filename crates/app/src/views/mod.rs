@@ -60,10 +60,37 @@
 //!    `item_icon`, `rune_icon`, ...), which draw a placeholder for `None`.
 //!
 //! 6. **Look.** Use [`crate::theme`] constants for every color, size and
-//!    spacing, and [`crate::components`] for cards, buttons, toggles,
-//!    inputs, badges and empty states. Add a component there (not in the
-//!    page) only when two pages need it. The shell already wraps the page
-//!    in a vertical scroll area with a 1280px maximum width and 24px
+//!    spacing (they equal the palette in docs/ARCHITECTURE.md and the
+//!    tokens in docs/UI_REFERENCE.md; a test checks both), and
+//!    [`crate::components`] for the shared pieces of UI_REFERENCE:
+//!    - page structure: `PageHeader` (breadcrumb, 64px portrait, two-tone
+//!      title, description, updated line, right-hand actions) and
+//!      `tab_bar` (accent bar under the selected tab). The top bar shows
+//!      no page title, so every page starts with a `PageHeader` or its own
+//!      header row.
+//!    - filters: `segmented` (`SegmentStyle::Group` for filter rows,
+//!      `SegmentStyle::Pill` for the build list sort), `role_segmented` /
+//!      `icon_segmented` (45x36 icon groups), `dropdown_button` (36px
+//!      trigger with caret), `TextInput`.
+//!    - stats: `stat_strip` + `stat_cell` + `stat_value` (the 82px strip),
+//!      `wr_chip`, `count_label` ("47,363 GAMES"), `progress_bar`,
+//!      `dashed_bar`, and `tabular` for number columns and countdowns.
+//!    - tables: `TableColumn`, `table_header` (34px, sortable),
+//!      `table_row` (59px, divider, hover), `selected_row` (accent bar and
+//!      tint for the selected list row).
+//!    - badges and images: `tier_badge`, `rank_emblem`, `rank_label`,
+//!      `champion_icon`, `avatar`, `item_icon`, `rune_icon`, `role_icon`.
+//!    - states: `skeleton` (loading), `empty_state`, `error_state` (with
+//!      Retry).
+//!    - text: `two_tone`, `micro_text`, `truncate_chars` (gpui 0.2's
+//!      `truncate()` draws no ellipsis).
+//!
+//!    The build card is [`build_widget::build_card_with_list`] (pass a
+//!    `build_list` of `build_list_row`s for variants, or `None`); the
+//!    match card is [`match_row::match_row`], stacked with
+//!    `theme::MATCH_CARD_GAP`. Add a component to `components.rs` (not in
+//!    the page) only when two pages need it. The shell already wraps the
+//!    page in a vertical scroll area with a 1280px maximum width and 24px
 //!    padding, so a page renders a plain `div().flex().flex_col()`.
 //!
 //! 7. **Element ids.** Ids must be unique within a page. Prefix them with
@@ -78,6 +105,7 @@ pub mod champ_select;
 pub mod champions;
 pub mod home;
 pub mod live_game;
+pub mod match_row;
 pub mod overlay;
 pub mod search;
 pub mod settings;

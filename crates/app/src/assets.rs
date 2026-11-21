@@ -35,6 +35,20 @@ pub mod icons {
     pub const MAXIMIZE: &str = "icons/maximize.svg";
     /// Riftlight app mark.
     pub const LOGO: &str = "icons/logo.svg";
+    /// Dropdown caret.
+    pub const CARET_DOWN: &str = "icons/caret-down.svg";
+    /// Copy link.
+    pub const LINK: &str = "icons/link.svg";
+    /// Top lane.
+    pub const ROLE_TOP: &str = "icons/role-top.svg";
+    /// Jungle.
+    pub const ROLE_JUNGLE: &str = "icons/role-jungle.svg";
+    /// Mid lane.
+    pub const ROLE_MID: &str = "icons/role-mid.svg";
+    /// Bot lane.
+    pub const ROLE_BOT: &str = "icons/role-bot.svg";
+    /// Support.
+    pub const ROLE_SUPPORT: &str = "icons/role-support.svg";
 }
 
 /// Every embedded file, by asset path.
@@ -63,6 +77,31 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/maximize.svg"),
     ),
     (icons::LOGO, include_bytes!("../assets/icons/logo.svg")),
+    (
+        icons::CARET_DOWN,
+        include_bytes!("../assets/icons/caret-down.svg"),
+    ),
+    (icons::LINK, include_bytes!("../assets/icons/link.svg")),
+    (
+        icons::ROLE_TOP,
+        include_bytes!("../assets/icons/role-top.svg"),
+    ),
+    (
+        icons::ROLE_JUNGLE,
+        include_bytes!("../assets/icons/role-jungle.svg"),
+    ),
+    (
+        icons::ROLE_MID,
+        include_bytes!("../assets/icons/role-mid.svg"),
+    ),
+    (
+        icons::ROLE_BOT,
+        include_bytes!("../assets/icons/role-bot.svg"),
+    ),
+    (
+        icons::ROLE_SUPPORT,
+        include_bytes!("../assets/icons/role-support.svg"),
+    ),
 ];
 
 /// The app's [`AssetSource`]: a fixed table of embedded files.

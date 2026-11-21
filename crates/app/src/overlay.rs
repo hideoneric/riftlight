@@ -84,13 +84,23 @@ pub fn open(state: &Entity<AppState>, cx: &mut App) {
     };
     let state = state.clone();
     let opened = cx.open_window(options, |window, cx| {
-        window.set_window_title("Riftlight Overlay");
+        window.set_window_title(&overlay_title());
         cx.new(|cx| OverlayView::new(state, cx))
     });
     match opened {
         Ok(handle) => cx.set_global(OverlayWindow(Some(handle))),
         Err(e) => tracing::warn!(error = %e, "could not open the overlay window"),
     }
+}
+
+/// "Riftlight Overlay", or "<title> Overlay" when `RIFTLIGHT_WINDOW_TITLE`
+/// renames the main window.
+fn overlay_title() -> String {
+    let main = std::env::var("RIFTLIGHT_WINDOW_TITLE")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| "Riftlight".to_owned());
+    format!("{main} Overlay")
 }
 
 /// Closes the overlay window if it is open.
