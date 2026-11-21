@@ -3,9 +3,11 @@
 use std::path::PathBuf;
 
 use rl_engine::Paths;
+use rl_engine::blitz::DEFAULT_BASE_URL;
 use rl_engine::riot_api::Platform;
 use rl_engine::settings::{
-    ApiKey, DEFAULT_PAGE_PREFIX, FlashKey, MAX_ACCEPT_DELAY_MS, Settings, resolve_api_key,
+    ApiKey, BlitzBuildTier, BuildSource, DEFAULT_PAGE_PREFIX, FlashKey, MAX_ACCEPT_DELAY_MS,
+    Settings, resolve_api_key,
 };
 
 /// A fresh directory under the target dir, removed first if it exists.
@@ -161,4 +163,62 @@ fn helpers_clamp_values() {
         settings.accept_delay().as_millis(),
         MAX_ACCEPT_DELAY_MS as u128
     );
+}
+
+#[test]
+fn build_source_defaults() {
+    let settings = Settings::default();
+    assert_eq!(settings.build_source, BuildSource::Blitz);
+    assert_eq!(settings.blitz_base_url, DEFAULT_BASE_URL);
+    assert_eq!(settings.blitz_build_tier, BlitzBuildTier::Standard);
+    assert_eq!(settings.blitz_url(), DEFAULT_BASE_URL);
+}
+
+#[test]
+fn old_file_without_build_source_keys_loads() {
+    let dir = temp_dir("old-file");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    // A settings file as written before the build source settings existed.
+    std::fs::write(
+        &file,
+        "auto_accept = true\naccept_delay_ms = 2000\nauto_import_runes = true\n\
+         auto_import_items = true\nauto_import_spells = true\nflash_key = \"D\"\n\
+         rune_page_prefix = \"Riftlight\"\nreplace_selected_page_when_full = false\n\
+         platform = \"EUW1\"\nlocale = \"en_US\"\ncrawler_enabled = false\n\n\
+         [overlay]\nenabled = false\nobjective_timers = true\ncamp_timers = true\n",
+    )
+    .expect("write");
+    let settings = Settings::load(&file).expect("load");
+    assert!(settings.auto_accept);
+    assert_eq!(settings.flash_key, FlashKey::D);
+    assert_eq!(settings.build_source, BuildSource::Blitz);
+    assert_eq!(settings.blitz_base_url, DEFAULT_BASE_URL);
+    assert_eq!(settings.blitz_build_tier, BlitzBuildTier::Standard);
+}
+
+#[test]
+fn build_source_settings_round_trip() {
+    let file = temp_dir("build-source").join("settings.toml");
+    let settings = Settings {
+        build_source: BuildSource::LocalStats,
+        blitz_base_url: "http://127.0.0.1:9000/api".into(),
+        blitz_build_tier: BlitzBuildTier::Pro,
+        ..Settings::default()
+    };
+    settings.save(&file).expect("save");
+    assert_eq!(Settings::load(&file).expect("load"), settings);
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(text.contains("build_source = \"LocalStats\""), "{text}");
+    assert!(text.contains("blitz_build_tier = \"Pro\""), "{text}");
+    assert_eq!(settings.blitz_url(), "http://127.0.0.1:9000/api");
+}
+
+#[test]
+fn blank_blitz_url_means_default() {
+    let settings = Settings {
+        blitz_base_url: "  ".into(),
+        ..Settings::default()
+    };
+    assert_eq!(settings.blitz_url(), DEFAULT_BASE_URL);
 }

@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use rl_blitz::ChampionRoleStats;
 use rl_ddragon::{ChampionDetail, ImageKind, StaticData};
 use rl_lcu::GameflowPhase;
 use rl_lcu::models::{
@@ -16,8 +17,9 @@ use rl_lcu::models::{
 };
 use rl_live_client::{AllGameData, CampKind, CampTimer, ObjectiveTimer};
 use rl_riot_api::dto::{AccountDto, ChampionMasteryDto, LeagueEntryDto, MatchDto, SummonerDto};
-use rl_stats::{Build, ChampionAggregate, CrawlProgress, Matchup, Role, TierEntry};
+use rl_stats::{ChampionAggregate, CrawlProgress, Matchup, Role, TierEntry};
 
+use crate::builds::{BuildOrigin, Counters, SourcedBuild};
 use crate::planner::{MyPick, champion_choice, position_role, team_bans};
 use crate::settings::Settings;
 
@@ -188,8 +190,9 @@ pub struct ChampSelectView {
     pub my_pick: Option<MyPick>,
     /// The role the build is for (assigned, or most played).
     pub my_role: Option<Role>,
-    /// The build for the local pick, when one is known.
-    pub my_build: Option<Build>,
+    /// The build for the local pick and where it came from, when one is
+    /// known.
+    pub my_build: Option<SourcedBuild>,
 }
 
 /// Names and ranks known for champ select players, keyed by PUUID.
@@ -217,7 +220,7 @@ impl ChampSelectView {
         players: &PlayerCache,
         my_pick: Option<MyPick>,
         my_role: Option<Role>,
-        my_build: Option<Build>,
+        my_build: Option<SourcedBuild>,
     ) -> ChampSelectView {
         let member = |p: &ChampSelectPlayer| {
             let choice = champion_choice(session, p);
@@ -305,17 +308,27 @@ pub struct SummonerProfile {
 pub struct ChampionBuildView {
     /// Champion key.
     pub champion_id: i64,
-    /// Role used.
+    /// Role used: the requested one, else the most popular (Blitz.gg) or
+    /// most played (local stats) one.
     pub role: Option<Role>,
     /// Patch of the statistics, when any exist.
     pub patch: Option<String>,
-    /// Build to show (an override wins over the computed build).
-    pub build: Option<Build>,
-    /// True when `build` came from a user override.
-    pub from_override: bool,
-    /// Full aggregate, when stats exist.
+    /// Build to show: an override, else the first Blitz.gg variant, else
+    /// the local stats build (see [`SourcedBuild::origin`]).
+    pub build: Option<SourcedBuild>,
+    /// Every Blitz.gg build variant for the role, best first. The first is
+    /// `build` unless an override wins. Empty for other sources.
+    pub variants: Vec<SourcedBuild>,
+    /// Roles Blitz.gg has data for, in lane order. Empty for other sources.
+    pub roles: Vec<Role>,
+    /// Blitz.gg stats of the champion in `role` (tier, rates, games and
+    /// strong / weak matchups).
+    pub blitz_stats: Option<ChampionRoleStats>,
+    /// Why Blitz.gg data is missing, when the Blitz.gg source failed.
+    pub blitz_error: Option<String>,
+    /// Full local aggregate, when local stats exist.
     pub aggregate: Option<ChampionAggregate>,
-    /// Matchups in the role.
+    /// Local matchups in the role.
     pub matchups: Vec<Matchup>,
     /// Spells, passive and lore from Data Dragon.
     pub detail: Option<Arc<ChampionDetail>>,
@@ -367,6 +380,12 @@ pub enum EngineEvent {
         patch: Option<String>,
         /// Entries, best first.
         entries: Vec<TierEntry>,
+        /// Blitz.gg or local stats.
+        source: BuildOrigin,
+        /// Strong and weak matchups by champion key (Blitz.gg only).
+        counters: HashMap<i64, Counters>,
+        /// Why Blitz.gg was not used, when it was the chosen source.
+        note: Option<String>,
     },
     /// Settings in effect (sent at start and after every change).
     Settings(Box<Settings>),

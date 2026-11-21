@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rl-blitz.workspace = true
 rl-lcu.workspace = true
 rl-ddragon.workspace = true
 rl-riot-api.workspace = true

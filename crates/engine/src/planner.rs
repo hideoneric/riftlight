@@ -5,7 +5,7 @@
 //! current rune pages and item sets), calls [`plan_import`], and carries out
 //! the returned [`ImportPlan`].
 
-use rl_ddragon::StaticData;
+use rl_ddragon::{STAT_SHARD_ROWS, StaticData};
 use rl_lcu::models::{
     ActionType, ChampSelectPlayer, ChampSelectSession, ItemSet, ItemSetBlock, ItemSetItem,
     ItemSets, NewPerkPage, PerkInventory, PerkPage,
@@ -69,8 +69,12 @@ pub struct ChampionChoice {
 
 /// The champion of a champ select player.
 ///
-/// A completed pick action wins. Otherwise `championId` is the current
-/// hover, and `championPickIntent` the hover before the player's turn.
+/// A completed pick action marks the pick as locked. The champion then comes
+/// from the cell's `championId`, which follows champ select trades while the
+/// action keeps the champion first picked; the action's champion is used only
+/// while the cell still shows 0. Without a completed pick, `championId` is
+/// the current hover, and `championPickIntent` the hover before the player's
+/// turn.
 pub fn champion_choice(session: &ChampSelectSession, player: &ChampSelectPlayer) -> ChampionChoice {
     let mut has_pick_action = false;
     for action in session.all_actions() {
@@ -79,8 +83,13 @@ pub fn champion_choice(session: &ChampSelectSession, player: &ChampSelectPlayer)
         }
         has_pick_action = true;
         if action.completed && action.champion_id > 0 {
+            let champion_id = if player.champion_id > 0 {
+                player.champion_id
+            } else {
+                action.champion_id
+            };
             return ChampionChoice {
-                champion_id: action.champion_id,
+                champion_id,
                 locked: true,
             };
         }
@@ -172,7 +181,7 @@ pub fn order_spells(spells: [i64; 2], flash_key: FlashKey) -> (i64, i64) {
 pub enum PageSlot {
     /// A free slot exists; just create the page.
     Create,
-    /// Delete this page first, then create.
+    /// Overwrite this page in place.
     Replace(i64),
     /// Every slot is taken by the user's own pages.
     NoFreePage,
@@ -198,8 +207,8 @@ pub fn pages_full(pages: &[PerkPage], inventory: Option<&PerkInventory>) -> bool
 
 /// Chooses where to put a Riftlight rune page.
 ///
-/// 1. An existing deletable page whose name starts with `prefix` is
-///    replaced (the selected one if several, else the newest).
+/// 1. An existing editable, deletable page whose name starts with `prefix`
+///    is replaced (the selected one if several, else the newest).
 /// 2. Otherwise, if a slot is free, a page is created.
 /// 3. Otherwise the selected page is replaced, but only when
 ///    `replace_selected_when_full` is set and that page is deletable.
@@ -212,7 +221,9 @@ pub fn choose_page_slot(
 ) -> PageSlot {
     let ours = pages
         .iter()
-        .filter(|p| p.is_deletable && !prefix.is_empty() && p.name.starts_with(prefix))
+        .filter(|p| {
+            p.is_deletable && p.is_editable && !prefix.is_empty() && p.name.starts_with(prefix)
+        })
         .max_by_key(|p| (p.current, p.last_modified));
     if let Some(page) = ours {
         return PageSlot::Replace(page.id);
@@ -231,8 +242,9 @@ pub fn choose_page_slot(
 }
 
 /// Checks a rune page before sending it to the client: two different trees,
-/// nine non-zero perks and, with static data, four runes from the primary
-/// tree, two from the secondary tree and three stat shards.
+/// nine non-zero perks, one stat shard per row of [`STAT_SHARD_ROWS`] and,
+/// with static data, four runes from the primary tree and two from the
+/// secondary tree.
 pub fn validate_rune_page(page: &RunePage, static_data: Option<&StaticData>) -> Result<(), String> {
     if page.primary_style <= 0 || page.sub_style <= 0 {
         return Err("the build has no rune trees".into());
@@ -243,25 +255,29 @@ pub fn validate_rune_page(page: &RunePage, static_data: Option<&StaticData>) -> 
     if page.perks.iter().any(|&p| p <= 0) {
         return Err("the build's rune page is incomplete".into());
     }
+    for (row, &shard) in STAT_SHARD_ROWS.iter().zip(&page.perks[6..]) {
+        if !row.contains(&shard) {
+            return Err(format!(
+                "stat shard {shard} is in the wrong row of the build"
+            ));
+        }
+    }
     let Some(data) = static_data else {
         return Ok(());
     };
-    for (i, &perk) in page.perks.iter().enumerate() {
+    for (i, &perk) in page.perks[..6].iter().enumerate() {
         let Some(rune) = data.rune(perk) else {
             return Err(format!("unknown rune {perk} in the build"));
         };
-        let expected_tree = match i {
-            0..=3 => Some(page.primary_style),
-            4..=5 => Some(page.sub_style),
-            _ => None,
+        let expected_tree = if i < 4 {
+            page.primary_style
+        } else {
+            page.sub_style
         };
         // Primary runes fill rows 0..=3 in order; secondary runes come from
-        // two different non-keystone rows.
-        let slot_ok = match i {
-            0..=3 => rune.slot == Some(i),
-            _ => true,
-        };
-        if rune.tree_id != expected_tree || !slot_ok {
+        // two different non-keystone rows (checked below).
+        let slot_ok = i >= 4 || rune.slot == Some(i);
+        if rune.tree_id != Some(expected_tree) || !slot_ok {
             return Err(format!("rune {perk} is in the wrong slot of the build"));
         }
     }
@@ -323,14 +339,17 @@ pub fn item_set_uid(champion_id: i64) -> String {
 }
 
 /// Builds the item set for a build: Starting items, Core build, Boots,
-/// Situational and Consumables blocks. Empty blocks are left out, and with
-/// static data, unknown items and items not sold on the map are dropped.
-/// `None` when the build has no items at all.
+/// Late items, Situational and Consumables blocks. An item appears in the
+/// first of the Core, Boots, Late and Situational blocks that lists it.
+/// Empty blocks are left out, and with static data, unknown items and items
+/// not sold on the map are dropped. `None` when the build has no items at
+/// all.
 pub fn build_item_set(
     champion_id: i64,
     title: &str,
     map_id: i64,
     build: &Build,
+    late_items: &[i64],
     static_data: Option<&StaticData>,
 ) -> Option<ItemSet> {
     let usable = |id: i64| -> bool {
@@ -351,15 +370,27 @@ pub fn build_item_set(
 
     let starting = counted(build.starting_items.iter().copied().filter(|&i| usable(i)));
     let core: Vec<i64> = unique(build.core_items.iter().copied().filter(|&i| usable(i)));
-    let boots: Vec<i64> = build.boots.into_iter().filter(|&i| usable(i)).collect();
-    let situational: Vec<i64> = unique(
-        build
-            .situational_items
+    let boots: Vec<i64> = build
+        .boots
+        .into_iter()
+        .filter(|&i| usable(i) && !core.contains(&i))
+        .collect();
+    let late: Vec<i64> = unique(
+        late_items
             .iter()
             .copied()
             .filter(|&i| usable(i) && !core.contains(&i) && !boots.contains(&i)),
     );
-    if starting.is_empty() && core.is_empty() && boots.is_empty() && situational.is_empty() {
+    let situational: Vec<i64> =
+        unique(build.situational_items.iter().copied().filter(|&i| {
+            usable(i) && !core.contains(&i) && !boots.contains(&i) && !late.contains(&i)
+        }));
+    if starting.is_empty()
+        && core.is_empty()
+        && boots.is_empty()
+        && late.is_empty()
+        && situational.is_empty()
+    {
         return None;
     }
     let consumables = counted(CONSUMABLES.into_iter().filter(|&i| usable(i)));
@@ -368,6 +399,7 @@ pub fn build_item_set(
         ("Starting items", starting),
         ("Core build", counted(core.into_iter())),
         ("Boots", counted(boots.into_iter())),
+        ("Late items", counted(late.into_iter())),
         ("Situational", counted(situational.into_iter())),
         ("Consumables", consumables),
     ]
@@ -486,6 +518,9 @@ pub struct PlanInput<'a> {
     pub game_mode: &'a str,
     /// The build to import.
     pub build: &'a Build,
+    /// Items bought after the core (Blitz.gg builds), for the Late items
+    /// block. Empty for other sources.
+    pub late_items: &'a [i64],
     /// Settings (prefix, flash key, page replacement rule).
     pub settings: &'a Settings,
     /// Parts to import.
@@ -505,10 +540,10 @@ pub struct ImportPlan {
     pub champion_id: i64,
     /// Role the build is for.
     pub role: Option<Role>,
-    /// Page to create (as the current page).
+    /// Rune page to write and select.
     pub rune_page: Option<NewPerkPage>,
-    /// Page to delete before creating `rune_page`.
-    pub page_to_delete: Option<i64>,
+    /// Existing page to overwrite with `rune_page`. `None` creates a page.
+    pub page_to_replace: Option<i64>,
     /// Item set to merge into the summoner's sets with [`merge_item_sets`].
     pub item_set: Option<ItemSet>,
     /// Summoner spells for D and F.
@@ -533,6 +568,7 @@ pub fn plan_import(input: &PlanInput<'_>) -> ImportPlan {
         map_id,
         game_mode,
         build,
+        late_items,
         settings,
         parts,
         static_data,
@@ -568,7 +604,7 @@ pub fn plan_import(input: &PlanInput<'_>) -> ImportPlan {
                     PageSlot::Create => plan.rune_page = Some(page),
                     PageSlot::Replace(id) => {
                         plan.rune_page = Some(page);
-                        plan.page_to_delete = Some(id);
+                        plan.page_to_replace = Some(id);
                     }
                     PageSlot::NoFreePage => plan.warnings.push(
                         "Runes skipped: no free rune page. Delete a page, or allow \
@@ -588,7 +624,7 @@ pub fn plan_import(input: &PlanInput<'_>) -> ImportPlan {
     }
 
     if parts.items {
-        match build_item_set(champion_id, &title, map_id, build, static_data) {
+        match build_item_set(champion_id, &title, map_id, build, late_items, static_data) {
             Some(set) => plan.item_set = Some(set),
             None => plan
                 .warnings

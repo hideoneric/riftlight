@@ -14,6 +14,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
+use rl_blitz::{BuildTier, DEFAULT_BASE_URL};
 use rl_riot_api::Platform;
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +38,47 @@ pub enum FlashKey {
     /// Second summoner spell slot.
     #[default]
     F,
+}
+
+/// Where champ select imports and the Champions page get builds. A user
+/// override in `<config>/builds/` always wins over every source.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BuildSource {
+    /// Blitz.gg's public website data, with local statistics as fallback.
+    #[default]
+    Blitz,
+    /// Statistics computed from crawled matches.
+    LocalStats,
+    /// Only the user's build overrides.
+    OverridesOnly,
+}
+
+/// The player pool of Blitz.gg ranked builds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BlitzBuildTier {
+    /// Platinum and above, the website's default.
+    #[default]
+    Standard,
+    /// Master and above.
+    Pro,
+}
+
+impl BlitzBuildTier {
+    /// The rl-blitz query value.
+    pub fn build_tier(self) -> BuildTier {
+        match self {
+            BlitzBuildTier::Standard => BuildTier::Standard,
+            BlitzBuildTier::Pro => BuildTier::Pro,
+        }
+    }
+
+    /// Short label: "Platinum+" or "Master+".
+    pub fn label(self) -> &'static str {
+        match self {
+            BlitzBuildTier::Standard => "Platinum+",
+            BlitzBuildTier::Pro => "Master+",
+        }
+    }
 }
 
 /// A Riot API key. `Debug` hides the value so it does not end up in logs.
@@ -114,6 +156,13 @@ pub struct Settings {
     pub overlay: OverlaySettings,
     /// Crawl ranked matches for local build statistics (needs an API key).
     pub crawler_enabled: bool,
+    /// Where builds come from. Overrides always win.
+    pub build_source: BuildSource,
+    /// Base URL of Blitz.gg's data API. Blank means
+    /// [`DEFAULT_BASE_URL`]; use [`Settings::blitz_url`].
+    pub blitz_base_url: String,
+    /// Player pool of Blitz.gg ranked builds.
+    pub blitz_build_tier: BlitzBuildTier,
 }
 
 impl Default for Settings {
@@ -132,6 +181,9 @@ impl Default for Settings {
             locale: "en_US".to_owned(),
             overlay: OverlaySettings::default(),
             crawler_enabled: false,
+            build_source: BuildSource::default(),
+            blitz_base_url: DEFAULT_BASE_URL.to_owned(),
+            blitz_build_tier: BlitzBuildTier::default(),
         }
     }
 }
@@ -178,6 +230,17 @@ impl Settings {
     pub fn page_prefix(&self) -> &str {
         let p = self.rune_page_prefix.trim();
         if p.is_empty() { DEFAULT_PAGE_PREFIX } else { p }
+    }
+
+    /// The Blitz.gg base URL, or [`DEFAULT_BASE_URL`] when the setting is
+    /// blank.
+    pub fn blitz_url(&self) -> &str {
+        let url = self.blitz_base_url.trim();
+        if url.is_empty() {
+            DEFAULT_BASE_URL
+        } else {
+            url
+        }
     }
 
     /// The ready check accept delay, capped at [`MAX_ACCEPT_DELAY_MS`].

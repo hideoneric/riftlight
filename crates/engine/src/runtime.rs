@@ -13,9 +13,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{Stream, StreamExt};
+use rl_blitz::{BlitzClient, BuildKey, BuildTier, ChampionRoleStats, Queue, StaticRefs};
 use rl_ddragon::{DataDragon, ImageCache, StaticData, patch_of};
 use rl_lcu::models::{
-    ChampSelectSession, EogStatsBlock, GameflowSession, RankedStats, ReadyCheck, Summoner,
+    ChampSelectSession, EogStatsBlock, GameflowSession, PerkPage, RankedStats, ReadyCheck, Summoner,
 };
 use rl_lcu::{Credentials, EventKind, GameflowPhase, LcuClient, LcuEvent, LcuEvents};
 use rl_live_client::{AllGameData, CampKind, CampTimer, LiveClient, ObjectiveTracker};
@@ -28,6 +29,10 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::builds::{
+    BuildOrigin, SourcedBuild, blitz_queue, blitz_role, blitz_roles, blitz_tier_list, first_build,
+    source_order, static_refs, stats_role,
+};
 use crate::error::{Error, Result};
 use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
@@ -36,9 +41,9 @@ use crate::events::{
 use crate::paths::Paths;
 use crate::planner::{
     ImportDeduper, ImportKey, ImportParts, PlanInput, merge_item_sets, my_pick, plan_import,
-    resolve_role,
+    resolve_role, validate_rune_page,
 };
-use crate::settings::Settings;
+use crate::settings::{BuildSource, Settings};
 
 /// How long the connector waits between attempts to find the League Client.
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(2);
@@ -300,15 +305,16 @@ async fn live_poller(
 
 // ---------------------------------------------------------------- builds
 
-/// A build looked up for a champion.
+/// A build looked up for the local champ select pick.
 #[derive(Debug, Clone)]
 pub(crate) struct ResolvedBuild {
     pub champion_id: i64,
     pub assigned: Option<Role>,
     pub role: Option<Role>,
-    pub patch: Option<String>,
-    pub build: Option<Build>,
-    pub from_override: bool,
+    pub build: Option<SourcedBuild>,
+    /// [`Actor::build_generation`] when the lookup started. Results from
+    /// before a settings or data change are dropped.
+    pub generation: u64,
 }
 
 impl ResolvedBuild {
@@ -334,15 +340,22 @@ fn stats_patch(db: &StatsDb, static_patch: Option<&str>) -> Option<String> {
     }
 }
 
-/// Finds the role and build for a champion (blocking: reads SQLite).
-fn resolve_build(
+/// A champion's role, patch and build from local statistics.
+#[derive(Debug, Clone, Default)]
+struct LocalBuild {
+    role: Option<Role>,
+    patch: Option<String>,
+    build: Option<Build>,
+}
+
+/// Finds the role and build for a champion in local statistics (blocking:
+/// reads SQLite).
+fn local_build(
     db: Option<&StatsDb>,
-    overrides: &Overrides,
-    champion_key: Option<&str>,
     champion_id: i64,
     assigned: Option<Role>,
     static_patch: Option<&str>,
-) -> ResolvedBuild {
+) -> LocalBuild {
     let patch = db.and_then(|db| stats_patch(db, static_patch));
     let games: Vec<(Role, u32)> = match (db, &patch) {
         (Some(db), Some(patch)) if assigned.is_none() => Role::ALL
@@ -358,7 +371,7 @@ fn resolve_build(
         _ => Vec::new(),
     };
     let role = resolve_role(assigned, &games);
-    let computed = match (db, &patch, role) {
+    let build = match (db, &patch, role) {
         (Some(db), Some(patch), Some(role)) => match db.best_build(champion_id, role, patch) {
             Ok(build) => build,
             Err(e) => {
@@ -368,15 +381,414 @@ fn resolve_build(
         },
         _ => None,
     };
-    let manual = champion_key.and_then(|k| overrides.get(k)).cloned();
-    let from_override = manual.is_some();
+    LocalBuild { role, patch, build }
+}
+
+/// A short reason for a Blitz.gg failure. The full error goes to the log.
+fn blitz_reason(e: rl_blitz::Error) -> String {
+    tracing::warn!(error = %e, "Blitz.gg request failed");
+    match e {
+        rl_blitz::Error::Status { status, .. } => format!("HTTP {status}"),
+        rl_blitz::Error::Http { .. } | rl_blitz::Error::Client(_) => "no connection".to_owned(),
+        rl_blitz::Error::Incomplete(_) | rl_blitz::Error::InvalidRunePage(_) => {
+            "its build data is incomplete".to_owned()
+        }
+        rl_blitz::Error::Parse { .. } | rl_blitz::Error::Api { .. } => {
+            "it answered in an unexpected format".to_owned()
+        }
+        rl_blitz::Error::MissingRole(_) => "no role is known".to_owned(),
+    }
+}
+
+/// Everything a build lookup needs. Cheap to clone.
+#[derive(Clone)]
+struct BuildRequest {
+    champion_id: i64,
+    /// Assigned or requested role; `None` picks the most popular one.
+    role: Option<Role>,
+    source: BuildSource,
+    tier: BuildTier,
+    blitz: Option<BlitzClient>,
+    refs: Option<Arc<StaticRefs>>,
+    static_data: Option<Arc<StaticData>>,
+    db: Option<Arc<StatsDb>>,
+    overrides: Arc<Overrides>,
+    champion_key: Option<String>,
+    static_patch: Option<String>,
+}
+
+impl BuildRequest {
+    fn override_build(&self) -> Option<SourcedBuild> {
+        let key = self.champion_key.as_deref()?;
+        self.overrides
+            .get(key)
+            .cloned()
+            .map(SourcedBuild::from_override)
+    }
+
+    /// Local stats for `role` (or the most played role), off the async
+    /// threads.
+    async fn local(&self, role: Option<Role>) -> std::result::Result<LocalBuild, String> {
+        let db = self.db.clone();
+        let champion_id = self.champion_id;
+        let patch = self.static_patch.clone();
+        tokio::task::spawn_blocking(move || {
+            local_build(db.as_deref(), champion_id, role, patch.as_deref())
+        })
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "local build task failed");
+            "the stats lookup failed".to_owned()
+        })
+    }
+
+    fn blitz_parts(&self) -> std::result::Result<(BlitzClient, Arc<StaticRefs>), String> {
+        let client = self
+            .blitz
+            .clone()
+            .ok_or_else(|| "its client could not be created".to_owned())?;
+        let refs = self
+            .refs
+            .clone()
+            .ok_or_else(|| "game data is still loading".to_owned())?;
+        Ok((client, refs))
+    }
+
+    /// Converts Blitz.gg variants, dropping any whose rune page fails the
+    /// planner's validation. An error when every variant fails.
+    fn valid_variants(
+        &self,
+        variants: Vec<rl_blitz::BlitzBuild>,
+    ) -> std::result::Result<Vec<SourcedBuild>, String> {
+        let total = variants.len();
+        let valid: Vec<SourcedBuild> = variants
+            .iter()
+            .map(SourcedBuild::from_blitz)
+            .filter(
+                |b| match validate_rune_page(&b.build.runes, self.static_data.as_deref()) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!(champion = self.champion_id, error = %e, "invalid Blitz.gg rune page");
+                        false
+                    }
+                },
+            )
+            .collect();
+        if total > 0 && valid.is_empty() {
+            return Err("its rune page failed validation".to_owned());
+        }
+        Ok(valid)
+    }
+}
+
+/// The champ select build: an override, Blitz.gg or local stats, in the
+/// order of [`source_order`].
+async fn resolve_pick_build(
+    req: BuildRequest,
+    queue: Option<Queue>,
+    generation: u64,
+) -> ResolvedBuild {
+    let (found, notes) = first_build(source_order(req.source), |origin| {
+        let req = req.clone();
+        async move {
+            match origin {
+                BuildOrigin::Override => Ok(req.override_build().map(|b| (req.role, b))),
+                BuildOrigin::Blitz => blitz_pick_build(&req, queue).await,
+                BuildOrigin::LocalStats => {
+                    let local = req.local(req.role).await?;
+                    Ok(local
+                        .build
+                        .map(|b| (local.role, SourcedBuild::from_local(b, local.patch))))
+                }
+            }
+        }
+    })
+    .await;
+    let (role, build) = match found {
+        Some((role, mut build)) => {
+            if !notes.is_empty() {
+                build.fallback = Some(notes.join(" "));
+            }
+            (role, Some(build))
+        }
+        None => {
+            if !notes.is_empty() {
+                tracing::info!(champion = req.champion_id, notes = %notes.join(" "), "no build found");
+            }
+            (req.role, None)
+        }
+    };
     ResolvedBuild {
-        champion_id,
-        assigned,
+        champion_id: req.champion_id,
+        assigned: req.role,
+        role,
+        build,
+        generation,
+    }
+}
+
+/// The first valid Blitz.gg variant for a champ select pick. Without an
+/// assigned role the champion's most popular role is used; queues without
+/// roles (ARAM, URF) ignore it.
+async fn blitz_pick_build(
+    req: &BuildRequest,
+    queue: Option<Queue>,
+) -> std::result::Result<Option<(Option<Role>, SourcedBuild)>, String> {
+    let Some(queue) = queue else {
+        return Ok(None);
+    };
+    let (client, refs) = req.blitz_parts()?;
+    let role = if queue.has_roles() {
+        match req.role {
+            Some(role) => Some(blitz_role(role)),
+            None => match client
+                .most_popular_role(req.champion_id)
+                .await
+                .map_err(blitz_reason)?
+            {
+                Some(role) => Some(role),
+                None => return Ok(None),
+            },
+        }
+    } else {
+        None
+    };
+    let key = BuildKey::new(req.champion_id, role, queue, req.tier);
+    let variants = client
+        .build_variants(key, &refs)
+        .await
+        .map_err(blitz_reason)?;
+    let first = req.valid_variants(variants)?.into_iter().next();
+    Ok(first.map(|b| (role.map(stats_role), b)))
+}
+
+/// Blitz.gg data for the Champions page.
+struct BlitzChampion {
+    role: Option<Role>,
+    roles: Vec<Role>,
+    stats: Option<ChampionRoleStats>,
+    variants: Vec<SourcedBuild>,
+    /// Why `variants` is empty.
+    note: Option<String>,
+}
+
+async fn blitz_champion(req: &BuildRequest) -> std::result::Result<BlitzChampion, String> {
+    let client = req
+        .blitz
+        .clone()
+        .ok_or_else(|| "its client could not be created".to_owned())?;
+    let rows = client
+        .champion_role_stats(req.champion_id, Queue::RankedSolo)
+        .await
+        .map_err(blitz_reason)?;
+    let role = req
+        .role
+        .map(blitz_role)
+        .or_else(|| rl_blitz::most_popular_role(&rows));
+    let mut roles = blitz_roles(&rows);
+    if let Some(role) = role.map(stats_role)
+        && !roles.contains(&role)
+    {
+        roles.push(role);
+        roles.sort();
+    }
+    let stats = role.and_then(|role| rows.iter().find(|r| r.role == Some(role)).cloned());
+    let (variants, note) = match (role, &req.refs) {
+        (None, _) => (
+            Vec::new(),
+            Some("Blitz.gg has no data for this champion.".to_owned()),
+        ),
+        (Some(_), None) => (Vec::new(), Some("Game data is still loading.".to_owned())),
+        (Some(role), Some(refs)) => {
+            let key = BuildKey::new(req.champion_id, Some(role), Queue::RankedSolo, req.tier);
+            match client.build_variants(key, refs).await {
+                Ok(variants) => match req.valid_variants(variants) {
+                    Ok(v) if v.is_empty() => {
+                        (v, Some("Blitz.gg has no build for this role.".to_owned()))
+                    }
+                    Ok(v) => (v, None),
+                    Err(e) => (Vec::new(), Some(format!("Blitz.gg build skipped: {e}."))),
+                },
+                Err(e) => (
+                    Vec::new(),
+                    Some(format!("Blitz.gg build unavailable: {}.", blitz_reason(e))),
+                ),
+            }
+        }
+    };
+    Ok(BlitzChampion {
+        role: role.map(stats_role),
+        roles,
+        stats,
+        variants,
+        note,
+    })
+}
+
+/// The Champions page view: Blitz.gg stats and builds when that is the
+/// source, local stats otherwise or as fallback, and an override build
+/// above all.
+async fn champion_page(
+    req: BuildRequest,
+    detail_source: Option<(DataDragon, String, String)>,
+) -> ChampionBuildView {
+    let mut view = ChampionBuildView {
+        champion_id: req.champion_id,
+        role: req.role,
+        patch: None,
+        build: None,
+        variants: Vec::new(),
+        roles: Vec::new(),
+        blitz_stats: None,
+        blitz_error: None,
+        aggregate: None,
+        matchups: Vec::new(),
+        detail: None,
+    };
+    let mut notes = Vec::new();
+    if req.source == BuildSource::Blitz {
+        match blitz_champion(&req).await {
+            Ok(page) => {
+                view.role = page.role.or(view.role);
+                view.roles = page.roles;
+                view.patch = page.stats.as_ref().map(|s| s.patch.clone());
+                view.blitz_stats = page.stats;
+                view.variants = page.variants;
+                notes.extend(page.note);
+            }
+            Err(e) => {
+                notes.push(format!("Blitz.gg is unavailable: {e}."));
+                view.blitz_error = Some(e);
+            }
+        }
+    }
+
+    // Local stats: the chosen source, or the fallback when Blitz.gg had no
+    // build.
+    let mut local = None;
+    if req.source != BuildSource::Blitz || view.variants.is_empty() {
+        let db = req.db.clone();
+        let champion_id = req.champion_id;
+        let role = view.role;
+        let static_patch = req.static_patch.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let found = local_build(db.as_deref(), champion_id, role, static_patch.as_deref());
+            let (aggregate, matchups) = match (&db, &found.patch, found.role) {
+                (Some(db), Some(patch), Some(role)) => (
+                    db.aggregate(champion_id, role, patch).unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "aggregate failed");
+                        None
+                    }),
+                    db.matchups(champion_id, role, patch).unwrap_or_else(|e| {
+                        tracing::warn!(error = %e, "matchups failed");
+                        Vec::new()
+                    }),
+                ),
+                _ => (None, Vec::new()),
+            };
+            (found, aggregate, matchups)
+        })
+        .await;
+        match result {
+            Ok((found, aggregate, matchups)) => {
+                view.role = view.role.or(found.role);
+                view.patch = view.patch.take().or(found.patch.clone());
+                view.aggregate = aggregate;
+                view.matchups = matchups;
+                if req.source != BuildSource::OverridesOnly {
+                    local = found.build.map(|b| {
+                        let mut b = SourcedBuild::from_local(b, found.patch);
+                        b.fallback = (!notes.is_empty()).then(|| notes.join(" "));
+                        b
+                    });
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "champion stats task failed"),
+        }
+    }
+    view.build = req
+        .override_build()
+        .or_else(|| view.variants.first().cloned())
+        .or(local);
+
+    view.detail = match detail_source {
+        Some((dd, version, key)) => match dd.champion_detail(&version, &key).await {
+            Ok(detail) => Some(Arc::new(detail)),
+            Err(e) => {
+                tracing::warn!(error = %e, "champion detail failed");
+                None
+            }
+        },
+        None => None,
+    };
+    view
+}
+
+/// A role's tier list: Blitz.gg when that is the source and it has data,
+/// else local stats. Never fails: errors give an empty list and a note.
+async fn tier_list_event(
+    role: Role,
+    source: BuildSource,
+    blitz: Option<BlitzClient>,
+    db: Option<Arc<StatsDb>>,
+    static_patch: Option<String>,
+) -> EngineEvent {
+    let mut note = None;
+    if source == BuildSource::Blitz {
+        let rows = match blitz {
+            Some(client) => client
+                .champion_stats(Queue::RankedSolo)
+                .await
+                .map_err(blitz_reason),
+            None => Err("its client could not be created".to_owned()),
+        };
+        match rows {
+            Ok(rows) => {
+                let (patch, entries, counters) = blitz_tier_list(&rows, role);
+                if !entries.is_empty() {
+                    return EngineEvent::TierList {
+                        role,
+                        patch,
+                        entries,
+                        source: BuildOrigin::Blitz,
+                        counters,
+                        note: None,
+                    };
+                }
+                note = Some("Blitz.gg has no tier list for this role.".to_owned());
+            }
+            Err(e) => note = Some(format!("Blitz.gg is unavailable: {e}.")),
+        }
+    }
+    let result = tokio::task::spawn_blocking(move || {
+        let Some(db) = db else {
+            return Ok((None, Vec::new()));
+        };
+        let Some(patch) = stats_patch(&db, static_patch.as_deref()) else {
+            return Ok((None, Vec::new()));
+        };
+        db.tier_list(role, &patch).map(|e| (Some(patch), e))
+    })
+    .await;
+    let (patch, entries) = match result {
+        Ok(Ok(list)) => list,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "tier list failed");
+            note.get_or_insert_with(|| format!("Could not load the tier list: {e}."));
+            (None, Vec::new())
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "tier list task failed");
+            (None, Vec::new())
+        }
+    };
+    EngineEvent::TierList {
         role,
         patch,
-        build: manual.or(computed),
-        from_override,
+        entries,
+        source: BuildOrigin::LocalStats,
+        counters: Default::default(),
+        note,
     }
 }
 
@@ -387,7 +799,7 @@ struct ImportJob {
     summoner_id: Option<u64>,
     parts: ImportParts,
     resolved: ResolvedBuild,
-    build: Build,
+    build: SourcedBuild,
     settings: Settings,
     static_data: Option<Arc<StaticData>>,
     champion_name: String,
@@ -445,7 +857,8 @@ async fn run_import(job: ImportJob) -> ImportReport {
         role: resolved.role,
         map_id,
         game_mode: &game_mode,
-        build: &build,
+        build: &build.build,
+        late_items: &build.late_items,
         settings: &settings,
         parts,
         static_data: static_data.as_deref(),
@@ -455,31 +868,51 @@ async fn run_import(job: ImportJob) -> ImportReport {
     report.problems.extend(plan.warnings.iter().cloned());
 
     if let Some(page) = &plan.rune_page {
-        let deleted = match plan.page_to_delete {
-            Some(id) => client
-                .delete_perk_page(id)
-                .await
-                .map_err(|e| format!("Could not replace the old rune page: {e}")),
-            None => Ok(()),
-        };
-        match deleted {
-            Err(message) => report.problems.push(message),
-            Ok(()) => match client.create_perk_page(page).await {
-                Ok(created) => {
-                    report.runes = true;
-                    if !created.current
-                        && created.id != 0
-                        && let Err(e) = client.set_current_perk_page(created.id).await
-                    {
-                        report
-                            .problems
-                            .push(format!("Could not select the rune page: {e}"));
-                    }
+        // Overwrite the chosen page in place. Nothing is deleted, so a page
+        // the client rejects leaves the old page as it was.
+        let existing = plan
+            .page_to_replace
+            .and_then(|id| pages.iter().find(|p| p.id == id));
+        let written = match existing {
+            Some(old) => {
+                let updated = PerkPage {
+                    name: page.name.clone(),
+                    primary_style_id: page.primary_style_id,
+                    sub_style_id: page.sub_style_id,
+                    selected_perk_ids: page.selected_perk_ids.clone(),
+                    current: true,
+                    ..old.clone()
+                };
+                match client.update_perk_page(&updated).await {
+                    Ok(()) => Ok((old.id, old.current)),
+                    // The page was deleted since it was read: create one.
+                    Err(e) if e.is_not_found() => client
+                        .create_perk_page(page)
+                        .await
+                        .map(|created| (created.id, created.current)),
+                    Err(e) => Err(e),
                 }
-                Err(e) => report
-                    .problems
-                    .push(format!("Could not create the rune page: {e}")),
-            },
+            }
+            None => client
+                .create_perk_page(page)
+                .await
+                .map(|created| (created.id, created.current)),
+        };
+        match written {
+            Ok((id, current)) => {
+                report.runes = true;
+                if !current
+                    && id != 0
+                    && let Err(e) = client.set_current_perk_page(id).await
+                {
+                    report
+                        .problems
+                        .push(format!("Could not select the rune page: {e}"));
+                }
+            }
+            Err(e) => report
+                .problems
+                .push(format!("Could not write the rune page: {e}")),
         }
     }
 
@@ -615,7 +1048,7 @@ enum Internal {
     StaticData(std::result::Result<Box<StaticData>, String>),
     Stats(std::result::Result<Arc<StatsDb>, String>),
     Overrides(Arc<Overrides>),
-    Build(ResolvedBuild),
+    Build(Box<ResolvedBuild>),
     Player {
         puuid: String,
         name: Option<String>,
@@ -641,6 +1074,9 @@ struct Actor {
     looked_up: HashSet<String>,
     build: Option<ResolvedBuild>,
     build_pending: Option<(i64, Option<Role>)>,
+    /// Bumped whenever builds must be looked up again; older results are
+    /// dropped.
+    build_generation: u64,
     deduper: ImportDeduper,
     no_build_noted: Option<i64>,
     import_lock: Arc<tokio::sync::Mutex<()>>,
@@ -648,6 +1084,11 @@ struct Actor {
 
     ddragon: Option<DataDragon>,
     static_data: Option<Arc<StaticData>>,
+    /// Data Dragon references for rl-blitz, built with the static data.
+    blitz_refs: Option<Arc<StaticRefs>>,
+    /// One Blitz.gg client per base URL, so its cache survives until the
+    /// URL changes.
+    blitz: Option<(String, BlitzClient)>,
     images: Option<ImageCache>,
     stats: Option<Arc<StatsDb>>,
     overrides: Arc<Overrides>,
@@ -686,12 +1127,15 @@ impl Actor {
             looked_up: HashSet::new(),
             build: None,
             build_pending: None,
+            build_generation: 0,
             deduper: ImportDeduper::default(),
             no_build_noted: None,
             import_lock: Arc::new(tokio::sync::Mutex::new(())),
             accept_task: None,
             ddragon: None,
             static_data: None,
+            blitz_refs: None,
+            blitz: None,
             images: None,
             stats: None,
             overrides: Arc::new(Overrides::default()),
@@ -837,6 +1281,12 @@ impl Actor {
 
         if old.locale != self.settings.locale {
             self.load_static_data();
+        }
+        if old.build_source != self.settings.build_source
+            || old.blitz_url() != self.settings.blitz_url()
+            || old.blitz_build_tier != self.settings.blitz_build_tier
+        {
+            self.invalidate_build();
         }
         if !self.settings.auto_accept
             && let Some(task) = self.accept_task.take()
@@ -1256,6 +1706,47 @@ impl Actor {
         self.static_data.as_ref().map(|d| patch_of(&d.version))
     }
 
+    /// The Blitz.gg client for the configured base URL, created on first
+    /// use and again when the URL changes.
+    fn blitz_client(&mut self) -> Option<BlitzClient> {
+        let url = self.settings.blitz_url().to_owned();
+        if let Some((current, client)) = &self.blitz
+            && *current == url
+        {
+            return Some(client.clone());
+        }
+        match BlitzClient::with_base_url(&url) {
+            Ok(client) => {
+                self.blitz = Some((url, client.clone()));
+                Some(client)
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not create the Blitz.gg client");
+                None
+            }
+        }
+    }
+
+    /// Inputs for a build lookup with the current settings and data.
+    fn build_request(&mut self, champion_id: i64, role: Option<Role>) -> BuildRequest {
+        let source = self.settings.build_source;
+        BuildRequest {
+            champion_id,
+            role,
+            source,
+            tier: self.settings.blitz_build_tier.build_tier(),
+            blitz: (source == BuildSource::Blitz)
+                .then(|| self.blitz_client())
+                .flatten(),
+            refs: self.blitz_refs.clone(),
+            static_data: self.static_data.clone(),
+            db: self.stats.clone(),
+            overrides: Arc::clone(&self.overrides),
+            champion_key: self.champion_key(champion_id),
+            static_patch: self.static_patch(),
+        }
+    }
+
     /// Starts a build lookup for the current pick unless one is known or
     /// already running.
     fn ensure_build(&mut self) {
@@ -1267,32 +1758,19 @@ impl Actor {
             return;
         }
         self.build_pending = Some(key);
-        let db = self.stats.clone();
-        let overrides = Arc::clone(&self.overrides);
-        let champion_key = self.champion_key(pick.champion_id);
-        let static_patch = self.static_patch();
+        let queue = blitz_queue(self.session.as_ref().and_then(|s| s.queue_id), self.map_id);
+        let req = self.build_request(key.0, key.1);
+        let generation = self.build_generation;
         let tx = self.internal.clone();
         self.spawn(async move {
-            let resolved = tokio::task::spawn_blocking(move || {
-                resolve_build(
-                    db.as_deref(),
-                    &overrides,
-                    champion_key.as_deref(),
-                    key.0,
-                    key.1,
-                    static_patch.as_deref(),
-                )
-            })
-            .await;
-            match resolved {
-                Ok(resolved) => Self::send_internal(&tx, Internal::Build(resolved)),
-                Err(e) => tracing::warn!(error = %e, "build lookup task failed"),
-            }
+            let resolved = resolve_pick_build(req, queue, generation).await;
+            Self::send_internal(&tx, Internal::Build(Box::new(resolved)));
         });
     }
 
     /// Forgets the current build so it is looked up again with new data.
     fn invalidate_build(&mut self) {
+        self.build_generation += 1;
         self.build = None;
         self.build_pending = None;
         self.ensure_build();
@@ -1315,8 +1793,17 @@ impl Actor {
         let Some(build) = &resolved.build else {
             if self.no_build_noted != Some(pick.champion_id) {
                 self.no_build_noted = Some(pick.champion_id);
+                let hint = match self.settings.build_source {
+                    BuildSource::Blitz => "Blitz.gg and local stats have none for this pick.",
+                    BuildSource::LocalStats => {
+                        "Add a build override or crawl matches with a Riot API key."
+                    }
+                    BuildSource::OverridesOnly => {
+                        "Add a build override, or choose another build source in Settings."
+                    }
+                };
                 self.events.send(EngineEvent::info(format!(
-                    "No build for {} yet. Add a build override or crawl matches with a Riot API key.",
+                    "No build for {} yet. {hint}",
                     self.champion_name(pick.champion_id)
                 )));
             }
@@ -1328,7 +1815,7 @@ impl Actor {
             self.map_id,
             parts,
             &self.settings,
-            build,
+            &build.build,
         );
         if self.deduper.should_import(key) {
             self.start_import(parts, resolved);
@@ -1446,6 +1933,7 @@ impl Actor {
                 if let Some(db) = &self.stats {
                     db.set_item_classifier(Arc::clone(&data) as Arc<dyn ItemClassifier>);
                 }
+                self.blitz_refs = Some(Arc::new(static_refs(&data)));
                 self.static_data = Some(Arc::clone(&data));
                 self.events.send(EngineEvent::StaticDataReady(data));
                 self.invalidate_build();
@@ -1470,6 +1958,9 @@ impl Actor {
                 self.invalidate_build();
             }
             Internal::Build(resolved) => {
+                if resolved.generation != self.build_generation {
+                    return;
+                }
                 if self.build_pending == Some(resolved.key()) {
                     self.build_pending = None;
                 }
@@ -1479,7 +1970,7 @@ impl Actor {
                     .and_then(my_pick)
                     .map(|p| (p.champion_id, p.assigned_role));
                 if current == Some(resolved.key()) {
-                    self.build = Some(resolved);
+                    self.build = Some(*resolved);
                     self.emit_champ_select();
                     self.maybe_auto_import();
                 }
@@ -1638,12 +2129,9 @@ impl Actor {
 
     // ------------------------------------------------------------ champion pages
 
-    fn load_champion_build(&self, champion_id: i64, role: Option<Role>) {
-        let db = self.stats.clone();
-        let overrides = Arc::clone(&self.overrides);
-        let champion_key = self.champion_key(champion_id);
-        let static_patch = self.static_patch();
-        let detail_source = match (&self.ddragon, &self.static_data, &champion_key) {
+    fn load_champion_build(&mut self, champion_id: i64, role: Option<Role>) {
+        let req = self.build_request(champion_id, role);
+        let detail_source = match (&self.ddragon, &self.static_data, &req.champion_key) {
             (Some(dd), Some(data), Some(key)) => {
                 Some((dd.clone(), data.version.clone(), key.clone()))
             }
@@ -1651,84 +2139,21 @@ impl Actor {
         };
         let events = self.events.clone();
         self.spawn(async move {
-            let stats = tokio::task::spawn_blocking(move || {
-                let resolved = resolve_build(
-                    db.as_deref(),
-                    &overrides,
-                    champion_key.as_deref(),
-                    champion_id,
-                    role,
-                    static_patch.as_deref(),
-                );
-                let (aggregate, matchups) = match (&db, &resolved.patch, resolved.role) {
-                    (Some(db), Some(patch), Some(role)) => (
-                        db.aggregate(champion_id, role, patch).unwrap_or_else(|e| {
-                            tracing::warn!(error = %e, "aggregate failed");
-                            None
-                        }),
-                        db.matchups(champion_id, role, patch).unwrap_or_else(|e| {
-                            tracing::warn!(error = %e, "matchups failed");
-                            Vec::new()
-                        }),
-                    ),
-                    _ => (None, Vec::new()),
-                };
-                (resolved, aggregate, matchups)
-            })
-            .await;
-            let (resolved, aggregate, matchups) = match stats {
-                Ok(stats) => stats,
-                Err(e) => return tracing::warn!(error = %e, "champion build task failed"),
-            };
-            let detail = match detail_source {
-                Some((dd, version, key)) => match dd.champion_detail(&version, &key).await {
-                    Ok(detail) => Some(Arc::new(detail)),
-                    Err(e) => {
-                        tracing::warn!(error = %e, "champion detail failed");
-                        None
-                    }
-                },
-                None => None,
-            };
-            events.send(EngineEvent::ChampionBuild(Box::new(ChampionBuildView {
-                champion_id,
-                role: resolved.role,
-                patch: resolved.patch,
-                build: resolved.build,
-                from_override: resolved.from_override,
-                aggregate,
-                matchups,
-                detail,
-            })));
+            let view = champion_page(req, detail_source).await;
+            events.send(EngineEvent::ChampionBuild(Box::new(view)));
         });
     }
 
-    fn load_tier_list(&self, role: Role) {
+    fn load_tier_list(&mut self, role: Role) {
+        let source = self.settings.build_source;
+        let blitz = (source == BuildSource::Blitz)
+            .then(|| self.blitz_client())
+            .flatten();
         let db = self.stats.clone();
         let static_patch = self.static_patch();
         let events = self.events.clone();
         self.spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                let Some(db) = db else {
-                    return Ok((None, Vec::new()));
-                };
-                let Some(patch) = stats_patch(&db, static_patch.as_deref()) else {
-                    return Ok((None, Vec::new()));
-                };
-                db.tier_list(role, &patch).map(|e| (Some(patch), e))
-            })
-            .await;
-            match result {
-                Ok(Ok((patch, entries))) => events.send(EngineEvent::TierList {
-                    role,
-                    patch,
-                    entries,
-                }),
-                Ok(Err(e)) => events.send(EngineEvent::warning(format!(
-                    "Could not load the tier list: {e}"
-                ))),
-                Err(e) => tracing::warn!(error = %e, "tier list task failed"),
-            }
+            events.send(tier_list_event(role, source, blitz, db, static_patch).await);
         });
     }
 }

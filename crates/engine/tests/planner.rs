@@ -11,7 +11,7 @@ use rl_engine::planner::{
 };
 use rl_engine::settings::{FlashKey, Settings};
 use rl_engine::stats::{Build, Role, RunePage};
-use rl_engine::{ddragon::StaticData, events::ChampSelectView, events::PlayerCache};
+use rl_engine::{SourcedBuild, ddragon::StaticData, events::ChampSelectView, events::PlayerCache};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -103,6 +103,7 @@ impl Ctx {
             map_id,
             game_mode,
             build: &self.build,
+            late_items: &[],
             settings: &self.settings,
             parts: ImportParts::ALL,
             static_data: Some(&self.data),
@@ -141,14 +142,30 @@ fn draft_lock_after_pick_action_completes() {
 #[test]
 fn completed_pick_action_wins_over_hover() {
     let mut s = session("draft_session.json");
-    // The cell shows a different champion than the completed action (the
-    // client lags behind); the action is authoritative.
+    // The cell has not caught up with the completed action yet and shows 0;
+    // the action's champion is used.
     s.my_team[0].champion_id = 0;
     let ally = s.my_team[0].clone();
     assert_eq!(
         champion_choice(&s, &ally),
         ChampionChoice {
             champion_id: 62,
+            locked: true
+        }
+    );
+}
+
+#[test]
+fn traded_champion_wins_over_completed_pick_action() {
+    let mut s = session("draft_session.json");
+    // After a champ select trade the cell shows the new champion while the
+    // completed pick action keeps the champion that was locked in.
+    s.my_team[0].champion_id = 103;
+    let ally = s.my_team[0].clone();
+    assert_eq!(
+        champion_choice(&s, &ally),
+        ChampionChoice {
+            champion_id: 103,
             locked: true
         }
     );
@@ -296,6 +313,19 @@ fn rune_page_validation() {
     empty.perks[8] = 0;
     assert!(validate_rune_page(&empty, None).is_err());
 
+    // Shards are checked against their rows, with or without static data:
+    // the legacy Armor and Magic Resist shards and a shard in the wrong row
+    // would make the client reject the page.
+    for (index, shard) in [(8, 5002), (7, 5003), (6, 5001), (8, 5008)] {
+        let mut bad_shard = runes();
+        bad_shard.perks[index] = shard;
+        assert!(
+            validate_rune_page(&bad_shard, Some(&data)).is_err(),
+            "{shard}"
+        );
+        assert!(validate_rune_page(&bad_shard, None).is_err(), "{shard}");
+    }
+
     let mut wrong_tree = runes();
     wrong_tree.perks[1] = 9111; // Precision rune in the Domination rows
     assert!(validate_rune_page(&wrong_tree, Some(&data)).is_err());
@@ -422,7 +452,7 @@ fn plan_creates_current_page_with_title() {
     assert_eq!(page.sub_style_id, 8000);
     assert_eq!(page.selected_perk_ids, runes().perks.to_vec());
     assert!(page.current);
-    assert_eq!(plan.page_to_delete, None);
+    assert_eq!(plan.page_to_replace, None);
     assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
 }
 
@@ -435,7 +465,7 @@ fn plan_replaces_page_with_custom_prefix() {
         page(2, "RL Zed Mid", false, true, 20),
     ];
     let plan = plan_import(&ctx.input(11, "CLASSIC"));
-    assert_eq!(plan.page_to_delete, Some(2));
+    assert_eq!(plan.page_to_replace, Some(2));
     assert_eq!(plan.rune_page.expect("page").name, "RL Ahri Mid");
 }
 
@@ -446,7 +476,7 @@ fn plan_reports_no_free_page() {
     ctx.inventory = Some(inventory(Some(false), 1));
     let plan = plan_import(&ctx.input(11, "CLASSIC"));
     assert_eq!(plan.rune_page, None);
-    assert_eq!(plan.page_to_delete, None);
+    assert_eq!(plan.page_to_replace, None);
     assert!(
         plan.warnings
             .iter()
@@ -458,7 +488,7 @@ fn plan_reports_no_free_page() {
 
     ctx.settings.replace_selected_page_when_full = true;
     let plan = plan_import(&ctx.input(11, "CLASSIC"));
-    assert_eq!(plan.page_to_delete, Some(1));
+    assert_eq!(plan.page_to_replace, Some(1));
     assert!(plan.rune_page.is_some());
 }
 
@@ -705,7 +735,13 @@ fn champ_select_view_from_draft() {
         .names
         .insert("puuid-ally-1".into(), "Jungler#EUW".into());
     let pick = my_pick(&s);
-    let view = ChampSelectView::new(&s, &players, pick, Some(Role::Middle), Some(build()));
+    let view = ChampSelectView::new(
+        &s,
+        &players,
+        pick,
+        Some(Role::Middle),
+        Some(SourcedBuild::from_local(build(), Some("16.23".into()))),
+    );
 
     assert_eq!(view.phase, "BAN_PICK");
     assert_eq!(view.time_left.as_millis(), 27_500);
