@@ -3,10 +3,10 @@
 mod common;
 
 use common::{BUILD_EDGE, BUILD_RANKED, refs, rune_rows};
-use rl_blitz::raw::{Envelope, RawBuild};
+use rl_blitz::raw::{Envelope, RawBuild, RawItem, RawItemSet, RawKeystone};
 use rl_blitz::{
-    BuildKey, BuildTier, Error, Queue, Ranking, Role, RunePage, decode_build, decode_rune_page,
-    skill_max_order, validate_rune_page,
+    BuildKey, BuildTier, Error, ItemInfo, Queue, Ranking, Role, RunePage, decode_build,
+    decode_rune_page, exclusive_item_groups, skill_max_order, validate_rune_page,
 };
 
 fn variants(json: &str) -> Vec<RawBuild> {
@@ -340,5 +340,178 @@ fn role_and_queue_mapping() {
     assert_eq!(
         aram,
         BuildKey::new(103, None, Queue::Aram, BuildTier::Standard)
+    );
+}
+
+fn groups(entries: &[(i64, &[&str])]) -> std::collections::HashMap<i64, Vec<String>> {
+    entries
+        .iter()
+        .map(|(id, names)| (*id, names.iter().map(|n| n.to_string()).collect()))
+        .collect()
+}
+
+fn situational(item_id: i64, games: f64) -> RawItem {
+    RawItem {
+        item_id,
+        games,
+        wins: games / 2.0,
+        average_index: Some(4.0),
+    }
+}
+
+#[test]
+fn exclusive_items_are_not_listed_together() {
+    let mut raw = ap();
+    // 1.5%, 1.25% and 1% of games: situational, not late.
+    raw.situational_items.push(situational(9876, 300.0));
+    raw.situational_items.push(situational(9877, 250.0));
+    raw.situational_items.push(situational(9869, 200.0));
+    let mut refs = refs();
+    refs.exclusive_groups = groups(&[
+        (3157, &["Whisper"]),
+        (3089, &["Whisper"]),
+        (4645, &["Blade"]),
+        (3135, &["Blade"]),
+        (9876, &["Quest"]),
+        (9877, &["Blade", "Quest"]),
+        (9869, &["Quest"]),
+    ]);
+    let build = decode_build(&raw, Queue::RankedSolo, &refs, Ranking::MostPlayed).expect("decode");
+    assert_eq!(build.core_items, vec![3118, 3020, 4645]);
+    // 3157 follows the core; 3089 shares its group, 3135 shares the group
+    // of core item 4645.
+    assert_eq!(build.late_items, vec![3157, 6655, 3102]);
+    // 9877 is blocked by the core, 9869 by 9876 picked just before.
+    assert_eq!(build.situational_items, vec![2503, 9876]);
+
+    // Without groups all of them are listed.
+    let build = decode_build(
+        &raw,
+        Queue::RankedSolo,
+        &common::refs(),
+        Ranking::MostPlayed,
+    )
+    .expect("decode");
+    assert_eq!(build.late_items, vec![3157, 3089, 6655]);
+    assert_eq!(
+        build.situational_items,
+        vec![3135, 3102, 2503, 9876, 9877, 9869]
+    );
+}
+
+#[test]
+fn exclusive_groups_from_data_dragon_fields() {
+    let spellblade = "<mainText><stats>x</stats><br><passive>Spellblade</passive><br>y</mainText>";
+    let quest_spellblade = "<passive>Spellblade</passive> <active>Active</active>";
+    let grievous = "<passive>Grievous Wounds</passive>";
+    let items = [
+        (1, spellblade, &[10][..]),
+        (2, spellblade, &[]),
+        (3, "<passive>Giant Slayer</passive>", &[3035, 20]),
+        (4, "", &[3035]),
+        (5, quest_spellblade, &[3867]),
+        (6, grievous, &[]),
+        (7, grievous, &[3035]),
+        (8, "", &[3070, 3070]),
+        (
+            9,
+            "<passive>Spellblade</passive><passive>Spellblade</passive>",
+            &[],
+        ),
+    ];
+    let map = exclusive_item_groups(items.iter().map(|&(id, description, from)| ItemInfo {
+        id,
+        description,
+        from,
+    }));
+    assert_eq!(
+        map,
+        groups(&[
+            (1, &["Spellblade"]),
+            (2, &["Spellblade"]),
+            (3, &["Last Whisper"]),
+            (4, &["Last Whisper"]),
+            (5, &["Spellblade", "Bounty of Worlds"]),
+            (7, &["Last Whisper"]),
+            (8, &["Tear of the Goddess"]),
+            (9, &["Spellblade"]),
+        ])
+    );
+}
+
+#[test]
+fn starting_items_are_ordered_by_cost() {
+    let mut refs = refs();
+    refs.item_gold = [(1056, 450), (2003, 50), (2055, 50)].into_iter().collect();
+    let build = decode_build(&ap(), Queue::RankedSolo, &refs, Ranking::MostPlayed).expect("decode");
+    assert_eq!(build.starting_items, vec![2003, 1056]);
+
+    // Equal costs keep the API's order; unknown costs go last.
+    let mut raw = ap();
+    raw.starting_items = vec![RawItemSet {
+        ids: vec![1082, 1056, 2055, 2003],
+        games: 100.0,
+        wins: 50.0,
+    }];
+    let build = decode_build(&raw, Queue::RankedSolo, &refs, Ranking::MostPlayed).expect("decode");
+    assert_eq!(build.starting_items, vec![2055, 2003, 1056, 1082]);
+}
+
+/// A keystone of Inspiration (8300), whose tree has kept runes in rows 2
+/// and 3 only.
+fn incomplete_tree_keystone(games: f64, wins: f64) -> RawKeystone {
+    RawKeystone {
+        keystone_id: 8369,
+        tree_id: 8300,
+        games,
+        wins,
+    }
+}
+
+#[test]
+fn keystone_needs_runes_in_every_primary_row() {
+    let mut raw = ap();
+    // Most played, and the best smoothed win rate.
+    raw.keystone
+        .push(incomplete_tree_keystone(30_000.0, 20_000.0));
+    for ranking in [Ranking::MostPlayed, smoothed()] {
+        let (page, games) = decode_rune_page(&raw, &rune_rows(), ranking).expect("page");
+        assert_eq!(page.perk_ids[0], 8112, "{ranking:?}");
+        assert_eq!(page.primary_style, 8100);
+        assert_eq!(games, 18_000);
+        assert_valid(&page);
+    }
+
+    // Without row 3 runes of Precision, Domination's keystone is skipped too.
+    raw.runes.retain(|r| ![8106, 8135].contains(&r.rune_id));
+    let (page, _) = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).expect("page");
+    assert_eq!((page.perk_ids[0], page.primary_style), (8229, 8200));
+    assert_valid(&page);
+}
+
+#[test]
+fn keystone_below_share_is_used_when_no_common_one_fits() {
+    let mut raw = ap();
+    // Only 8229 (Sorcery, a full tree) is left as a usable keystone, at 0.3%
+    // of keystone games.
+    raw.keystone = vec![
+        incomplete_tree_keystone(30_000.0, 15_000.0),
+        RawKeystone {
+            keystone_id: 8229,
+            tree_id: 8200,
+            games: 100.0,
+            wins: 50.0,
+        },
+    ];
+    let (page, _) = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).expect("page");
+    assert_eq!((page.perk_ids[0], page.primary_style), (8229, 8200));
+    assert_valid(&page);
+
+    // No keystone with a full tree: an error, not an invalid page.
+    raw.keystone.truncate(1);
+    let err = decode_rune_page(&raw, &rune_rows(), Ranking::MostPlayed).unwrap_err();
+    assert!(
+        matches!(&err, Error::Incomplete(m) if m.contains("all three primary rows")),
+        "{err}"
     );
 }

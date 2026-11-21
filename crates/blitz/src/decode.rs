@@ -4,8 +4,10 @@
 //! rune, shard, spell pair, item set and skill order), not finished pages,
 //! so the decoder picks one option per slot:
 //!
-//! - Keystone: among keystones with at least 1% of keystone games, the best
-//!   by [`Ranking`]. Its tree is the primary style.
+//! - Keystone: among keystones with at least 1% of keystone games whose tree
+//!   has a kept rune (see below) in each of rows 1 to 3, the best by
+//!   [`Ranking`]. When no keystone above 1% has such a tree, any keystone
+//!   with one. Its tree is the primary style.
 //! - Runes: games and wins are summed per rune id over all `index` values,
 //!   runes under 0.3% of all rune games are dropped, and rows come from
 //!   [`RuneRows`]. Primary rows 1 to 3 take the best rune of the primary
@@ -17,7 +19,9 @@
 //! - Shards: the most played offense, flex and defense shard among the ids
 //!   [`STAT_SHARDS`] allows in that row. Other ids are ignored.
 //! - Summoner spells: best pair among pairs with at least 1% of games.
-//! - Starting items and skill order: the most played entry.
+//! - Starting items: the most played set, ordered by
+//!   [`StaticRefs::item_gold`], cheapest first, as on the website.
+//! - Skill order: the most played entry.
 //! - Core items: best path among paths with more than 5% of build games, else
 //!   the most played path. Ids stay in the API's order, which is buy order
 //!   (the API lists `3009,3190,3109` and `3190,3009,3109` as separate paths).
@@ -25,6 +29,12 @@
 //!   smallest key containing it), the most played follow-up set ordered by
 //!   average buy position; then filled to three from situational items with
 //!   at least 2.5% of games, most played first.
+//! - Situational items: up to seven other items with at least 0.2% of games,
+//!   most played first.
+//! - Late and situational items skip boots and every item that shares a
+//!   group in [`StaticRefs::exclusive_groups`] with a core item or an item
+//!   picked before it, so a build never lists two Last Whisper items or two
+//!   support quest upgrades.
 //!
 //! With [`Ranking::Smoothed`] and the champion's role stats as prior, these
 //! rules reproduced the rune pages, core items and summoner spells the
@@ -118,6 +128,14 @@ pub struct StaticRefs {
     /// Item ids tagged `Boots` in Data Dragon. When empty, boots are not
     /// split out and may appear in late and situational items.
     pub boot_ids: HashSet<i64>,
+    /// Item id to total cost (`gold.total` in Data Dragon). Orders the
+    /// starting items, cheapest first; items without a cost go last. When
+    /// empty, the API's order is kept.
+    pub item_gold: HashMap<i64, i64>,
+    /// Item id to the groups it belongs to, of which a player may own one
+    /// item each. Build it with [`crate::exclusive_item_groups`]. When empty,
+    /// late and situational items may contain items that exclude each other.
+    pub exclusive_groups: HashMap<i64, Vec<String>>,
 }
 
 /// How the decoder ranks options that compete for one slot.
@@ -239,25 +257,6 @@ pub fn decode_rune_page(
         ));
     }
 
-    // Keystone and primary tree.
-    let keystones: Vec<_> = raw
-        .keystone
-        .iter()
-        .filter(|k| k.games > 0.0)
-        .filter(|k| {
-            rows.get(k.keystone_id)
-                .is_some_and(|s| s.row == 0 && (k.tree_id == 0 || k.tree_id == s.tree_id))
-        })
-        .collect();
-    let keystones = filter_share(&keystones, |k| k.games, MIN_KEYSTONE_SHARE);
-    let keystone = ranking
-        .best(keystones, |k| (k.games, k.wins))
-        .ok_or_else(|| Error::Incomplete("no known keystone".into()))?;
-    let primary = rows
-        .get(keystone.keystone_id)
-        .map(|s| s.tree_id)
-        .ok_or_else(|| Error::Incomplete("keystone tree unknown".into()))?;
-
     // Per-rune totals over every index.
     let mut by_id: HashMap<i64, Agg> = HashMap::new();
     let mut order = Vec::new();
@@ -287,6 +286,45 @@ pub fn decode_rune_page(
         .map(|id| by_id[id])
         .filter(|a| a.games / total > MIN_RUNE_SHARE)
         .collect();
+    // A keystone is usable only if its tree can fill primary rows 1 to 3.
+    let full_tree = |tree: i64| {
+        (1u8..=3).all(|row| {
+            runes
+                .iter()
+                .any(|a| a.slot.tree_id == tree && a.slot.row == row)
+        })
+    };
+
+    // Keystone and primary tree.
+    let keystones: Vec<_> = raw
+        .keystone
+        .iter()
+        .filter(|k| k.games > 0.0)
+        .filter(|k| {
+            rows.get(k.keystone_id)
+                .is_some_and(|s| s.row == 0 && (k.tree_id == 0 || k.tree_id == s.tree_id))
+        })
+        .collect();
+    let usable = |k: &&crate::raw::RawKeystone| {
+        rows.get(k.keystone_id)
+            .is_some_and(|s| full_tree(s.tree_id))
+    };
+    let mut candidates: Vec<_> = filter_share(&keystones, |k| k.games, MIN_KEYSTONE_SHARE)
+        .into_iter()
+        .filter(usable)
+        .collect();
+    if candidates.is_empty() {
+        candidates = keystones.into_iter().filter(usable).collect();
+    }
+    let keystone = ranking
+        .best(candidates, |k| (k.games, k.wins))
+        .ok_or_else(|| {
+            Error::Incomplete("no known keystone with runes in all three primary rows".into())
+        })?;
+    let primary = rows
+        .get(keystone.keystone_id)
+        .map(|s| s.tree_id)
+        .ok_or_else(|| Error::Incomplete("keystone tree unknown".into()))?;
 
     let mut primary_runes = [0i64; 3];
     for (i, row) in (1u8..=3).enumerate() {
@@ -489,7 +527,8 @@ pub fn decode_build(
         raw.starting_items.iter().filter(|s| !s.ids.is_empty()),
         |s| s.games,
     );
-    let starting_items = starting.map(|s| s.ids.clone()).unwrap_or_default();
+    let mut starting_items = starting.map(|s| s.ids.clone()).unwrap_or_default();
+    starting_items.sort_by_key(|id| refs.item_gold.get(id).copied().unwrap_or(i64::MAX));
 
     // Core path.
     let paths: Vec<&RawItemSet> = raw
@@ -532,24 +571,35 @@ pub fn decode_build(
         .iter()
         .map(|i| (i.item_id, i.average_index.unwrap_or(99.0)))
         .collect();
-    let mut taken: HashSet<i64> = core_items.iter().chain(&starting_items).copied().collect();
+    // Starting items are only skipped, not checked for groups: a starting
+    // Sheen does not rule out a Spellblade item later.
+    let mut picked = Picked {
+        taken: starting_items.iter().copied().collect(),
+        groups: &refs.exclusive_groups,
+        used_groups: HashSet::new(),
+    };
+    for &id in &core_items {
+        picked.taken.insert(id);
+        picked.mark_groups(id);
+    }
     let mut late_items: Vec<i64> = Vec::new();
     if let Some(follow) = after_core(raw, &core_items) {
         let mut ids: Vec<i64> = follow
             .ids
             .iter()
             .copied()
-            .filter(|id| !taken.contains(id) && !is_boots(id))
+            .filter(|id| !is_boots(id))
             .collect();
         ids.sort_by(|a, b| {
             let ai = average_index.get(a).copied().unwrap_or(99.0);
             let bi = average_index.get(b).copied().unwrap_or(99.0);
             ai.total_cmp(&bi)
         });
-        ids.dedup();
-        ids.truncate(LATE_ITEMS);
-        taken.extend(&ids);
-        late_items = ids;
+        for id in ids {
+            if late_items.len() < LATE_ITEMS && picked.take(id) {
+                late_items.push(id);
+            }
+        }
     }
     let mut situational: Vec<_> = raw
         .situational_items
@@ -563,7 +613,7 @@ pub fn decode_build(
         }
         if share_of(item.games, build_games) >= MIN_LATE_SHARE
             && !is_boots(&item.item_id)
-            && taken.insert(item.item_id)
+            && picked.take(item.item_id)
         {
             late_items.push(item.item_id);
         }
@@ -576,7 +626,7 @@ pub fn decode_build(
         }
         if share_of(item.games, build_games) >= MIN_SITUATIONAL_SHARE
             && !is_boots(&item.item_id)
-            && taken.insert(item.item_id)
+            && picked.take(item.item_id)
         {
             situational_items.push(item.item_id);
         }
@@ -625,6 +675,35 @@ pub fn decode_build(
             skill_order: skill.map_or(0, |s| s.games as u64),
         },
     })
+}
+
+/// Items already in the build and the exclusive groups they use.
+struct Picked<'a> {
+    taken: HashSet<i64>,
+    groups: &'a HashMap<i64, Vec<String>>,
+    used_groups: HashSet<&'a str>,
+}
+
+impl<'a> Picked<'a> {
+    fn mark_groups(&mut self, id: i64) {
+        if let Some(names) = self.groups.get(&id) {
+            self.used_groups.extend(names.iter().map(String::as_str));
+        }
+    }
+
+    /// Adds `id` unless it is already in the build or shares an exclusive
+    /// group with an item that is. Returns whether it was added.
+    fn take(&mut self, id: i64) -> bool {
+        let blocked = self
+            .groups
+            .get(&id)
+            .is_some_and(|names| names.iter().any(|n| self.used_groups.contains(n.as_str())));
+        if blocked || !self.taken.insert(id) {
+            return false;
+        }
+        self.mark_groups(id);
+        true
+    }
 }
 
 /// The most played follow-up set after `core`: from the entry keyed by the

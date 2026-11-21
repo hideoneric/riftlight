@@ -23,13 +23,15 @@
 //!
 //! Entry points: [`BlitzClient::build`], [`BlitzClient::aram_build`],
 //! [`BlitzClient::build_variants`], [`BlitzClient::most_popular_role`] and
-//! [`BlitzClient::champion_stats`]. Decoding needs Data Dragon rune rows,
-//! passed in as [`StaticRefs`]; see [`decode`] for the selection rules.
+//! [`BlitzClient::champion_stats`]. Decoding needs Data Dragon data passed
+//! in as [`StaticRefs`]: rune rows, boots, item costs and the item groups
+//! from [`exclusive_item_groups`]; see [`decode`] for the selection rules.
 
 mod cache;
 mod client;
 pub mod decode;
 mod error;
+mod items;
 mod model;
 pub mod raw;
 
@@ -41,6 +43,7 @@ pub use decode::{
     skill_max_order, validate_rune_page,
 };
 pub use error::{Error, Result};
+pub use items::{EXCLUSIVE_COMPONENTS, EXCLUSIVE_PASSIVES, ItemInfo, exclusive_item_groups};
 pub use model::{
     BlitzBuild, BuildKey, BuildTier, ChampionRoleStats, Queue, Role, RunePage, SampleSizes,
 };

@@ -79,6 +79,7 @@ pub fn refs() -> StaticRefs {
     StaticRefs {
         rune_rows: rune_rows(),
         boot_ids: [3006, 3009, 3020, 3047, 3111, 3158].into_iter().collect(),
+        ..StaticRefs::default()
     }
 }
 
