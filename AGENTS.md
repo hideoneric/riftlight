@@ -1,0 +1,305 @@
+# Agent guide
+
+This file is for coding agents and human contributors. Read it before you
+change code. Then read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (crate
+contracts, settings, palette, policies) and [HANDOFF.md](HANDOFF.md) (current
+state, known bugs). For UI work also read
+[docs/UI_REFERENCE.md](docs/UI_REFERENCE.md).
+
+Riftlight is a Rust (edition 2024, Rust 1.88+) and gpui 0.2.2 desktop app that
+implements the Blitz.gg League app feature set under its own name.
+
+## Hard rules
+
+- Never read game memory, inject into the game, or automate gameplay. Only use
+  the sources in [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+- Never commit an API key. Keys come from Settings or `RIOT_API_KEY`. Keep
+  `ApiKey`'s redacted `Debug`, and never log a key or the LCU token.
+- Never commit screenshots of Blitz, Blitz data, or anything copied from
+  blitz.gg responses. Test fixtures are synthetic. The Blitz reference
+  screenshots live outside the repo (`/tmp/blitz-ref/`) and stay there.
+- Keep Riftlight's own name, logo and icons. Only the color palette follows
+  blitz.gg (owner's choice).
+- No `unwrap()` or `expect()` on external data (network, files, the League
+  client, the game). Tests may use them.
+- Do not commit unless the owner asks. Commit with the repository's
+  configured Git identity and add no agent attribution (no
+  `Co-Authored-By` or "Generated with" lines).
+- Keep changes simple. No speculative abstractions, no new dependencies
+  without a reason.
+
+## Repo map
+
+```
+Cargo.toml              workspace, shared dependency versions, xattr patch
+crates/lcu/             rl-lcu: League client discovery, REST, WebSocket, models
+crates/ddragon/         rl-ddragon: Data Dragon static data and image cache
+crates/riot-api/        rl-riot-api: Riot Web API, rate limiter, routing, DTOs
+crates/live-client/     rl-live-client: Live Client Data API, objective timers
+crates/stats/           rl-stats: SQLite store, aggregation, tier lists, crawler, overrides
+crates/blitz/           rl-blitz: blitz.gg data API client and build decoder
+crates/engine/          rl-engine: settings, build sources, import planner, runtime actor
+crates/app/             riftlight: gpui binary
+  src/main.rs           startup, env vars, window
+  src/state.rs          AppState entity, Commands, EngineBridge
+  src/app_view.rs       root view: sidebar, top bar, page, toasts
+  src/views/            one file per page, plus build_widget, match_row, overlay
+  src/components.rs     shared UI pieces; components/text_input.rs
+  src/theme.rs          colors, sizes, type scale (tested against the docs)
+  src/demo.rs           demo mode fixtures and stand-in backend
+  src/format.rs         number, percent and platform formatting
+  src/overlay.rs        overlay window open and close
+  assets/icons/         Riftlight's own SVG icons
+vendor/xattr/           patched gpui dependency (see below)
+docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
+```
+
+Each crate has `src/lib.rs` (or `main.rs`) with a module doc that explains it.
+Tests live in `crates/<name>/tests/`, fixtures in `tests/fixtures/`.
+
+## Crate responsibilities and dependency rules
+
+- `rl-lcu`, `rl-ddragon`, `rl-riot-api`, `rl-live-client` and `rl-blitz` are
+  leaf crates. They depend on no other Riftlight crate. `rl-blitz` takes Data
+  Dragon data as plain `StaticRefs` instead of depending on `rl-ddragon`.
+- `rl-stats` depends on `rl-riot-api` (DTOs, crawler) and `rl-ddragon` (item
+  classification).
+- `rl-engine` depends on all library crates and re-exports them
+  (`rl_engine::lcu`, `ddragon`, `riot_api`, `live_client`, `stats`, `blitz`).
+- `riftlight` depends only on `rl-engine`. Reach the other crates through the
+  re-exports.
+- No library crate depends on gpui. Game, network and data logic must be
+  testable without a window.
+- Pure decision logic goes in pure functions with tests: `planner.rs`,
+  `builds.rs`, `rl-live-client::timers`, `rl-blitz::decode`. The runtime only
+  wires them up.
+
+## Threading model
+
+- gpui owns the main thread. The engine runs a tokio runtime on its own thread
+  (`Engine::start`). They talk over two `async_channel`s: `Command` from UI to
+  engine and `EngineEvent` from engine to UI.
+- In the engine, one actor (`Actor` in `runtime.rs`) owns all state. Helper
+  tasks never touch it; they send an `Internal` message back. Blocking work
+  (SQLite, process scan, file reads) goes in `spawn_blocking`.
+- In the app, `EngineBridge` applies events to the `AppState` entity. Views
+  read `AppState` in `render` and send commands. Never call `block_on`, never
+  use tokio, and never do I/O in the UI. The only UI timer is the one-second
+  ticker in `AppState`.
+- Demo mode replaces the engine with `demo::start_backend`, which speaks the
+  same channels.
+
+## Commands
+
+```sh
+cargo build --workspace
+cargo test --workspace                       # no network, no League client needed
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all                              # or: rustfmt <file> --edition 2024
+cargo run -p riftlight                       # the app
+RIFTLIGHT_DEMO=1 cargo run -p riftlight      # demo mode
+cargo test -p rl-blitz -- --ignored --nocapture   # live blitz.gg checks, by hand only
+```
+
+Use `-p <crate>` to check one crate. Before you finish, the crates you touched
+must pass build, test and clippy with `-D warnings`, and the files you changed
+must be formatted.
+
+`crates/engine/tests/settings.rs` writes to fixed folders under the target
+directory. Two test runs at the same time can make `round_trip`,
+`file_is_private` and `build_source_settings_round_trip` fail. Rerun alone
+before you debug them.
+
+## Demo mode and screenshots
+
+`RIFTLIGHT_DEMO=1` starts the app without the engine and fills every page with
+invented data from `crates/app/src/demo.rs`. `RIFTLIGHT_PAGE` picks the start
+page (`home`, `champ_select`, `champions`, `champion_detail`, `live_game`,
+`search`, `settings`, `overlay`). `RIFTLIGHT_WINDOW_TITLE` sets the window
+title.
+
+Screenshot recipe. Run the app under X11 (Xwayland) so ImageMagick can grab
+the window, with a unique title so parallel agents do not capture each other's
+windows:
+
+```sh
+mkdir -p /tmp/rl-shots
+WAYLAND_DISPLAY= RIFTLIGHT_WINDOW_TITLE=rl-shot-$$ RIFTLIGHT_DEMO=1 \
+  RIFTLIGHT_PAGE=home timeout 20 cargo run -q -p riftlight &
+sleep 8
+import -window rl-shot-$$ /tmp/rl-shots/home.png
+```
+
+Then look at the image. On the owner's machine the compositor is niri, which
+tiles the window to its own size. For a fixed 1600x1000 shot, float that one
+window by id first (never act on the focused window, which may be the user's):
+
+```sh
+id=$(niri msg -j windows | jq -r '.[] | select(.title == "rl-shot-'$$'") | .id')
+niri msg action toggle-window-floating --id "$id"
+niri msg action set-window-width --id "$id" 1600
+niri msg action set-window-height --id "$id" 1000
+```
+
+Do not use `pkill -f target/debug/riftlight`; it kills other agents' windows.
+Kill your own process id instead. There is no `xdotool` on the owner's
+machine, so clicks cannot be scripted.
+
+Screenshots that go into the repo (`docs/images/`) must come from demo mode
+and show only Riftlight's UI. Check each image before adding it.
+
+## Conventions
+
+- Errors: each library crate has an `error.rs` with a `thiserror` enum and a
+  `Result` alias. The engine turns every failure into an
+  `EngineEvent::Notification` (toast) or a log line and keeps running.
+  Messages for users are plain sentences ("Could not write the rune page:
+  ..."), not debug output.
+- Logging: `tracing`. `warn` for failures the user may care about, `debug`
+  for expected noise (client not running, game not loaded), `trace` for
+  every request. The default filter is
+  `info,naga=warn,blade_graphics=warn`; override with `RUST_LOG`.
+- Serde: be tolerant of what external sources send. Use
+  `#[serde(rename_all = "camelCase")]` and `#[serde(default)]` on fields that
+  may be missing, ignore unknown fields, and add an `Unknown(String)`
+  variant to enums that the source may extend (see `GameflowPhase`). Every
+  `Settings` field has a default, so old settings files keep loading.
+- Tests: `cargo test --workspace` must pass with no network and no League
+  client. Test network code against a small local HTTP server (see
+  `crates/blitz/tests/common/mod.rs`, `crates/ddragon/tests/common/mod.rs`).
+  Mark tests that need the real network `#[ignore = "..."]` and say what they
+  hit.
+- Fixtures: synthetic only. Invent names, PUUIDs and numbers. Data Dragon
+  fixtures may be trimmed copies of Riot's public static data. Never commit
+  real Blitz responses or real player data.
+- Docs: public items get doc comments. When you change a contract in
+  ARCHITECTURE.md (signature, event, command, setting), update the file in the
+  same change. New endpoints also go in DATA_SOURCES.md.
+- Prose (docs, comments, commit messages): plain words, short sentences,
+  sentence-case headings, no em dashes.
+
+## How to add an LCU endpoint
+
+1. Add the payload struct to `crates/lcu/src/models.rs` with
+   `rename_all = "camelCase"` and `#[serde(default)]` on optional fields.
+2. Add a typed helper to `LcuClient` in `crates/lcu/src/client.rs` on top of
+   `get`, `get_opt` (404 gives `None`), `post`, `put`, `patch` or `delete`.
+3. Check the path and payload against the LCU schema (for example the
+   community mirror at <https://www.mingweisamuel.com/lcu-schema/>). Nothing
+   can be tested against a real client in CI.
+4. Add a synthetic fixture to `crates/lcu/tests/fixtures/` and a parse test to
+   `crates/lcu/tests/models.rs`.
+5. If the engine should react to changes of the resource, add its URI to the
+   `uri` module and `uri::WATCHED` in `crates/engine/src/runtime.rs` and
+   handle it in `Actor::handle_lcu_event`.
+6. Document it in ARCHITECTURE.md (rl-lcu helpers) and DATA_SOURCES.md.
+
+## How to add an engine command and event
+
+1. Add the variant to `Command` or `EngineEvent` in
+   `crates/engine/src/events.rs`, with a doc comment. Payloads must be
+   `Clone + Debug`; wrap large, frequent ones in `Arc` or `Box`.
+2. Handle the command in `Actor::handle_command` (`runtime.rs`). If it needs
+   I/O, spawn a task that sends its result back as an `Internal` message or
+   sends the event directly through `Events`. Answer on failure too, so the
+   UI never waits forever.
+3. Apply the event in `AppState::apply` (`crates/app/src/state.rs`). Both
+   matches are exhaustive, so the compiler lists what you missed.
+4. Handle the command in the demo backend in `crates/app/src/demo.rs` (also
+   exhaustive), and add demo data if a page shows the event.
+5. Update the `Command` and `EngineEvent` lists in ARCHITECTURE.md.
+
+If the answer can arrive out of order (requests run in parallel), make sure
+the app can tell which request it answers. `ChampionState::answers_selection`
+and `lookup_answer` in `state.rs` show the two patterns in use.
+
+## How to add a view
+
+1. Create `crates/app/src/views/<name>.rs` with a struct that has
+   `new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self`, observes the
+   state, and implements `Render`. Follow the rules at the top of
+   `views/mod.rs` (reading state, commands, images, element ids, timers).
+2. In `views/mod.rs`: add `pub mod <name>;`, a `Page` variant with `title`,
+   `icon` and `id`, add it to `Page::MAIN` if it belongs in the sidebar, and
+   add the entity to `Pages` (field, `new`, `view`).
+3. Add an icon: an original SVG in `crates/app/assets/icons/`, a constant in
+   `assets::icons` and an entry in `FILES` in `assets.rs`.
+4. Add the page to `StartPage::from_env` in `demo.rs`, give it demo data, and
+   take a screenshot with the recipe above.
+5. Use `theme` constants and `components` for everything visual. Add a
+   component to `components.rs` only when two pages need it.
+
+## How to add a setting
+
+1. Add the field to `Settings` in `crates/engine/src/settings.rs` with a doc
+   comment and a value in `impl Default`. The struct has `#[serde(default)]`,
+   so old files still load. Add a helper method if the raw value needs
+   cleaning (see `page_prefix`, `blitz_url`, `accept_delay`).
+2. If changing it must change engine behavior right away, handle that in
+   `Actor::update_settings` (`runtime.rs`).
+3. Add a round-trip or old-file test to `crates/engine/tests/settings.rs`.
+4. Add the control to the right section of `crates/app/src/views/settings.rs`
+   and change it through `AppState::update_settings`.
+5. Add it to the settings table in ARCHITECTURE.md.
+
+## gpui 0.2.2 notes
+
+Read the real source in
+`~/.cargo/registry/src/index.crates.io-*/gpui-0.2.2/` (`src/` and `examples/`)
+instead of guessing the API. These quirks are handled in this code base:
+
+- `truncate()` clips text without drawing an ellipsis. Use
+  `components::truncate_chars`, or widen or wrap the element.
+- There is no text shadow and no letter spacing, so the overlay's text
+  outline (`theme::OVERLAY_TEXT_SHADOW`) is not applied.
+- There is no text input widget. `components/text_input.rs` is adapted from
+  `examples/input.rs`; `text_input::bind_keys` must run once at startup. Its
+  height is fixed at 36px.
+- Wayland ignores `TitlebarOptions::title`. `main.rs` calls
+  `window.set_window_title` as well.
+- `WindowKind::PopUp` keeps a window on top on macOS, Windows and X11, but
+  not on Wayland (see `overlay.rs`).
+- Updating an entity during `render` notifies its observers and re-renders.
+  Pages that need to request data while rendering wrap the update in
+  `cx.defer` (see `ensure_tier_lists` in `champions.rs`).
+- Scrolling, hover and click handlers need a stateful element: give it an
+  `.id(...)`. Ids must be unique within a page.
+- Menus and dropdowns render with `deferred(...)` so they paint above later
+  siblings, and call `.occlude()` so clicks do not reach what is under them.
+- `svg().path(..)` loads through the `AssetSource` passed to
+  `Application::with_assets` (`assets.rs`). `img(path)` loads files from disk
+  (Data Dragon images in the cache).
+- Inter's `tnum` feature also widens the hyphen. Apply tabular figures only
+  to number cells with `components::tabular`, never to whole windows.
+- When Inter is not installed, gpui falls back to a system font.
+- The GPU crates log every shader at info level; the default log filter sets
+  `naga` and `blade_graphics` to `warn`.
+- `AppState` image helpers run inside `render`, which only has `&self`, so
+  the set of requested images is a `RefCell`.
+
+## The xattr patch
+
+gpui 0.2.2 depends on `xattr` 0.2.3 (through `gpui_http_client` and
+`zed-async-tar`), which uses `libc::ENOATTR`. Current `libc` releases removed
+that constant on Linux, so the crate no longer builds. `vendor/xattr/` is
+xattr 0.2.3 with one change in `src/sys/mod.rs`: it uses `libc::ENODATA` on
+Linux and Android, which `ENOATTR` always aliased there. The root
+`Cargo.toml` applies it with `[patch.crates-io]`. Remove both once gpui
+depends on a fixed xattr release. Details: `vendor/xattr/PATCHED.md`.
+
+## UI rules
+
+- Colors: only the tokens in `crates/app/src/theme.rs`, which equal the
+  palette in ARCHITECTURE.md and the extra tokens in UI_REFERENCE.md.
+  Tests in `theme.rs` parse both docs, so a table row in either file that
+  pairs a backticked token name with a `#hex` value must name a real theme
+  token.
+- Layout: follow docs/UI_REFERENCE.md for sizes, order and states. Every page
+  starts with a `PageHeader` or its own header row; the top bar has no page
+  title.
+- Every page needs a loading state (skeletons at final sizes), an empty state
+  and an error state where a request can fail.
+- Icons: Riftlight's own SVGs only. Game art comes from Data Dragon at
+  runtime and is never committed.
+- Never commit Blitz screenshots or Blitz data, including into
+  `docs/images/`.
