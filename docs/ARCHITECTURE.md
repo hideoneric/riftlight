@@ -58,6 +58,7 @@ riftlight (app) ──> rl-engine ──> rl-lcu
                          │  ──> rl-ddragon
                          │  ──> rl-live-client
                          └─────> rl-stats ──> rl-riot-api
+                                        └──> rl-ddragon
 ```
 
 Library crates never depend on gpui. All game, network and data logic must be
@@ -195,11 +196,19 @@ document.
   auto-accept, accept delay, auto-import runes / items / spells, flash key
   (D or F), rune page name prefix, region/platform, Riot API key (or the
   `RIOT_API_KEY` env var), locale, overlay toggles, crawler toggle.
-- Pure planners, unit tested: `plan_import(session, build, settings,
-  static_data) -> ImportPlan`, flash key ordering, rune page replacement
-  (reuse an existing Riftlight page, else delete the oldest editable page
-  when the inventory is full).
-- `Engine::start(settings, paths) -> EngineHandle`.
+- Pure planners, unit tested: `my_pick(session)` (locked pick, else hover
+  or pick intent), `resolve_role` (assigned position, else the champion's
+  most played role in stats), `plan_import(&PlanInput) -> ImportPlan` where
+  `PlanInput` carries the champion, role, map, game mode, build, settings,
+  static data and the client's current rune pages and inventory, flash key
+  ordering, item set merging (only Riftlight sets for that champion are
+  replaced), and rune page replacement: reuse an existing Riftlight page;
+  else create one if a slot is free; else replace the selected editable
+  page only when the user allowed it in settings; else report "no free
+  page". Repeated champ select updates are deduplicated.
+- `Engine::start(settings, paths) -> Result<EngineHandle>`. The crate
+  re-exports the library crates (`rl_engine::lcu`, `ddragon`, `riot_api`,
+  `live_client`, `stats`) so the app depends on `rl-engine` only.
 - `EngineEvent`: connection state, summoner, ranked, gameflow phase, champ
   select view model (both teams, bans, timer, my champion and position),
   import result, match history, end of game summary, live game snapshot,
@@ -218,6 +227,51 @@ document.
 - Optional always-on-top overlay window with objective and camp timers.
 - One `AppState` entity fed by the engine event bridge. Views read from it and
   send `Command`s.
+
+## Color palette
+
+`crates/app/src/theme.rs` must use these values. They follow the default dark
+theme of blitz.gg (hue 222, eleven gray shades plus a red-pink primary),
+converted from the site's CSS variables to hex. Only colors are matched;
+Riftlight keeps its own name, logo, and icons. Font: Inter (fall back to the
+system UI font).
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| `shade0` | `#F3F4F6` | Primary text |
+| `shade1` | `#AFB1B6` | Secondary text |
+| `shade2` | `#94979E` | Labels, inactive nav items |
+| `shade3` | `#787C87` | Hints, disabled text |
+| `shade4` | `#53575F` | Strong borders, scrollbars |
+| `shade5` | `#2E3138` | Hover, selected rows, input borders |
+| `shade6` | `#1D1F26` | Raised cards, inputs, table headers |
+| `shade7` | `#16181D` | Cards and panels |
+| `shade8` | `#15181E` | Sidebar background |
+| `shade9` | `#0E1015` | Window background |
+| `shade10` | `#07090E` | Deepest wells, overlay background |
+| `nav_bar` | `#101318` | Top bar |
+| `primary` | `#F5003D` | Buttons, active nav marker, focus |
+| `primary_hover` | `#DE4A5E` | Primary hover |
+| `win` | `#30D9D3` | Victories, positive deltas |
+| `loss` | `#E44E4E` | Defeats, negative deltas |
+| `turq` | `#00F0E5` | Highlights |
+| `yellow` | `#FCD600` | Gold values, warnings |
+| `blue` | `#00B0FF` | Blue side, info |
+| `red` | `#FF3900` | Red side, errors |
+| `ap` | `#7E88F7` | Magic damage |
+| `ad` | `#FF5757` | Physical damage |
+
+Rank tier colors (fill / text): Iron `#817678` / `#A29294`, Bronze `#9F6347` /
+`#B97452`, Silver `#80989D` / `#A2C1C7`, Gold `#CD8837` / `#F1A64E`, Platinum
+`#1C91B6` / `#14C0F5`, Emerald `#519847` / `#56D744`, Diamond `#8141EB` /
+`#9556FF`, Master `#9D48E0` / `#A952E5`, Grandmaster `#D94444` / `#EF4F4F`,
+Challenger `#F4C874` / `#F4C874`.
+
+Tier list badges: tier 1 (S) `#F4AF25`, tier 2 (A) `#30D9D3`, tier 3 (B)
+`#9DD5D7`, tier 4 (C) `#C0D4D8`, tier 5 (D) `#585C65`, no tier `#34363D`.
+
+Rune tree colors: Precision `#D9B66F`, Domination `#D94444`, Sorcery
+`#7F89F7`, Resolve `#A1D486`, Inspiration `#49ABBA`.
 
 ## Paths
 
