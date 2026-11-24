@@ -1,0 +1,48 @@
+{
+  "gameCreation": 1795100000000,
+  "gameDuration": 1620,
+  "gameId": 7300000042,
+  "gameMode": "CHERRY",
+  "gameType": "MATCHED_GAME",
+  "gameVersion": "16.23.700.1000",
+  "mapId": 30,
+  "platformId": "EUW1",
+  "queueId": 1700,
+  "seasonId": 16,
+  "someNewField": 1,
+  "participants": [
+    {
+      "championId": 157,
+      "participantId": 1,
+      "spell1Id": 4,
+      "spell2Id": 2202,
+      "teamId": 100,
+      "stats": {
+        "kills": 9, "deaths": 4, "assists": 6, "champLevel": 18, "win": false,
+        "goldEarned": 15200, "goldSpent": 14900,
+        "totalDamageDealtToChampions": 41000,
+        "physicalDamageDealtToChampions": 36000,
+        "magicDamageDealtToChampions": 3000,
+        "trueDamageDealtToChampions": 2000,
+        "totalDamageTaken": 30500, "damageSelfMitigated": 12000,
+        "largestMultiKill": 2, "timeCCingOthers": 14,
+        "playerAugment1": 101, "playerAugment2": 0, "playerAugment3": 205,
+        "playerSubteamId": 3, "subteamPlacement": 5
+      }
+    },
+    {
+      "championId": 22,
+      "participantId": 2,
+      "teamId": 200,
+      "stats": { "kills": 2, "deaths": 7, "assists": 11, "win": true }
+    }
+  ],
+  "participantIdentities": [
+    { "participantId": 1, "player": { "puuid": "test-puuid-0001", "gameName": "Test Player", "tagLine": "T01" } },
+    { "participantId": 2, "player": { "puuid": "test-puuid-0002", "gameName": "Other Player", "tagLine": "T02" } }
+  ],
+  "teams": [
+    { "teamId": 100, "win": "Fail", "towerKills": 3, "dragonKills": 1, "bans": [{ "championId": 266, "pickTurn": 1 }] },
+    { "teamId": 200, "win": "Win", "towerKills": 9, "baronKills": 1, "dragonKills": 3, "bans": [] }
+  ]
+}

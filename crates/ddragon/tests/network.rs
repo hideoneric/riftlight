@@ -183,8 +183,25 @@ fn image_routes() -> HashMap<String, Vec<u8>> {
             b"icon".to_vec(),
         ),
         (
+            "/cdn/img/champion/loading/Ahri_0.jpg".to_owned(),
+            b"ahri-loading".to_vec(),
+        ),
+        (
+            "/cdn/img/champion/splash/Ahri_0.jpg".to_owned(),
+            b"ahri-splash".to_vec(),
+        ),
+        (
             "/cdn/img/perk-images/Styles/7200_Domination.png".to_owned(),
             b"domination".to_vec(),
+        ),
+        (
+            "/latest/game/assets/ux/cherry/augments/icons/test_large.png".to_owned(),
+            b"augment".to_vec(),
+        ),
+        (
+            "/latest/plugins/rcp-fe-lol-champ-select/global/default/svg/position-top.svg"
+                .to_owned(),
+            b"<svg/>".to_vec(),
         ),
     ])
 }
@@ -254,6 +271,56 @@ async fn image_cache_builds_urls_for_each_kind() {
         dir.path()
             .join("images/rune/perk-images/Styles/7200_Domination.png")
     );
+    let augment = cache
+        .ensure(
+            ImageKind::CommunityDragon,
+            "assets/ux/cherry/augments/icons/test_large.png",
+        )
+        .await
+        .expect("augment");
+    assert_eq!(
+        augment,
+        dir.path()
+            .join("images/cdragon/assets/ux/cherry/augments/icons/test_large.png")
+    );
+    // A Mayhem icon missing from the Mayhem folder comes from the Arena one.
+    let shared = cache
+        .ensure(
+            ImageKind::CommunityDragon,
+            "assets/ux/kiwi/augments/icons/test_large.png",
+        )
+        .await
+        .expect("shared augment");
+    assert_eq!(std::fs::read(shared).expect("read"), b"augment");
+    let position = cache
+        .ensure(
+            ImageKind::ClientAsset,
+            "rcp-fe-lol-champ-select/global/default/svg/position-top.svg",
+        )
+        .await
+        .expect("position icon");
+    assert_eq!(
+        position,
+        dir.path().join(
+            "images/cdragon-plugins/rcp-fe-lol-champ-select/global/default/svg/position-top.svg"
+        )
+    );
+    assert_eq!(std::fs::read(position).expect("read"), b"<svg/>");
+    let loading = cache
+        .ensure(ImageKind::ChampionLoading, "Ahri_0.jpg")
+        .await
+        .expect("loading art");
+    assert_eq!(
+        loading,
+        dir.path().join("images/champion-loading/Ahri_0.jpg")
+    );
+    assert_eq!(std::fs::read(loading).expect("read"), b"ahri-loading");
+    let splash = cache
+        .ensure(ImageKind::ChampionSplash, "Ahri_0.jpg")
+        .await
+        .expect("splash art");
+    assert_eq!(splash, dir.path().join("images/champion-splash/Ahri_0.jpg"));
+    assert_eq!(std::fs::read(splash).expect("read"), b"ahri-splash");
     assert_eq!(
         cache.cached(ImageKind::Item, "1001.png").await,
         Some(dir.path().join("images/16.23.1/item/1001.png"))

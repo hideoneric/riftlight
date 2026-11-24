@@ -126,7 +126,7 @@ impl Scope {
 ///
 /// Keys are free-form strings. [`RiotApi`](crate::RiotApi) uses the host label
 /// (`"na1"`) for the application scope and `"na1/match-v5.getMatch"` for the
-/// method scope. A new application scope starts with [`DEFAULT_APP_LIMITS`],
+/// method scope. A new application scope starts with `DEFAULT_APP_LIMITS`,
 /// a new method scope with no limits until the server reports them.
 #[derive(Debug, Default)]
 pub struct RateLimiter {

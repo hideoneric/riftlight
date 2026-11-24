@@ -12,6 +12,14 @@ pub const BUILD_EMPTY: &str = include_str!("../fixtures/build_empty.json");
 pub const BUILD_VARIANTS_ORDER: &str = include_str!("../fixtures/build_variants_order.json");
 pub const STATS_RANKED: &str = include_str!("../fixtures/stats_ranked.json");
 pub const ERROR_FILTERS: &str = include_str!("../fixtures/error_filters.json");
+pub const META_RANKED: &str = include_str!("../fixtures/meta_ranked.json");
+pub const META_ARAM: &str = include_str!("../fixtures/meta_aram.json");
+pub const META_MASTERY: &str = include_str!("../fixtures/meta_mastery.json");
+pub const META_SYNERGIES: &str = include_str!("../fixtures/meta_synergies.json");
+pub const META_ARENA: &str = include_str!("../fixtures/meta_arena.json");
+pub const META_TRIOS: &str = include_str!("../fixtures/meta_trios.json");
+pub const META_MAYHEM: &str = include_str!("../fixtures/meta_mayhem.json");
+pub const META_CLASSIC: &str = include_str!("../fixtures/meta_classic.json");
 
 /// Rune rows as Data Dragon's `runesReforged.json` lists them (patch 16.23):
 /// tree id, then the perk ids of rows 0 to 3.
@@ -83,9 +91,8 @@ pub fn refs() -> StaticRefs {
     }
 }
 
-/// A fake data API. Answers `champion_builds_tags` with `builds` and
-/// `champion_postmatch_stats` with `stats`, waiting `delay_ms` first, and
-/// records every request line and user agent.
+/// A fake data API. Answers each request from a route table, waiting
+/// `delay_ms` first, and records every request line and user agent.
 pub struct MockApi {
     pub base_url: String,
     pub requests: Arc<Mutex<Vec<(String, String)>>>,
@@ -95,6 +102,22 @@ impl MockApi {
     pub async fn start(
         builds: (&'static str, &'static str),
         stats: (&'static str, &'static str),
+        delay_ms: u64,
+    ) -> MockApi {
+        Self::start_routes(
+            vec![
+                ("/champion_builds_tags", builds),
+                ("/champion_postmatch_stats", stats),
+            ],
+            delay_ms,
+        )
+        .await
+    }
+
+    /// A fake data API that answers the first route whose text is part of
+    /// the request line with its (status, body), and 404 otherwise.
+    pub async fn start_routes(
+        routes: Vec<(&'static str, (&'static str, &'static str))>,
         delay_ms: u64,
     ) -> MockApi {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -107,6 +130,7 @@ impl MockApi {
                     return;
                 };
                 let log = log.clone();
+                let routes = routes.clone();
                 tokio::spawn(async move {
                     let mut buf = Vec::new();
                     let mut chunk = [0u8; 4096];
@@ -127,13 +151,10 @@ impl MockApi {
                         })
                         .unwrap_or_default();
                     log.lock().unwrap().push((line.clone(), agent));
-                    let (status, body) = if line.contains("/champion_builds_tags") {
-                        builds
-                    } else if line.contains("/champion_postmatch_stats") {
-                        stats
-                    } else {
-                        ("404 Not Found", "{}")
-                    };
+                    let (status, body) = routes
+                        .iter()
+                        .find(|(route, _)| line.contains(route))
+                        .map_or(("404 Not Found", "{}"), |(_, answer)| *answer);
                     tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
                     let response = format!(
                         "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",

@@ -7,9 +7,10 @@ select, shows builds and tier lists, your profile and match history, a live
 scoreboard and objective timers.
 
 Riftlight is an independent project. It is not affiliated with or endorsed by
-Blitz.gg or Riot Games. It uses its own name, logo
-and icons. Its colors follow the default dark theme of blitz.gg, by the
-project owner's choice.
+Blitz.gg or Riot Games. It uses its own name and logo. Its colors and the
+look of its icons follow blitz.gg, by the project owner's choice; the icons
+are Riftlight's own drawings, and Riot's position, rank, mode and objective
+art loads at runtime from CommunityDragon.
 
 > [!WARNING]
 > Riftlight is early work. Nothing has been tested against a real League
@@ -20,28 +21,29 @@ project owner's choice.
 ## Screenshots
 
 All screenshots are from demo mode (`RIFTLIGHT_DEMO=1`). Player names, ranks
-and numbers are invented. Champion, item, rune and spell icons come from
-Riot's Data Dragon.
+and numbers are invented. Champion art and champion, item, rune and spell
+icons come from Riot's Data Dragon.
 
-Home: profile, ranks and recent matches.
+Profile: ranks, champion performance and recent matches.
 
-![Home page with ranked card, champion performance and match cards](docs/images/home.png)
+![Profile page with ranked card, champion performance and match cards](docs/images/home.png)
 
-Champion select: build panel with auto-import toggles and both teams.
+Champion select: build variants, runes, items and skill order with
+auto-import toggles, and both teams.
 
 ![Champion select build panel](docs/images/champ_select.png)
 
-Champions: tier list per role.
+Tier list: champions by tier, role, win rate, pick rate and counters.
 
-![Tier list with S, A, B and C rows](docs/images/champions.png)
+![Ranked tier list](docs/images/champions.png)
 
 Champion page: stats, build variants, runes, items and skill order.
 
 ![Champion build page for Ahri mid](docs/images/champion_detail.png)
 
-Live game: objectives, scoreboard, camp timers and events.
+Live game: player cards for both teams, team damage and your build.
 
-![Live game scoreboard](docs/images/live_game.png)
+![Live game player cards and build panel](docs/images/live_game.png)
 
 ## Features
 
@@ -49,15 +51,15 @@ Live game: objectives, scoreboard, camp timers and events.
 | --- | --- |
 | Auto-import of runes, item sets and summoner spells on lock-in | Built, not tested with a real client |
 | Auto-accept ready check (optional, with delay) | Built, not tested with a real client |
-| Champion select: build panel, team names and ranks, ban suggestions | Built, ban button is a hint only |
+| Champion select: builds, ban and pick suggestions, player cards, ARAM and Arena layouts | Built, ban button is a hint only |
 | Builds from Blitz.gg, local statistics, or your own override files | Built |
-| Tier list and champion pages (build, counters, abilities) | Built |
-| Home: profile, ranks, last 20 games, end of game summary | Built, not tested with a real client |
+| Tier lists, champion stats tables, champion pages (builds, ARAM, Arena, pro builds, one tricks, counters, synergies, abilities) | Built |
+| League Classic, augment tier lists, articles | Built |
+| Profile: ranks, matches, LP history, champion pool; match details with stats, timeline, graphs and analysis | Built, not tested with a real client |
 | Summoner search by Riot ID | Built, needs your Riot API key |
 | Live game scoreboard and player cards | Built, not tested with a running game |
 | Objective timers, manual jungle camp timers | Built, not tested with a running game |
-| Overlay window with timers | Partial: Wayland cannot keep it on top |
-| LP history, match gauges, benchmarks, Arena | Not built |
+| In-game overlays (timers, benchmarks, loading screen, item difference, augments) | Partial: Wayland cannot keep them on top |
 | Enemy spell and ultimate timers, automatic camp detection | Out of scope: needs game memory |
 
 [docs/FEATURES.md](docs/FEATURES.md) has the full list, with the data source

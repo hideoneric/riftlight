@@ -6,8 +6,9 @@ use rl_engine::Paths;
 use rl_engine::blitz::DEFAULT_BASE_URL;
 use rl_engine::riot_api::Platform;
 use rl_engine::settings::{
-    ApiKey, BlitzBuildTier, BuildSource, DEFAULT_PAGE_PREFIX, FlashKey, MAX_ACCEPT_DELAY_MS,
-    Settings, resolve_api_key,
+    ApiKey, BenchmarkDivision, BlitzBuildTier, BuildSource, DEFAULT_PAGE_PREFIX, DisplayMode,
+    FlashKey, MAX_ACCEPT_DELAY_MS, MAX_SEEN_ACCOUNTS, OverlayOptions, OverlaySize, SeenAccount,
+    Settings, SkillOrderMode, resolve_api_key,
 };
 
 /// A fresh directory under the target dir, removed first if it exists.
@@ -195,6 +196,8 @@ fn old_file_without_build_source_keys_loads() {
     assert_eq!(settings.build_source, BuildSource::Blitz);
     assert_eq!(settings.blitz_base_url, DEFAULT_BASE_URL);
     assert_eq!(settings.blitz_build_tier, BlitzBuildTier::Standard);
+    assert_eq!(settings.overlays, OverlayOptions::default());
+    assert!(settings.seen_accounts.is_empty());
 }
 
 #[test]
@@ -221,4 +224,110 @@ fn blank_blitz_url_means_default() {
         ..Settings::default()
     };
     assert_eq!(settings.blitz_url(), DEFAULT_BASE_URL);
+}
+
+#[test]
+fn overlay_options_and_accounts_round_trip() {
+    let file = temp_dir("overlay-options").join("settings.toml");
+    let mut settings = Settings::default();
+    settings.overlays.objective_notifications.size = OverlaySize::Large;
+    settings.overlays.objective_notifications.reminders_secs = vec![30, 90];
+    settings.overlays.benchmarking.division = BenchmarkDivision::Diamond;
+    settings.overlays.benchmarking.gold_per_minute = true;
+    settings.overlays.jungle_pathing_mode = DisplayMode::Compact;
+    settings.overlays.skill_order_mode = SkillOrderMode::OnLevelUp;
+    settings.overlays.trinket_reminder = false;
+    settings.remember_account(account("puuid-1", "Invented", 7));
+    settings.save(&file).expect("save");
+    assert_eq!(Settings::load(&file).expect("load"), settings);
+}
+
+#[test]
+fn partial_overlay_table_keeps_other_defaults() {
+    let dir = temp_dir("overlay-partial");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    std::fs::write(
+        &file,
+        "[overlays]\ntrinket_reminder = false\n\n[overlays.benchmarking]\nkda = false\n",
+    )
+    .expect("write");
+    let settings = Settings::load(&file).expect("load");
+    assert!(!settings.overlays.trinket_reminder);
+    assert!(!settings.overlays.benchmarking.kda);
+    assert!(settings.overlays.benchmarking.cs_per_minute);
+    assert_eq!(
+        settings.overlays.objective_notifications.reminders_secs,
+        [60]
+    );
+}
+
+fn account(puuid: &str, name: &str, last_seen: u64) -> SeenAccount {
+    SeenAccount {
+        puuid: puuid.into(),
+        game_name: name.into(),
+        tag_line: "TAG".into(),
+        profile_icon_id: 29,
+        summoner_level: 100,
+        last_seen,
+    }
+}
+
+#[test]
+fn remember_account_moves_latest_first_and_caps_the_list() {
+    let mut settings = Settings::default();
+    assert!(settings.remember_account(account("a", "First", 1)));
+    assert!(settings.remember_account(account("b", "Second", 2)));
+    // Same account again with only a newer time: nothing to save.
+    assert!(!settings.remember_account(account("b", "Second", 3)));
+    // Logging in on the first account moves it to the front.
+    assert!(settings.remember_account(account("a", "First", 4)));
+    let ids: Vec<_> = settings.seen_accounts.iter().map(|a| a.riot_id()).collect();
+    assert_eq!(ids, ["First#TAG", "Second#TAG"]);
+    assert!(!settings.remember_account(account("", "Nobody", 5)));
+    for i in 0..20 {
+        settings.remember_account(account(&format!("p{i}"), "Many", 10 + i));
+    }
+    assert_eq!(settings.seen_accounts.len(), MAX_SEEN_ACCOUNTS);
+}
+
+#[test]
+fn champ_select_settings_round_trip_and_old_files() {
+    let file = temp_dir("champ-select").join("settings.toml");
+    let mut settings = Settings::default();
+    settings.champ_select.focus_window = true;
+    settings.champ_select.favorite_bans = vec![238, 157];
+    settings.champ_select.favorite_picks = vec![103];
+    settings.save(&file).expect("save");
+    assert_eq!(Settings::load(&file).expect("load"), settings);
+
+    // A file from before the section existed loads with the defaults.
+    std::fs::write(&file, "auto_accept = true\n").expect("write");
+    let old = Settings::load(&file).expect("load old");
+    assert!(!old.champ_select.focus_window);
+    assert!(old.champ_select.favorite_bans.is_empty());
+}
+
+#[test]
+fn overlay_settings_round_trip_and_old_files() {
+    let dir = temp_dir("overlay-settings");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    // An overlay table from before the in-game overlays existed.
+    std::fs::write(&file, "[overlay]\nenabled = true\ncamp_timers = false\n").expect("write");
+    let settings = Settings::load(&file).expect("load");
+    assert!(settings.overlay.enabled);
+    assert!(!settings.overlay.camp_timers);
+    assert!(settings.overlay.ultimate_timers, "new fields get defaults");
+    assert_eq!(settings.overlay.ui_scale(), 1.0);
+
+    let mut changed = settings.clone();
+    changed.overlay.arena_items = false;
+    changed.overlay.ui_scale_pct = 900;
+    changed.overlay.bg_transparency_pct = 40;
+    changed.save(&file).expect("save");
+    let loaded = Settings::load(&file).expect("reload");
+    assert_eq!(loaded, changed);
+    assert_eq!(loaded.overlay.ui_scale(), 2.0, "scale is clamped");
+    assert!((loaded.overlay.bg_opacity() - 0.6).abs() < 1e-6);
 }

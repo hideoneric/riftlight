@@ -295,10 +295,15 @@ pub fn discover() -> Option<Credentials> {
 
     match System::new() {
         Ok(mut sys) => {
+            // Threads are skipped. On Linux sysinfo lists each one like a
+            // process, which makes this scan (run every two seconds while
+            // no client is found) about four times slower. Threads share
+            // their process's command line, so the process still matches.
             sys.refresh_processes_specifics(
                 ProcessesToUpdate::All,
                 true,
                 ProcessRefreshKind::nothing()
+                    .without_tasks()
                     .with_cmd(UpdateKind::Always)
                     .with_cwd(UpdateKind::Always),
             );

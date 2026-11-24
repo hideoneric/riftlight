@@ -1,0 +1,10 @@
+{"data": [
+  {"champion_id": 103, "individual_position": "ALL", "games": 4000, "win_rate": 0.52,
+   "postmatch_damage": {"physical_damage_dealt_to_champions": 100, "magic_damage_dealt_to_champions": 800, "true_damage_dealt_to_champions": 100, "total_damage_dealt_to_champions": 1000},
+   "previous_patch_stats": {"games": 3500, "win_rate": 0.505, "patch": "16.22"}},
+  {"champion_id": "67", "individual_position": "BOTTOM", "games": "900", "win_rate": 0.49,
+   "postmatch_damage": {"physical_damage_dealt_to_champions": 0, "magic_damage_dealt_to_champions": 0, "true_damage_dealt_to_champions": 0},
+   "previous_patch_stats": {"games": 0, "win_rate": 0}},
+  {"champion_id": 22, "individual_position": "UTILITY", "games": 10, "win_rate": 0.4,
+   "postmatch_damage": "unexpected", "previous_patch_stats": null}
+], "meta": {"count": 3}}

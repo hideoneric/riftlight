@@ -1,18 +1,24 @@
 # Handoff
 
-Status as of 2026-11-21.
+Status as of 2026-11-24.
 
-Every step of the previous plan is done: the four unfinished views, the
-integration, wiring `rl-blitz` into the engine, the `rl-blitz` gaps, the
-layout pass against UI_REFERENCE.md, a review of three areas, and the docs.
-The workspace builds, all tests pass, and clippy is clean.
+The UI was rebuilt to match the owner's 130 reference screenshots of the
+Blitz.gg app (`/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo).
+Every page in those screenshots now exists in Riftlight: profile with LP
+history and champion pool, match details (overview, stats, timeline, graphs,
+win probability, analysis), champion pages with every tab, champion stats
+tables, tier lists, League Classic, augment tier lists, articles, champ
+select, live game, the overlay widgets, and the settings and overlays
+dialogs. Each page was compared with its reference at 1:1 pixels in demo
+mode and fixed until the remaining differences were things that must not or
+cannot be copied (see "Known bugs and limitations").
 
 The most important fact for the next person: **nothing has been tested
 against a real League client, a running game, or a real Riot API key.** All
 client and game code is checked only with synthetic fixtures, local test
 servers and the LCU schema. The UI has only been seen in demo mode.
 
-All work since commit `abf2a21` is uncommitted in the working tree. Committing
+All work since commit `f7e8246` is uncommitted in the working tree. Committing
 and pushing to `origin` (github.com/hideoneric/blitzgg-rust, private) wait for
 the owner.
 
@@ -21,14 +27,24 @@ the owner.
 Results at the end of this pass:
 
 - `cargo build --workspace`: passes.
-- `cargo test --workspace`: 325 passed, 0 failed, 4 ignored (the live
-  network tests). Per crate: `riftlight` 50, `rl-blitz` 43, `rl-ddragon` 21,
-  `rl-engine` 72, `rl-lcu` 37, `rl-live-client` 34, `rl-riot-api` 36,
+- `cargo test --workspace`: 427 passed, 0 failed, 7 ignored (the live
+  network tests). Per crate: `riftlight` 63, `rl-blitz` 63, `rl-ddragon` 21,
+  `rl-engine` 134, `rl-lcu` 44, `rl-live-client` 34, `rl-riot-api` 36,
   `rl-stats` 32.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all --check`: clean.
-- Demo mode renders every page. Fresh screenshots of Home, Champion Select,
-  Champions, the champion page and Live Game are in `docs/images/`.
+- Performance pass (2026-11-24), measured in demo mode on a debug build:
+  title bar, nav and menu frames reuse the cached page (19 to 46 ms down to
+  1 to 2.5 ms); the Champions stats table builds only visible rows (29 to
+  36 ms down to 7 to 9 ms); idle CPU with no League client went from 3.7%
+  to 1.0%; each page frees its decoded images when left (RSS after a ten
+  page tour 216 MB down to about 167 MB); article cards and oversized
+  article images use scaled copies on disk. Home still takes about 14 ms
+  per state change (about 2,500 elements of layout).
+- Demo mode renders every page and every reference state. Fresh screenshots
+  of the profile, champ select, tier list, champion page and live game are
+  in `docs/images/`. AGENTS.md lists the variables that pick a page, a
+  clicked state or a scroll offset.
 
 ## What is verified and what is not
 
@@ -41,7 +57,7 @@ Results at the end of this pass:
 | Blitz.gg data API | The ignored live tests matched the website for Ahri mid and Jinx bot on 16.23, and the decoder docs record matches for Lee Sin jungle and Thresh support. | The decoder changed afterwards (exclusive items, starting item order, keystone fallback). Those fixes have offline tests, but these notes do not record a live re-run. |
 | Stats and crawler | Ingest, aggregation, tier lists and the crawler tested with synthetic matches and a fake API server, including the timeline re-fetch fix. | A real crawl. |
 | Engine runtime | Planner, build sources, settings, connector and poll intervals have unit tests. | The actor end to end with real sources. The app was last started with the real engine (not demo mode) before the layout pass; it ran 12 seconds without a panic, disconnected. |
-| UI | Every page rendered in demo mode and was compared with the reference screenshots over several rounds. | Clicks: there is no `xdotool` on this machine, so tab switches, sorting, Show More, dropdown menus, the champ select tab switch and the search box were never clicked in a running app. Some states were captured by temporary code changes that were then removed. Empty and error states of Live Game ("Waiting for a game") and champ select ("no pick", "not in champion select") were not captured. |
+| UI | Every page and state in the reference screenshots rendered in demo mode and was compared with its reference at 1:1 pixels. States that need a click (open menus, hovers, tooltips, scrolled pages) are shown through demo-only variables. | Clicks: there is no `xdotool` on this machine, and `ydotool`/`wtype` would move the owner's real mouse, so tab switches, sorting, Show More, menus, hovers and the search box were never clicked in a running app. The demo states show how they look, not that the click handlers work. |
 
 ## State per crate
 
@@ -54,7 +70,7 @@ Results at the end of this pass:
 | `rl-stats` | Done. New `match_state`; the crawler now adds missing timelines (see the review). |
 | `rl-blitz` | Done. The three known gaps are fixed: no two items from one exclusive group in late and situational items, starting items cheapest first, and a keystone fallback that fixes Ezreal's ARAM "AP" variant. |
 | `rl-engine` | Done. Uses `rl-blitz` through `builds.rs`: build source setting, editable base URL, build tier, `StaticRefs` from Data Dragon, Blitz.gg for champ select, the Champions page and tier lists, local stats as fallback. Rune pages are overwritten in place and never deleted. |
-| `riftlight` | All six pages and the overlay follow UI_REFERENCE.md. Demo mode exists. Shared helpers are deduplicated (`format.rs`, `components::rank_emblem`, `build_widget`, `match_row`). |
+| `riftlight` | Every page of the reference screenshots is built and follows UI_REFERENCE.md. Title bar and nav row with menus replace the old sidebar. Pages are routed through `Page` with `Copy` sub-routes plus a `Modal` layer for dialogs. Demo data lives in `src/demo/`, one file per area. |
 
 ## State per feature
 
@@ -63,12 +79,13 @@ Results at the end of this pass:
 - Built, unverified with a real client: auto-import of runes, items and
   spells; auto-accept; champ select view; Home profile and match history; end
   of game summary; live scoreboard; objective timers.
-- Built and visible in demo mode: tier list, champion pages, summoner search,
-  settings, overlay, manual camp timers.
-- Partial: ban suggestions (the Ban button only shows a hint), loading screen
-  player cards (current game stats only), overlay on Wayland.
-- Not built: LP history, match detail gauges and benchmarks, Arena, pro and
-  one-trick builds, teammate win rates in champ select.
+- Built and visible in demo mode: profile pages, match details, champion
+  pages (builds, ARAM, Mayhem, Arena, Classic, pro builds, one tricks,
+  counters, synergies, abilities), stats tables, tier lists, League Classic,
+  augment tier lists, articles, settings and overlays dialogs, overlay
+  widgets, manual camp timers.
+- Partial: see FEATURES.md. Notably the overlay on Wayland (no on-top, no
+  click-through), percentiles in match analysis, and Arena champ select data.
 - Out of scope: everything that needs game memory, and gameplay automation.
 
 ## Review results
@@ -152,23 +169,28 @@ UI:
 
 - gpui 0.2.2's `truncate()` draws no ellipsis. Labels were widened, wrapped
   or cut with `truncate_chars` where someone noticed; others may still clip.
-- The main window opens at 1280x800; UI_REFERENCE.md targets 1600x1000.
-- The overlay is 300x380, so Krugs and Scuttle need scrolling; about 440px
-  would fit every camp. Its camp rows are 30px instead of 40px. The text
-  outline cannot be drawn (no text shadow in gpui 0.2.2).
-- Wayland cannot keep the overlay on top or position it.
-- There are no objective icons; objectives use letter badges.
-- `TextInput` has a fixed 36px height; the champ select ban search should be
-  48px.
-- The tier list "All" view lists a champion once per role, so a name can
-  appear several times in one tier, told apart only by the small role glyph.
-- The LP History tabs show an empty state; there is no LP data source.
-- Champ select leaves out keystone variant chips, per-spell and skill-order
-  win rates, the sort pills, and one-trick and pro build lists (no data).
-- The Champions page leaves out the region and matchup filters, "Laning
-  only", damage breakdown, item performance, guides and similar champions
-  (no data). There is no copy-link button, because Riftlight has no page
-  links.
+- Wayland cannot keep the overlay on top, position it, or make it click
+  through. The overlay text outline cannot be drawn (no text shadow in
+  gpui 0.2.2).
+- `TextInput` has a fixed 36px height.
+- Not copied on purpose: Blitz's name, logo and art (splash panels,
+  mastery tree art, parchment frames, the cat on the Builds tab), premium
+  and ad elements, copy-link buttons (Riftlight has no web pages).
+- Icon gaps after the 2026-11-24 icon round: the Arena mode icon has no
+  CommunityDragon file, so the drawn SVG stays; Riot art loaded from disk
+  cannot be tinted, so the objective alert keeps its drawn icon; medal
+  glows cannot be drawn (no blur in gpui 0.2.2); the changelog unread dot
+  is missing; a few small badge glyphs are guesses from blurry crops.
+- No data source, so left out or shown empty: "Previous Build" and
+  "Matchup Builds" groups, percentile rows in the analysis tooltip, the
+  Arena God Challenge for looked-up players, ultimate cooldowns (the overlay
+  shows R1 to R3), mastery artwork in League Classic (cells show codes),
+  ability videos, video thumbnails in articles.
+- The ARAM Mayhem update page's section buttons do not stay pinned or
+  follow the scroll. Article table of contents entries do not scroll.
+- Keystone variant pills in champ select show numbers but do not switch the
+  rune page when clicked.
+- The game switcher lists only League of Legends.
 
 Demo mode:
 
@@ -205,17 +227,20 @@ In priority order:
 7. Report partial summoner search failures instead of showing empty data.
 8. Track camp timers per side.
 9. Give the settings tests unique temp folders.
-10. UI polish: open at 1600x1000, make the overlay about 440px tall, add
-    objective icons, add a height option to `TextInput`, add an end of game
-    event and correct labels in demo mode.
+10. Click through every page in a running app (tabs, sorting, menus,
+    hovers, Show More, search) to check the handlers behind the demo
+    states. Add a height option to `TextInput`, and an end of game event
+    in demo mode.
 11. Add CI that runs build, test, clippy and fmt. There is none yet.
 12. Remove the unused `anyhow` workspace dependency.
 
 ## Decisions already made
 
-- The app is called Riftlight and does not use Blitz's name, logo, icons or
-  artwork. The colors follow the blitz.gg default dark theme, at the owner's
-  request.
+- The app is called Riftlight and does not use Blitz's name, logo or
+  artwork. The colors follow the blitz.gg default dark theme, and the icons
+  are our own SVGs drawn to match the reference shapes, both at the owner's
+  request. Riot's position, rank, mode and objective art loads at runtime
+  from CommunityDragon and is never committed.
 - Builds come from blitz.gg's public data API by default. The API is
   undocumented and may change. The crate identifies itself honestly, caches
   each request for 2 hours, and keeps none of Blitz's data in the repo.
@@ -225,8 +250,9 @@ In priority order:
 - Rune pages are overwritten in place and never deleted.
 - `vendor/xattr` patches a gpui transitive dependency so it builds with
   current `libc`. See `vendor/xattr/PATCHED.md`.
-- The reference screenshots of Blitz are in `/tmp/blitz-ref/`, outside the
-  repo, and must stay out of it.
+- The reference screenshots of Blitz are in
+  `/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo, and must
+  stay out of it.
 - The project is dual licensed MIT OR Apache-2.0, copyright "Riftlight
   contributors".
 - Pushing to `origin` waits for the owner's go-ahead.

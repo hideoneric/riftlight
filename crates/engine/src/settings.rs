@@ -103,12 +103,21 @@ impl fmt::Debug for ApiKey {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlaySettings {
-    /// Show the always-on-top overlay window during games.
+    /// Show the in-game overlay windows during games.
     pub enabled: bool,
-    /// Show objective timers in the overlay.
+    /// Objective respawn timers on the minimap.
     pub objective_timers: bool,
-    /// Show manual camp timers in the overlay.
+    /// Manual camp timers in the timer panel.
     pub camp_timers: bool,
+    /// Ultimate rank of allies, from their levels (cooldowns are not
+    /// available without reading game memory).
+    pub ultimate_timers: bool,
+    /// Arena item tier list.
+    pub arena_items: bool,
+    /// Overlay size in percent (50 to 200).
+    pub ui_scale_pct: u16,
+    /// Background transparency of overlay panels in percent.
+    pub bg_transparency_pct: u8,
 }
 
 impl Default for OverlaySettings {
@@ -117,7 +126,37 @@ impl Default for OverlaySettings {
             enabled: false,
             objective_timers: true,
             camp_timers: true,
+            ultimate_timers: true,
+            arena_items: true,
+            ui_scale_pct: 100,
+            bg_transparency_pct: 30,
         }
+    }
+}
+
+/// Champion select options and the favorites Riftlight remembers.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChampSelectSettings {
+    /// Bring Riftlight's window to the front when champ select starts.
+    pub focus_window: bool,
+    /// Champions the player banned, newest first.
+    pub favorite_bans: Vec<i64>,
+    /// Champions the player picked on Summoner's Rift, newest first.
+    pub favorite_picks: Vec<i64>,
+    /// Champions the player picked in Arena, newest first.
+    pub favorite_arena: Vec<i64>,
+}
+
+impl OverlaySettings {
+    /// [`Self::ui_scale_pct`] as a factor, clamped to 0.5 to 2.0.
+    pub fn ui_scale(&self) -> f32 {
+        f32::from(self.ui_scale_pct.clamp(50, 200)) / 100.0
+    }
+
+    /// Opacity of panel backgrounds from 0 to 1 (100% transparency is 0).
+    pub fn bg_opacity(&self) -> f32 {
+        1.0 - f32::from(self.bg_transparency_pct.min(100)) / 100.0
     }
 }
 
@@ -163,6 +202,14 @@ pub struct Settings {
     pub blitz_base_url: String,
     /// Player pool of Blitz.gg ranked builds.
     pub blitz_build_tier: BlitzBuildTier,
+    /// Per-overlay switches and options from the Overlays list.
+    pub overlays: OverlayOptions,
+    /// League accounts that logged in on this computer, newest first.
+    /// The engine adds the logged-in account; the Account page can remove
+    /// one.
+    pub seen_accounts: Vec<SeenAccount>,
+    /// Champion select options and favorites.
+    pub champ_select: ChampSelectSettings,
 }
 
 impl Default for Settings {
@@ -184,6 +231,9 @@ impl Default for Settings {
             build_source: BuildSource::default(),
             blitz_base_url: DEFAULT_BASE_URL.to_owned(),
             blitz_build_tier: BlitzBuildTier::default(),
+            overlays: OverlayOptions::default(),
+            seen_accounts: Vec::new(),
+            champ_select: ChampSelectSettings::default(),
         }
     }
 }
@@ -246,6 +296,284 @@ impl Settings {
     /// The ready check accept delay, capped at [`MAX_ACCEPT_DELAY_MS`].
     pub fn accept_delay(&self) -> std::time::Duration {
         std::time::Duration::from_millis(self.accept_delay_ms.min(MAX_ACCEPT_DELAY_MS))
+    }
+
+    /// Puts `account` first in [`Settings::seen_accounts`], replacing the
+    /// entry with the same PUUID, and keeps at most [`MAX_SEEN_ACCOUNTS`].
+    /// Returns false, and changes nothing, when the account is already
+    /// first and only `last_seen` differs, so repeated summoner updates do
+    /// not rewrite the settings file.
+    pub fn remember_account(&mut self, account: SeenAccount) -> bool {
+        if account.puuid.is_empty() {
+            return false;
+        }
+        if let Some(first) = self.seen_accounts.first()
+            && *first
+                == (SeenAccount {
+                    last_seen: first.last_seen,
+                    ..account.clone()
+                })
+        {
+            return false;
+        }
+        let old = self.seen_accounts.clone();
+        self.seen_accounts.retain(|a| a.puuid != account.puuid);
+        self.seen_accounts.insert(0, account);
+        self.seen_accounts.truncate(MAX_SEEN_ACCOUNTS);
+        self.seen_accounts != old
+    }
+}
+
+/// Most accounts kept in [`Settings::seen_accounts`].
+pub const MAX_SEEN_ACCOUNTS: usize = 12;
+
+/// A League account that logged in on this computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SeenAccount {
+    /// Riot PUUID.
+    pub puuid: String,
+    /// Riot ID name part.
+    pub game_name: String,
+    /// Riot ID tag part, without `#`.
+    pub tag_line: String,
+    /// Profile icon id at the last login.
+    pub profile_icon_id: i64,
+    /// Summoner level at the last login.
+    pub summoner_level: u64,
+    /// Last login, Unix seconds.
+    pub last_seen: u64,
+}
+
+impl SeenAccount {
+    /// `Name#TAG`, or the name alone when the tag is empty.
+    pub fn riot_id(&self) -> String {
+        if self.tag_line.is_empty() {
+            self.game_name.clone()
+        } else {
+            format!("{}#{}", self.game_name, self.tag_line)
+        }
+    }
+}
+
+/// Size of the objective notification.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OverlaySize {
+    /// Small.
+    Small,
+    /// Medium.
+    #[default]
+    Medium,
+    /// Large.
+    Large,
+}
+
+/// How much an overlay shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DisplayMode {
+    /// Every detail.
+    #[default]
+    Full,
+    /// A smaller panel with the main value only.
+    Compact,
+}
+
+/// When the skill order overlay shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SkillOrderMode {
+    /// Always on screen.
+    #[default]
+    Static,
+    /// Only while a skill point is unspent.
+    OnLevelUp,
+}
+
+/// Rank whose averages the benchmarking overlay compares against.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BenchmarkDivision {
+    /// Iron.
+    Iron,
+    /// Bronze.
+    Bronze,
+    /// Silver.
+    Silver,
+    /// Gold.
+    Gold,
+    /// Platinum.
+    #[default]
+    Platinum,
+    /// Emerald.
+    Emerald,
+    /// Diamond.
+    Diamond,
+    /// Master.
+    Master,
+    /// Grandmaster.
+    Grandmaster,
+    /// Challenger.
+    Challenger,
+}
+
+impl BenchmarkDivision {
+    /// The Blitz.gg `tier` filter for this division's averages.
+    pub fn blitz_tier(self) -> &'static str {
+        match self {
+            BenchmarkDivision::Iron => "IRON",
+            BenchmarkDivision::Bronze => "BRONZE",
+            BenchmarkDivision::Silver => "SILVER",
+            BenchmarkDivision::Gold => "GOLD",
+            BenchmarkDivision::Platinum => "PLATINUM",
+            BenchmarkDivision::Emerald => "EMERALD",
+            BenchmarkDivision::Diamond => "DIAMOND",
+            BenchmarkDivision::Master => "MASTER",
+            BenchmarkDivision::Grandmaster => "GRANDMASTER",
+            BenchmarkDivision::Challenger => "CHALLENGER",
+        }
+    }
+
+    /// Every division, lowest first.
+    pub const ALL: [BenchmarkDivision; 10] = [
+        BenchmarkDivision::Iron,
+        BenchmarkDivision::Bronze,
+        BenchmarkDivision::Silver,
+        BenchmarkDivision::Gold,
+        BenchmarkDivision::Platinum,
+        BenchmarkDivision::Emerald,
+        BenchmarkDivision::Diamond,
+        BenchmarkDivision::Master,
+        BenchmarkDivision::Grandmaster,
+        BenchmarkDivision::Challenger,
+    ];
+
+    /// Display name ("Platinum").
+    pub fn label(self) -> &'static str {
+        match self {
+            BenchmarkDivision::Iron => "Iron",
+            BenchmarkDivision::Bronze => "Bronze",
+            BenchmarkDivision::Silver => "Silver",
+            BenchmarkDivision::Gold => "Gold",
+            BenchmarkDivision::Platinum => "Platinum",
+            BenchmarkDivision::Emerald => "Emerald",
+            BenchmarkDivision::Diamond => "Diamond",
+            BenchmarkDivision::Master => "Master",
+            BenchmarkDivision::Grandmaster => "Grandmaster",
+            BenchmarkDivision::Challenger => "Challenger",
+        }
+    }
+}
+
+/// Objective spawn reminders. The switch is
+/// [`OverlaySettings::objective_timers`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ObjectiveNotifications {
+    /// Size of the notification.
+    pub size: OverlaySize,
+    /// How long a notification stays, in seconds.
+    pub duration_secs: u32,
+    /// Remind this many seconds before an objective spawns, one entry per
+    /// reminder.
+    pub reminders_secs: Vec<u32>,
+}
+
+impl Default for ObjectiveNotifications {
+    fn default() -> Self {
+        ObjectiveNotifications {
+            size: OverlaySize::Medium,
+            duration_secs: 10,
+            reminders_secs: vec![60],
+        }
+    }
+}
+
+/// CS, gold and KDA compared with a rank's averages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BenchmarkingOverlay {
+    /// Show the overlay.
+    pub enabled: bool,
+    /// Full or compact panel.
+    pub display_mode: DisplayMode,
+    /// Rank to compare against.
+    pub division: BenchmarkDivision,
+    /// Stay on screen, not only while the scoreboard is open.
+    pub always_visible: bool,
+    /// Show KDA.
+    pub kda: bool,
+    /// Show CS per minute.
+    pub cs_per_minute: bool,
+    /// Show gold per minute.
+    pub gold_per_minute: bool,
+    /// Show kill participation.
+    pub kill_participation: bool,
+    /// Show champion level.
+    pub champion_level: bool,
+}
+
+impl Default for BenchmarkingOverlay {
+    fn default() -> Self {
+        BenchmarkingOverlay {
+            enabled: true,
+            display_mode: DisplayMode::Full,
+            division: BenchmarkDivision::Platinum,
+            always_visible: true,
+            kda: true,
+            cs_per_minute: true,
+            gold_per_minute: false,
+            kill_participation: false,
+            champion_level: false,
+        }
+    }
+}
+
+/// Switches and options of each overlay in the Overlays list. Objective
+/// notifications and minimap timers use the switches in
+/// [`OverlaySettings`] (`objective_timers`, `camp_timers`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OverlayOptions {
+    /// Objective notification options.
+    pub objective_notifications: ObjectiveNotifications,
+    /// ARAM health relic respawn timers.
+    pub aram_health_timers: bool,
+    /// Augment tiers while picking augments.
+    pub augment_stats: bool,
+    /// Benchmarking overlay.
+    pub benchmarking: BenchmarkingOverlay,
+    /// Jungle clear route.
+    pub jungle_pathing: bool,
+    /// Full or compact jungle route.
+    pub jungle_pathing_mode: DisplayMode,
+    /// Gold value of both teams' items.
+    pub item_value_difference: bool,
+    /// Player cards on the loading screen.
+    pub loading_screen: bool,
+    /// Keep minimap timers on screen, not only while a camp is down.
+    pub minimap_timers_always_visible: bool,
+    /// Skill order reminder.
+    pub skill_order: bool,
+    /// When the skill order shows.
+    pub skill_order_mode: SkillOrderMode,
+    /// Remind to use the trinket when it is ready.
+    pub trinket_reminder: bool,
+}
+
+impl Default for OverlayOptions {
+    fn default() -> Self {
+        OverlayOptions {
+            objective_notifications: ObjectiveNotifications::default(),
+            aram_health_timers: true,
+            augment_stats: true,
+            benchmarking: BenchmarkingOverlay::default(),
+            jungle_pathing: true,
+            jungle_pathing_mode: DisplayMode::Full,
+            item_value_difference: true,
+            loading_screen: true,
+            minimap_timers_always_visible: true,
+            skill_order: true,
+            skill_order_mode: SkillOrderMode::Static,
+            trinket_reminder: true,
+        }
     }
 }
 

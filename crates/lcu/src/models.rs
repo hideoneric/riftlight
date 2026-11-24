@@ -176,8 +176,12 @@ pub struct ChampSelectSession {
     pub allow_rerolling: bool,
     pub rerolls_remaining: u64,
     pub bench_enabled: bool,
-    /// ARAM bench.
+    /// ARAM bench (older clients).
     pub bench_champions: Vec<BenchChampion>,
+    /// ARAM bench champion ids (current clients).
+    pub bench_champion_ids: Vec<i64>,
+    /// Champion trades the local player can request or answer.
+    pub trades: Vec<ChampSelectTrade>,
 }
 
 impl ChampSelectSession {
@@ -274,6 +278,52 @@ pub struct ChampSelectTimer {
     pub is_infinite: bool,
     /// Client clock in epoch milliseconds when the timer was produced.
     pub internal_now_in_epoch_ms: u64,
+}
+
+/// A trade contract in `trades` of a champ select session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChampSelectTrade {
+    /// Trade id for `/lol-champ-select/v1/session/trades/{id}/...`.
+    pub id: i64,
+    /// The teammate's cell.
+    pub cell_id: i64,
+    /// `AVAILABLE`, `BUSY`, `INVALID`, `RECEIVED`, `SENT`, ...
+    pub state: String,
+}
+
+/// A chat conversation from `/lol-chat/v1/conversations`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatConversation {
+    /// Conversation id (a chat room address).
+    pub id: String,
+    /// `chat`, `championSelect`, `customGame`, `postGame`, ...
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+impl ChatConversation {
+    /// `type` of the champ select (lobby) chat room.
+    pub const CHAMP_SELECT: &'static str = "championSelect";
+}
+
+/// Body of `POST /lol-chat/v1/conversations/{id}/messages`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChatMessage {
+    /// Text to send.
+    pub body: String,
+    /// Always `chat`.
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+}
+
+/// Body of `PATCH /lol-champ-select/v1/session/actions/{id}`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionPatch {
+    /// Champion to hover in the action.
+    pub champion_id: i64,
 }
 
 /// An ARAM bench champion.
@@ -445,6 +495,52 @@ pub struct ItemSetItem {
     pub count: i64,
 }
 
+/// One player in `gameData.teamOne` / `teamTwo` of a gameflow session
+/// while a game runs. Parse the raw values with
+/// [`GameflowGameData::players`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameflowPlayer {
+    pub puuid: String,
+    pub summoner_id: u64,
+    pub champion_id: i64,
+    /// Summoner name; older clients only. Empty or a Riot ID on newer ones.
+    pub summoner_name: String,
+    /// Riot ID game name, when the client sends it.
+    pub game_name: String,
+    /// Riot ID tag line, when the client sends it.
+    pub tag_line: String,
+    /// `TOP`, `JUNGLE`, `MIDDLE`, `BOTTOM`, `UTILITY`; empty in blind modes.
+    pub selected_position: String,
+    /// Party id: players who queued together share it.
+    pub team_participant_id: Option<u64>,
+    pub profile_icon_id: i64,
+}
+
+impl GameflowGameData {
+    /// Typed players of team 100 (`teamOne`) and team 200 (`teamTwo`).
+    /// Entries that do not parse are skipped.
+    pub fn players(&self) -> (Vec<GameflowPlayer>, Vec<GameflowPlayer>) {
+        let parse = |team: &[Value]| {
+            team.iter()
+                .filter_map(|v| serde_json::from_value(v.clone()).ok())
+                .collect()
+        };
+        (parse(&self.team_one), parse(&self.team_two))
+    }
+}
+
+// ---------------------------------------------------------------- mastery
+
+/// One entry of `/lol-collections/v1/inventories/{summonerId}/champion-mastery`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChampionMastery {
+    pub champion_id: i64,
+    pub champion_level: i64,
+    pub champion_points: i64,
+}
+
 // ---------------------------------------------------------------- ranked
 
 /// `/lol-ranked/v1/current-ranked-stats` and `/lol-ranked/v1/ranked-stats/{puuid}`.
@@ -538,6 +634,8 @@ pub struct MatchHistoryGame {
     pub game_type: String,
     pub participants: Vec<MatchParticipant>,
     pub participant_identities: Vec<ParticipantIdentity>,
+    /// Both teams. Only `/lol-match-history/v1/games/{gameId}` fills it.
+    pub teams: Vec<GameTeam>,
 }
 
 impl MatchHistoryGame {
@@ -595,6 +693,51 @@ pub struct ParticipantStats {
     pub perk3: i64,
     pub perk4: i64,
     pub perk5: i64,
+    // The fields below are only filled by `/lol-match-history/v1/games/{gameId}`.
+    pub gold_spent: i64,
+    pub physical_damage_dealt_to_champions: i64,
+    pub magic_damage_dealt_to_champions: i64,
+    pub true_damage_dealt_to_champions: i64,
+    pub total_damage_dealt: i64,
+    pub physical_damage_dealt: i64,
+    pub magic_damage_dealt: i64,
+    pub true_damage_dealt: i64,
+    pub largest_critical_strike: i64,
+    pub damage_dealt_to_objectives: i64,
+    pub damage_dealt_to_turrets: i64,
+    pub total_heal: i64,
+    pub total_damage_taken: i64,
+    pub physical_damage_taken: i64,
+    /// The LCU spells this field `magicalDamageTaken`.
+    #[serde(rename = "magicalDamageTaken")]
+    pub magic_damage_taken: i64,
+    pub true_damage_taken: i64,
+    pub damage_self_mitigated: i64,
+    pub wards_placed: i64,
+    pub wards_killed: i64,
+    pub vision_wards_bought_in_game: i64,
+    pub largest_killing_spree: i64,
+    pub largest_multi_kill: i64,
+    #[serde(rename = "timeCCingOthers")]
+    pub time_ccing_others: i64,
+    pub turret_kills: i64,
+    pub inhibitor_kills: i64,
+    pub double_kills: i64,
+    pub triple_kills: i64,
+    pub quadra_kills: i64,
+    pub penta_kills: i64,
+    pub first_blood_kill: bool,
+    /// Arena and ARAM Mayhem augments, 0 for empty slots.
+    pub player_augment1: i64,
+    pub player_augment2: i64,
+    pub player_augment3: i64,
+    pub player_augment4: i64,
+    pub player_augment5: i64,
+    pub player_augment6: i64,
+    /// Arena team (1 to 8), 0 outside Arena.
+    pub player_subteam_id: i64,
+    /// Arena placement (1 to 8), 0 outside Arena.
+    pub subteam_placement: i64,
 }
 
 impl ParticipantStats {
@@ -609,6 +752,115 @@ impl ParticipantStats {
     pub fn cs(&self) -> i64 {
         self.total_minions_killed + self.neutral_minions_killed
     }
+
+    /// Chosen augments in slot order, empty slots left out.
+    pub fn augments(&self) -> Vec<i64> {
+        [
+            self.player_augment1,
+            self.player_augment2,
+            self.player_augment3,
+            self.player_augment4,
+            self.player_augment5,
+            self.player_augment6,
+        ]
+        .into_iter()
+        .filter(|&a| a > 0)
+        .collect()
+    }
+}
+
+/// A team of a full game.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameTeam {
+    /// 100 (blue) or 200 (red).
+    pub team_id: i64,
+    /// `"Win"` or `"Fail"`.
+    pub win: String,
+    pub bans: Vec<GameBan>,
+    pub tower_kills: i64,
+    pub inhibitor_kills: i64,
+    pub baron_kills: i64,
+    pub dragon_kills: i64,
+    pub rift_herald_kills: i64,
+    pub horde_kills: i64,
+}
+
+impl GameTeam {
+    /// True when the team won.
+    pub fn won(&self) -> bool {
+        self.win.eq_ignore_ascii_case("win")
+    }
+}
+
+/// A ban of a full game.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameBan {
+    pub champion_id: i64,
+    pub pick_turn: i64,
+}
+
+/// `/lol-match-history/v1/game-timelines/{gameId}`: one frame per minute.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GameTimeline {
+    pub frames: Vec<TimelineFrame>,
+}
+
+/// One frame of a game timeline.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineFrame {
+    /// Milliseconds since the game started.
+    pub timestamp: i64,
+    /// Snapshot per participant, keyed by participant id (`"1"` to `"10"`).
+    pub participant_frames: std::collections::HashMap<String, TimelineParticipantFrame>,
+    /// Events since the previous frame.
+    pub events: Vec<TimelineEvent>,
+}
+
+/// A participant's state at a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineParticipantFrame {
+    pub participant_id: i64,
+    pub current_gold: i64,
+    pub total_gold: i64,
+    pub level: i64,
+    pub xp: i64,
+    pub minions_killed: i64,
+    pub jungle_minions_killed: i64,
+    pub position: Option<TimelinePosition>,
+}
+
+/// A map position.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimelinePosition {
+    pub x: i64,
+    pub y: i64,
+}
+
+/// A timeline event. `type` is `CHAMPION_KILL`, `BUILDING_KILL`,
+/// `ELITE_MONSTER_KILL`, `WARD_PLACED`, `WARD_KILL`, `ITEM_PURCHASED`, ...
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineEvent {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub timestamp: i64,
+    pub participant_id: i64,
+    pub killer_id: i64,
+    pub victim_id: i64,
+    pub assisting_participant_ids: Vec<i64>,
+    pub position: Option<TimelinePosition>,
+    pub team_id: i64,
+    pub item_id: i64,
+    pub monster_type: String,
+    pub building_type: String,
+    pub ward_type: String,
+    pub creator_id: i64,
 }
 
 /// `timeline` of a match history participant (lane and role only).

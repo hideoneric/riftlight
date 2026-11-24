@@ -17,20 +17,17 @@
 //!   detail panel of a demo champion), `live_game`, `search`, `settings` or
 //!   `overlay` (Live Game, plus the overlay window; in demo mode only).
 //! - `RIFTLIGHT_WINDOW_TITLE=<title>`: main window title instead of
-//!   "Riftlight". The overlay window is then titled "<title> Overlay".
+//!   "Riftlight". The overlay window is then titled "`<title> Overlay`".
 
 mod app_view;
 mod assets;
-// The toolkit modules offer more than the shell uses; the pages use the
-// rest as they are filled in. Unused items are expected here.
-#[allow(dead_code)]
 mod components;
+mod content;
 mod demo;
 mod format;
+mod game_art;
 mod overlay;
-#[allow(dead_code)]
 mod state;
-#[allow(dead_code)]
 mod theme;
 mod views;
 
@@ -38,8 +35,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions,
-    actions, px, size,
+    App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds,
+    WindowDecorations, WindowOptions, actions, px, size,
 };
 use rl_engine::{
     Command, Engine, EngineEvent, EngineHandle, Notification, NotificationLevel, Paths, Settings,
@@ -85,7 +82,7 @@ fn main() {
     let start_page = StartPage::from_env();
     if demo::enabled() {
         let settings = demo::settings(start_page);
-        let (commands, events) = demo::start_backend(&paths, settings.clone());
+        let (commands, events) = demo::start_backend(&paths, settings.clone(), start_page);
         let backend = Backend {
             commands,
             events,
@@ -180,13 +177,17 @@ fn run(
         .ok()
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Riftlight".to_owned());
-    let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
+    let bounds = Bounds::centered(None, size(px(1600.), px(1000.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
             title: Some(title.clone().into()),
+            appears_transparent: true,
             ..Default::default()
         }),
+        // The title bar is drawn by `AppView` (window controls included)
+        // where the platform allows it.
+        window_decorations: Some(WindowDecorations::Client),
         window_min_size: Some(size(px(960.), px(600.))),
         app_id: Some(APP_ID.to_owned()),
         ..Default::default()
@@ -213,9 +214,36 @@ fn run(
         }
     })
     .detach();
-    if start_page == Some(StartPage::ChampionDetail) {
-        let (champion_id, role) = demo::DETAIL_CHAMPION;
-        state.update(cx, |s, cx| s.open_champion(champion_id, Some(role), cx));
+    match start_page {
+        Some(StartPage::Champion(tab)) => {
+            let (champion_id, role) = demo::DETAIL_CHAMPION;
+            state.update(cx, |s, cx| {
+                s.open_champion_on(champion_id, Some(role), tab, cx)
+            });
+        }
+        Some(StartPage::Modal(modal)) => state.update(cx, |s, cx| {
+            if modal == views::Modal::Search {
+                s.recent_champions = demo::settings::RECENT_SEARCHES.to_vec();
+            }
+            s.set_modal(Some(modal), cx)
+        }),
+        Some(StartPage::LookedUp(tab)) => state.update(cx, |s, cx| {
+            s.lookup_summoner(&demo::lookup_riot_id(), cx);
+            s.open_profile(true, tab, cx);
+        }),
+        Some(StartPage::Overlay) => {
+            if let Some(scene) = demo::live_game::scene() {
+                overlay::open_scene(&scene, &state, cx);
+            }
+        }
+        Some(StartPage::Page(page @ views::Page::MatchDetail(_))) if demo_mode => {
+            state.update(cx, |s, cx| {
+                let puuid = demo::profile::own_profile().puuid;
+                s.open_match(&demo::profile::start_match(), &puuid, cx);
+                s.navigate(page, cx);
+            })
+        }
+        _ => {}
     }
     cx.activate(true);
 }

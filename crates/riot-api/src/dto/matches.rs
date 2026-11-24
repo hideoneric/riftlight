@@ -125,6 +125,101 @@ pub struct ParticipantDto {
     pub summoner2_id: i64,
     /// Rune page.
     pub perks: PerksDto,
+    /// Account level at the end of the game.
+    pub summoner_level: i64,
+    /// Profile icon id.
+    pub profile_icon: i64,
+    /// Gold spent.
+    pub gold_spent: i32,
+    /// Physical damage dealt to champions.
+    pub physical_damage_dealt_to_champions: i64,
+    /// Magic damage dealt to champions.
+    pub magic_damage_dealt_to_champions: i64,
+    /// True damage dealt to champions.
+    pub true_damage_dealt_to_champions: i64,
+    /// Damage dealt to everything.
+    pub total_damage_dealt: i64,
+    /// Physical damage dealt to everything.
+    pub physical_damage_dealt: i64,
+    /// Magic damage dealt to everything.
+    pub magic_damage_dealt: i64,
+    /// True damage dealt to everything.
+    pub true_damage_dealt: i64,
+    /// Largest critical strike.
+    pub largest_critical_strike: i64,
+    /// Damage dealt to epic monsters and buildings.
+    pub damage_dealt_to_objectives: i64,
+    /// Damage dealt to turrets.
+    pub damage_dealt_to_turrets: i64,
+    /// Healing done, self included.
+    pub total_heal: i64,
+    /// Healing done on teammates.
+    pub total_heals_on_teammates: i64,
+    /// Shields put on teammates.
+    pub total_damage_shielded_on_teammates: i64,
+    /// Damage taken.
+    pub total_damage_taken: i64,
+    /// Physical damage taken.
+    pub physical_damage_taken: i64,
+    /// Magic damage taken.
+    pub magic_damage_taken: i64,
+    /// True damage taken.
+    pub true_damage_taken: i64,
+    /// Damage blocked by armor, magic resist and shields.
+    pub damage_self_mitigated: i64,
+    /// Wards placed.
+    pub wards_placed: i32,
+    /// Wards destroyed.
+    pub wards_killed: i32,
+    /// Control wards bought.
+    pub vision_wards_bought_in_game: i32,
+    /// Largest killing spree.
+    pub largest_killing_spree: i32,
+    /// Largest multi kill (2 for a double kill).
+    pub largest_multi_kill: i32,
+    /// Crowd control score.
+    #[serde(rename = "timeCCingOthers")]
+    pub time_ccing_others: i64,
+    /// Turrets destroyed.
+    pub turret_kills: i32,
+    /// Inhibitors destroyed.
+    pub inhibitor_kills: i32,
+    /// Double kills.
+    pub double_kills: i32,
+    /// Triple kills.
+    pub triple_kills: i32,
+    /// Quadra kills.
+    pub quadra_kills: i32,
+    /// Penta kills.
+    pub penta_kills: i32,
+    /// Took first blood.
+    pub first_blood_kill: bool,
+    /// Q casts.
+    pub spell1_casts: i64,
+    /// W casts.
+    pub spell2_casts: i64,
+    /// E casts.
+    pub spell3_casts: i64,
+    /// R casts.
+    pub spell4_casts: i64,
+    /// Augment slot 1 (Arena and ARAM Mayhem, 0 = empty).
+    pub player_augment1: i64,
+    /// Augment slot 2.
+    pub player_augment2: i64,
+    /// Augment slot 3.
+    pub player_augment3: i64,
+    /// Augment slot 4.
+    pub player_augment4: i64,
+    /// Augment slot 5.
+    pub player_augment5: i64,
+    /// Augment slot 6.
+    pub player_augment6: i64,
+    /// Arena team (1 to 8), 0 outside Arena.
+    pub player_subteam_id: i32,
+    /// Arena team placement (1 to 8), 0 outside Arena.
+    pub subteam_placement: i32,
+    /// Arena placement of the player, 0 outside Arena.
+    pub placement: i32,
 }
 
 impl ParticipantDto {
@@ -133,6 +228,21 @@ impl ParticipantDto {
         [
             self.item0, self.item1, self.item2, self.item3, self.item4, self.item5, self.item6,
         ]
+    }
+
+    /// Chosen augments in slot order, empty slots left out.
+    pub fn augments(&self) -> Vec<i64> {
+        [
+            self.player_augment1,
+            self.player_augment2,
+            self.player_augment3,
+            self.player_augment4,
+            self.player_augment5,
+            self.player_augment6,
+        ]
+        .into_iter()
+        .filter(|&a| a > 0)
+        .collect()
     }
 }
 
@@ -315,7 +425,7 @@ pub struct TimelineFrameDto {
     pub participant_frames: HashMap<String, ParticipantFrameDto>,
 }
 
-/// match-v5 `ParticipantFrameDto`. Champion and damage stats are not decoded.
+/// match-v5 `ParticipantFrameDto`. Only some champion and damage stats are decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ParticipantFrameDto {
@@ -335,6 +445,36 @@ pub struct ParticipantFrameDto {
     pub jungle_minions_killed: i32,
     /// Map position.
     pub position: Option<PositionDto>,
+    /// Champion stats at the frame.
+    pub champion_stats: ChampionStatsDto,
+    /// Damage totals at the frame.
+    pub damage_stats: DamageStatsDto,
+}
+
+/// match-v5 `ChampionStatsDto`: a few of the champion's stats at a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChampionStatsDto {
+    /// Maximum health.
+    pub health_max: i32,
+    /// Armor.
+    pub armor: i32,
+    /// Magic resist.
+    pub magic_resist: i32,
+    /// Attack damage.
+    pub attack_damage: i32,
+    /// Ability power.
+    pub ability_power: i32,
+}
+
+/// match-v5 `DamageStatsDto`: damage totals up to a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DamageStatsDto {
+    /// Damage dealt to champions so far.
+    pub total_damage_done_to_champions: i64,
+    /// Damage taken so far.
+    pub total_damage_taken: i64,
 }
 
 /// match-v5 `PositionDto`.
@@ -347,9 +487,8 @@ pub struct PositionDto {
     pub y: i32,
 }
 
-/// match-v5 `EventsTimeLineDto`. Only fields used for builds and skill
-/// orders are decoded; other event types still parse, with their extra fields
-/// ignored.
+/// match-v5 `EventsTimeLineDto`. Only fields used for builds, skill orders
+/// and the match details timeline are decoded; other fields are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TimelineEventDto {
@@ -372,6 +511,30 @@ pub struct TimelineEventDto {
     pub before_id: Option<i64>,
     /// For `ITEM_UNDO`: gold refunded.
     pub gold_gain: Option<i32>,
+    /// For `CHAMPION_KILL`, `BUILDING_KILL` and `ELITE_MONSTER_KILL`: the
+    /// killer (0 for minions, turrets and monsters).
+    pub killer_id: Option<i32>,
+    /// For `CHAMPION_KILL`: the champion that died.
+    pub victim_id: Option<i32>,
+    /// For kills: the assisting participants.
+    pub assisting_participant_ids: Vec<i32>,
+    /// For kills: where it happened.
+    pub position: Option<PositionDto>,
+    /// For `ELITE_MONSTER_KILL`: `DRAGON`, `BARON_NASHOR`, `RIFTHERALD`,
+    /// `HORDE` or `ATAKHAN`.
+    pub monster_type: Option<String>,
+    /// For `BUILDING_KILL`: `TOWER_BUILDING` or `INHIBITOR_BUILDING`.
+    pub building_type: Option<String>,
+    /// For `WARD_PLACED` and `WARD_KILL`: the ward type.
+    pub ward_type: Option<String>,
+    /// For `WARD_PLACED`: who placed it.
+    pub creator_id: Option<i32>,
+    /// For buildings: the team that owned it. For monsters: the killer's team.
+    pub team_id: Option<i32>,
+    /// For `CHAMPION_KILL`: gold the kill gave, bounty included.
+    pub bounty: Option<i32>,
+    /// For `CHAMPION_KILL`: bounty gold on top of the base reward.
+    pub shutdown_bounty: Option<i32>,
 }
 
 /// Timeline event type. The variants cover the events Riftlight reads;

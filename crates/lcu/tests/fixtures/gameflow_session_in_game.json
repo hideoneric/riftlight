@@ -1,0 +1,20 @@
+{
+  "gameData": {
+    "gameId": 7212345999,
+    "isCustomGame": false,
+    "queue": {"id": 420, "mapId": 11, "gameMode": "CLASSIC", "type": "RANKED_SOLO_5x5", "isRanked": true},
+    "teamOne": [
+      {"championId": 122, "lastSelectedSkinIndex": 0, "profileIconId": 29, "puuid": "puuid-ally-1", "selectedPosition": "TOP", "selectedRole": "", "summonerId": 1001, "summonerInternalName": "", "summonerName": "Quiet Lantern", "teamOwner": false, "teamParticipantId": 11},
+      {"championId": 157, "puuid": "puuid-ally-2", "selectedPosition": "MIDDLE", "summonerId": 1002, "gameName": "Paper Comet", "tagLine": "EUW", "teamParticipantId": 12},
+      {"championId": 222, "puuid": "puuid-ally-3", "selectedPosition": "BOTTOM", "summonerId": 1003, "summonerName": "", "teamParticipantId": 13},
+      "not a player"
+    ],
+    "teamTwo": [
+      {"championId": 86, "puuid": "puuid-enemy-1", "selectedPosition": "TOP", "summonerId": 2001, "summonerName": "Moss Giant", "teamParticipantId": 21},
+      {"championId": 412, "puuid": "puuid-enemy-2", "selectedPosition": "UTILITY", "summonerId": 2002, "summonerName": "Lamp Oil", "teamParticipantId": 21}
+    ],
+    "playerChampionSelections": []
+  },
+  "map": {"id": 11, "gameMode": "CLASSIC", "name": "Summoner's Rift"},
+  "phase": "InProgress"
+}
