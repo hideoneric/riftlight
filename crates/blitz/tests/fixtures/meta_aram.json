@@ -1,0 +1,4 @@
+{"data":[
+{"champion_id":222,"individual_position":"ALL","patch":"16.23","games":5000,"win_rate":0.55,"champion_role_pickrate":0.04,"champion_role_tier_filtered":1,"role_pct_games":1.0},
+{"champion_id":22,"individual_position":"ALL","patch":"16.23","games":3000,"win_rate":0.47,"champion_role_pickrate":0.03,"champion_role_tier_filtered":5,"role_pct_games":1.0}
+]}

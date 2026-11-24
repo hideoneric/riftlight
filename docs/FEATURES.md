@@ -22,51 +22,100 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Summoner spell import | Built | Build source, LCU my-selection | Flash goes on the key you choose (D or F); spells the mode does not allow are skipped |
 | Import on lock-in, or by button | Built | LCU champ select session | "Import now" also works on a hovered champion; follows champion trades |
 | ARAM and URF builds | Built | Blitz.gg ARAM and URF queues | Picked from the queue id or map |
-| Arena builds and augments | Not built | None | `rl-blitz` has no Arena queue; Arena champ selects get no Blitz.gg build |
+| Arena builds and augments | Not built | None | `rl-blitz` has no Arena queue; the Arena champ select layout has no live data |
 
 ## Champion select
 
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Build panel (runes, spells, items, skill order) | Built | Blitz.gg (default), local stats, or your overrides | Per-part auto-import toggles next to each section |
-| Build variants (playstyles) | Partial | Blitz.gg | The Champions page lists every variant; champ select uses the first valid one |
+| Build variants (playstyles) | Built | Blitz.gg | Best, Win Rate and Common order; clicking a variant shows and imports it |
 | Teammate names and ranks | Built | LCU summoner and ranked endpoints | Enemies stay hidden until the client reveals them |
-| Teammate win rates, recent games, one-trick tags | Not built | Would need Riot API calls per player | Champ select shows only names, ranks and spells |
-| Ban suggestions | Partial | Tier list of the chosen role | The Ban button only shows a hint; there is no engine command to hover a ban |
-| Matchup-specific builds | Not built | None | No source wired in |
-| Pick-turn indicator | Not built | LCU session | The view model has no "your turn" flag yet |
+| Player cards: mastery, recent record, most played | Built | LCU match history per player, Riot API masteries (needs a key) | Mastery shows "0" without masteries for the champion |
+| Bans and picks tier lists with champion popups | Built | Tier list of the chosen role; WR change from Blitz.gg | Click bans or picks through the LCU |
+| Ban and pick suggestions with weights | Built | Tier list, Blitz.gg counters and damage, your masteries and recent games | Seven presets, locks, counter balance, mastery floor |
+| Favorite bans and picks | Built | Recorded from completed actions while Riftlight runs | Right click removes one |
+| Team damage bars, send to lobby chat | Built | Blitz.gg damage split per champion, LCU chat | Message is sent only on click |
+| Lock in button | Built | LCU champ select actions | Shows while your turn runs and a champion is hovered |
+| Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
+| ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
+| Synergy lists | Partial | None yet | Layout built; the engine sends no synergy data, so the lists stay hidden |
+| Arena suggestions and build | Partial | None yet | Layout built and shown in demo mode; live Arena shows an empty state |
+| Matchup, one-trick and pro builds | Not built | None | Premium on Blitz.gg; no source wired in |
 
 ## Champions and tier list
 
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
-| Tier list per role | Built | Blitz.gg `champion_postmatch_stats` (Emerald+, world), else local stats | Ranked solo only; tiers 1 to 5 become S to D |
-| Champion build page | Built | Blitz.gg builds and stats; Data Dragon for abilities | Build, Counters and Abilities tabs; Platinum+ or Master+ pool |
-| Counters (strong and weak against) | Built | Blitz.gg champion ids, or local matchups | With Blitz.gg there are no per-matchup win rates |
-| Damage breakdown, item performance, build guides | Not built | None | No source in the engine |
-| Pro builds and one-tricks | Not built | None | No source wired in |
+| Tier list per role | Built | Blitz.gg `champion_postmatch_stats` (Emerald+, world), else local stats | The older ranked tier list inside the Champions page; tiers 1 to 5 become S to D |
+| Tier List menu (Ranked Solo Duo, ARAM Mayhem, League Classic, ARAM, URF, Arena, Arena 3v3) | Built | Blitz.gg stats tables (see DATA_SOURCES.md) | S to D blocks with role and search filters; rank and region filters where the API takes them. URF is empty while the mode is out of rotation. League Classic tiles use the normal champion art |
+| Champion stats tables (Ranked, Mastery, ARAM, URF, Arena, Arena 3v3, Synergies) | Built | Blitz.gg stats tables | Sortable columns, tier badges, micro bars, patch win rate change, mastery trend. No local stats fallback for these tables |
+| Rank and region filters | Built | Blitz.gg `tier` and `region` parameters | Shared by the stats and tier list pages; Arena, Arena 3v3 and ARAM Mayhem take no region |
+| Champion page | Built | Blitz.gg data API; Data Dragon for abilities | Tabs: Build, ARAM Mayhem, Classic, ARAM, URF (greyed out without data), Arena, Pro Builds, One Tricks, Counters, Synergies, Abilities; needs Blitz.gg as the build source |
+| Build card extras | Built | Blitz.gg `champion_builds_tags` | Variant sort, keystone options with win rates, spell pairs, skill order sample, one-trick builds, pro builds, matchup filter |
+| Counters (strong and weak against) | Built | Blitz.gg `champion_matchups_stats` | Percentage points, win rate, games; "Laning Only" uses lane win rate |
+| Synergies | Built | Blitz.gg `champion_synergies_stats_unlimited` | Per ally role, with name search |
+| Damage breakdown, item performance, item builder | Built | Blitz.gg `champion_postmatch_stats`, `champion_item_stats`, build paths | Item builder steps through core paths, then items after the core |
+| Key insights, similar champions | Built | Blitz.gg champion insights; Data Dragon class tags | Similar champions share the Data Dragon tags (Blitz.gg's own list is not used) |
+| Pro builds and one-tricks | Built | Blitz.gg `pro_match_ids`, `otp_players` | Player pictures are initials or the champion portrait |
+| ARAM Mayhem, Arena, League Classic | Built | Blitz.gg mode endpoints, CommunityDragon augment icons | Mastery and League Classic rune icons are drawn, not downloaded |
+| Ability videos | Not built | None | The Abilities tab shows text from Data Dragon only |
+
+## League Classic, augments and articles
+
+| Blitz feature | Riftlight status | Data source | Notes |
+| --- | --- | --- | --- |
+| League Classic champion grid | Built | CommunityDragon champion summary | Clicking a champion opens its League Classic build tab |
+| League Classic items with hover cards | Built | Data Dragon items on map 453 | Cost, stats, description and components |
+| League Classic mastery calculator | Built | Blitz.gg static JSON, CommunityDragon icons | Left click adds, right click removes; row and 30 point limits; no share link |
+| League Classic rune page calculator | Built | Blitz.gg static JSON, CommunityDragon icons | Click a rune to fill the next slot, click a slot to empty it; totals per stat; no share link |
+| ARAM Mayhem and Arena augment tier lists | Built | Blitz.gg static JSON and data API, CommunityDragon icons | Search by name, description or champion; rarity filter |
+| ARAM Mayhem update | Built | Blitz.gg static JSON for this and the previous patch | New and removed augments, headliners, Superstar Rank, band missions and rewards. No buff or nerf list, because no source compares augment numbers |
+| Articles (list, News, Guides, detail) | Partial | Riot's League news pages | Real articles come from Riot, with the source and a link. Riot has no champion guides, so Guides is empty outside demo mode. Embedded build blocks appear only in demo guides. Table of contents entries do not scroll |
 
 ## Profile and match history
 
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
-| Your profile, ranks, recent matches | Built | LCU summoner, ranked stats, last 20 games | Champion performance and champion pool come from those 20 games |
+| Your profile, ranks, recent matches | Built | LCU summoner, ranked stats, last 20 games (each loaded in full) | Overview, Champion Pool and LP History tabs; champion performance, queues, recently played with and ARAM Mayhem cards come from those 20 games |
+| Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
 | End of game summary | Built | LCU end of game stats | Never seen with real data; demo mode does not include it |
-| Summoner search (any player) | Built | Riot API with your key | Ranks, 10 matches, top 10 masteries, recently played with |
-| LP history | Not built | None | Neither the LCU nor the Riot API has LP history; Riftlight would have to record it over time |
-| Match detail gauges, benchmarks, badges | Not built | None | No source in the engine |
+| Summoner search (any player) | Built | Riot API with your key | Same profile layout as your own, with 10 matches; no masteries |
+| LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
+| Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
+| Performance analysis (farming, combat, deaths) | Built | Blitz.gg `postmatch_stats` averages per champion, role and rank group | Scores and win probability change per death are estimates; Blitz.gg gives averages only, no percentiles |
+| Win probability graph, MVP and badges | Built | Estimates from the timeline and the scoreboard | Formulas in `rl_engine::match_analysis` |
+| Arena and ARAM Mayhem match details | Partial | Same as above | Augments show as placeholders with their ids; no augment names or icons yet |
 
 ## Live game and overlay
 
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
-| Live scoreboard (items, CS, KDA, gold difference) | Built | Live Client Data API | Gold is item value, since the API reports no player gold for others |
-| Loading screen player cards | Partial | Live Client Data API, Data Dragon | Shows current-game stats and class tags; no historical win rates |
+| Live Game page: team damage, player cards (rank, W/L, mastery, champion win rate and KDA, premades), build panel | Built | LCU gameflow session, ranked stats, mastery, match history; Riot API fallback (spectator-v5, league-v4, champion-mastery-v4); Blitz.gg damage and builds | Summoner's Rift, ARAM and Arena layouts |
+| Arena item and augment tiers | Partial | None yet | Layout and demo data only; no public source for Arena tiers was found |
+| Loading screen overlay | Built | Same as the Live Game page | Lane matchup win rates show "--" until a source is wired; "Click to Hide" instead of a Space hotkey |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |
+| Objective alerts | Built | Same as objective timers | 90 s before a spawn |
 | Jungle camp timers | Partial | Manual | You click when a camp dies. Automatic detection is out of scope (below) |
-| In-game overlay window | Partial | Same as above | One window with objective and camp timers. Wayland cannot keep it on top or place it |
-| Build, skill order and trinket reminders in game | Not built | None | Only timers are in the overlay |
-| CS and gold benchmarks | Not built | None | No benchmark data |
+| Benchmarking overlay and its settings panel | Built | Live Client Data API, Blitz.gg postmatch averages | CSM, GPM, KP, KDA and LVL against the target tier |
+| Item value difference | Built | Live Client Data API item prices | Shown while dead, since a held Tab key cannot be detected |
+| Skill order and trinket reminders | Built | Live Client Data API, build of the current champion | The skill marker sits above the level-up button so the button stays clickable |
+| Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
+| ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
+| Augment tier overlay (Arena, ARAM Mayhem) | Partial | None yet | Offers are not in the API; demo data only |
+| Overlay windows | Partial | Same as above | One small window per widget. gpui has no click-through windows; Wayland cannot keep them on top or place them |
+
+## App
+
+| Blitz feature | Riftlight status | Data source | Notes |
+| --- | --- | --- | --- |
+| Settings dialog (App, League settings, Overlays, Account) | Built | Settings file | Every setting saves at once |
+| Accounts on this computer | Built | LCU current summoner, kept in `seen_accounts` | Tiles in League settings, list with Forget in Account; Blitz accounts and payments have no equivalent |
+| Per-overlay switches and Customize options | Built | Settings file | Objective notifications and minimap timers drive the overlay window; the other switches wait for their overlays |
+| Language picker | Built | Data Dragon locales | Changes champion, item, rune and spell text; the UI itself stays English |
+| Changelog | Built | Static list in the app | Riftlight's own releases |
+| Feedback and bug report | Built | Browser only | Opens a prefilled GitHub issue; nothing is sent by the app |
+| Support page | Built | None | Links to feedback and the project page |
 
 ## Out of scope
 

@@ -1,0 +1,23 @@
+{
+  "frames": [
+    {
+      "timestamp": 0,
+      "participantFrames": {
+        "1": { "participantId": 1, "currentGold": 500, "totalGold": 500, "level": 1, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0, "position": { "x": 560, "y": 560 } }
+      },
+      "events": []
+    },
+    {
+      "timestamp": 60000,
+      "participantFrames": {
+        "1": { "participantId": 1, "currentGold": 120, "totalGold": 820, "level": 2, "xp": 300, "minionsKilled": 4, "jungleMinionsKilled": 0 }
+      },
+      "events": [
+        { "type": "ITEM_PURCHASED", "timestamp": 15000, "participantId": 1, "itemId": 1055 },
+        { "type": "CHAMPION_KILL", "timestamp": 58000, "killerId": 2, "victimId": 1, "assistingParticipantIds": [3], "position": { "x": 7000, "y": 7100 } },
+        { "type": "BUILDING_KILL", "timestamp": 59000, "killerId": 2, "teamId": 100, "buildingType": "TOWER_BUILDING" },
+        { "type": "SOME_NEW_EVENT", "timestamp": 59500 }
+      ]
+    }
+  ]
+}

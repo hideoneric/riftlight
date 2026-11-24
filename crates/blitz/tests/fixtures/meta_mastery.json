@@ -1,0 +1,6 @@
+{"data":[
+{"champion_id":246,"individual_position":"MIDDLE","patch":"16.23","win_rate":0.5,"role_pct_games":0.6,"mastery_stats":{"1":{"win_rate":0.47,"num_games":900},"5":{"win_rate":0.48,"num_games":700},"20":{"win_rate":0.52,"num_games":400},"50":{"win_rate":0.525,"num_games":200},"100":{"win_rate":0.549,"num_games":100}}},
+{"champion_id":246,"individual_position":"TOP","patch":"16.23","win_rate":0.5,"role_pct_games":0.03,"mastery_stats":{"5":{"win_rate":0.4},"100":{"win_rate":0.6}}},
+{"champion_id":12,"individual_position":"MIDDLE","patch":"16.23","win_rate":0.4,"role_pct_games":0.5,"mastery_stats":null},
+{"champion_id":13,"individual_position":"MIDDLE","patch":"16.23","win_rate":0.4,"role_pct_games":0.5,"mastery_stats":{"5":{"win_rate":0.5}}}
+]}

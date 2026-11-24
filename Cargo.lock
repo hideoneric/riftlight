@@ -4679,6 +4679,8 @@ dependencies = [
  "async-channel 2.5.0",
  "directories",
  "futures",
+ "image",
+ "reqwest",
  "rl-blitz",
  "rl-ddragon",
  "rl-lcu",

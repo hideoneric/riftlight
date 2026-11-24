@@ -42,6 +42,8 @@ toml = "1.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 base64 = "0.23"
+# Same version gpui uses, so the app builds it once.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 # Platform
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }

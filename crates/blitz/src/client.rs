@@ -6,13 +6,21 @@ use std::time::Duration;
 use serde::de::DeserializeOwned;
 
 use crate::cache::TtlCache;
+use crate::damage::{ChampionDamage, DAMAGE_COLUMNS, RawDamageRow, convert_damage};
 use crate::decode::{Ranking, StaticRefs, decode_build};
 use crate::error::{Error, Result};
+use crate::meta::{self, MetaQuery, MetaStats, MetaTable};
 use crate::model::{BlitzBuild, BuildKey, BuildTier, ChampionRoleStats, Queue, Role};
 use crate::raw::{Envelope, RawBuild, RawRoleStats};
 
 /// Base URL of the query endpoints the website calls.
 pub const DEFAULT_BASE_URL: &str = "https://data.v2.iesdev.com/api/v1/query_objects/prod/lol";
+
+/// Host of the pro match list the website's Pro Builds pages call.
+pub const DEFAULT_PRO_URL: &str = "https://lol.v2.iesdev.com";
+
+/// Host of the website's static JSON (augment names, champion insights).
+pub const DEFAULT_STATIC_URL: &str = "https://utils.iesdev.com/static/json";
 
 /// How long responses are reused. The website marks the same responses
 /// with `data-ttl="7200"`.
@@ -24,7 +32,7 @@ pub const CACHE_TTL: Duration = Duration::from_secs(2 * 60 * 60);
 pub const STATS_ERROR_BACKOFF: Duration = Duration::from_secs(2 * 60);
 
 /// Rank filter for champion stats in ranked queues; the website's default.
-const STATS_RANK: &str = "EMERALD+";
+pub(crate) const STATS_RANK: &str = "EMERALD+";
 
 const STATS_COLUMNS: &str = "champion_id,individual_position,patch,games,win_rate,pick_rate,\
 champion_ban_rate,champion_role_tier,role_pct_games,is_most_popular_role,total_num_games,\
@@ -43,11 +51,17 @@ pub struct BlitzClient {
     inner: Arc<Inner>,
 }
 
-struct Inner {
-    http: reqwest::Client,
-    base_url: String,
+pub(crate) struct Inner {
+    pub(crate) http: reqwest::Client,
+    pub(crate) base_url: String,
     builds: TtlCache<BuildKey, Arc<Vec<RawBuild>>, Error>,
     stats: TtlCache<Queue, Arc<Vec<ChampionRoleStats>>, Error>,
+    meta: TtlCache<MetaQuery, Arc<MetaStats>, Error>,
+    /// Responses of the champion page queries in `pages.rs`, by URL.
+    pub(crate) pages: TtlCache<String, Arc<serde_json::Value>, Error>,
+    pub(crate) pro_url: String,
+    pub(crate) static_url: String,
+    damage: TtlCache<Queue, Arc<Vec<ChampionDamage>>, Error>,
 }
 
 impl std::fmt::Debug for BlitzClient {
@@ -73,18 +87,34 @@ impl BlitzClient {
     /// are reused for [`STATS_ERROR_BACKOFF`] or `ttl`, whichever is
     /// shorter; failed build requests are not reused by later calls.
     pub fn with_options(base_url: &str, ttl: Duration) -> Result<Self> {
+        Self::with_hosts(base_url, DEFAULT_PRO_URL, DEFAULT_STATIC_URL, ttl)
+    }
+
+    /// A client whose data API, pro match and static JSON hosts are all
+    /// `base_url`, for a local test server.
+    pub fn with_single_host(base_url: &str) -> Result<Self> {
+        Self::with_hosts(base_url, base_url, base_url, CACHE_TTL)
+    }
+
+    fn with_hosts(base_url: &str, pro_url: &str, static_url: &str, ttl: Duration) -> Result<Self> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(10))
             .user_agent(USER_AGENT)
             .build()
             .map_err(|e| Error::Client(Arc::new(e)))?;
+        let trim = |url: &str| url.trim_end_matches('/').to_owned();
         Ok(Self {
             inner: Arc::new(Inner {
                 http,
-                base_url: base_url.trim_end_matches('/').to_owned(),
+                base_url: trim(base_url),
                 builds: TtlCache::new(ttl, Duration::ZERO),
                 stats: TtlCache::new(ttl, ttl.min(STATS_ERROR_BACKOFF)),
+                meta: TtlCache::new(ttl, ttl.min(STATS_ERROR_BACKOFF)),
+                pages: TtlCache::new(ttl, ttl.min(STATS_ERROR_BACKOFF)),
+                pro_url: trim(pro_url),
+                static_url: trim(static_url),
+                damage: TtlCache::new(ttl, ttl.min(STATS_ERROR_BACKOFF)),
             }),
         })
     }
@@ -191,6 +221,60 @@ impl BlitzClient {
             .await
     }
 
+    /// A champion stats table or tier list (see [`crate::meta`]): one
+    /// request per query, cached like [`Self::champion_stats`].
+    pub async fn meta_stats(&self, query: MetaQuery) -> Result<Arc<MetaStats>> {
+        let query = MetaQuery::new(query.table, query.rank, query.region);
+        self.inner
+            .meta
+            .get_or_fetch(query, || async move {
+                let (endpoint, params) = query.request();
+                let stats = match query.table {
+                    MetaTable::Ranked | MetaTable::Aram | MetaTable::Urf => {
+                        meta::convert_champions(query.table, self.query(endpoint, &params).await?)
+                    }
+                    MetaTable::Mastery => {
+                        meta::convert_mastery(self.query(endpoint, &params).await?)
+                    }
+                    MetaTable::Synergies { .. } => {
+                        meta::convert_synergies(self.query(endpoint, &params).await?)
+                    }
+                    MetaTable::Arena | MetaTable::ArenaTrios => {
+                        meta::convert_arena(self.query(endpoint, &params).await?)
+                    }
+                    MetaTable::AramMayhem => {
+                        meta::convert_mayhem(self.query(endpoint, &params).await?)
+                    }
+                    MetaTable::Classic => {
+                        meta::convert_classic(self.query(endpoint, &params).await?)
+                    }
+                };
+                Ok(Arc::new(stats))
+            })
+            .await
+    }
+
+    /// Damage split and last patch's win rate for every champion and role
+    /// in `queue`, plus the `ALL` row per champion: one request, cached like
+    /// [`Self::champion_stats`].
+    pub async fn champion_damage(&self, queue: Queue) -> Result<Arc<Vec<ChampionDamage>>> {
+        self.inner
+            .damage
+            .get_or_fetch(queue, || async move {
+                let mut params = vec![("queue_id", queue.api_value().to_owned())];
+                if queue == Queue::RankedSolo {
+                    params.push(("tier", STATS_RANK.to_owned()));
+                }
+                params.push(("region", "WORLD".to_owned()));
+                params.push(("columns", DAMAGE_COLUMNS.to_owned()));
+                let rows = self
+                    .query::<RawDamageRow>("champion_postmatch_stats", &params)
+                    .await?;
+                Ok(Arc::new(rows.into_iter().map(convert_damage).collect()))
+            })
+            .await
+    }
+
     /// One champion's rows from [`Self::champion_stats`]: per role, plus the
     /// combined row with `role: None`.
     pub async fn champion_role_stats(
@@ -217,7 +301,7 @@ impl BlitzClient {
 
     /// The smoothing prior for `key` from champion stats, or the default
     /// prior when stats are unavailable.
-    async fn ranking_for(&self, key: BuildKey) -> Ranking {
+    pub(crate) async fn ranking_for(&self, key: BuildKey) -> Ranking {
         let rows = match self.champion_role_stats(key.champion_id, key.queue).await {
             Ok(rows) => rows,
             Err(e) => {
@@ -234,15 +318,22 @@ impl BlitzClient {
             })
     }
 
-    async fn query<T: DeserializeOwned>(
+    pub(crate) fn inner(&self) -> &Inner {
+        &self.inner
+    }
+
+    pub(crate) async fn query<T: DeserializeOwned>(
         &self,
         endpoint: &str,
         params: &[(&str, String)],
     ) -> Result<Vec<T>> {
-        let url = url::Url::parse_with_params(
-            &format!("{}/{endpoint}", self.inner.base_url),
-            params.iter().map(|(k, v)| (*k, v.as_str())),
-        )
+        let base = format!("{}/{endpoint}", self.inner.base_url);
+        // Without parameters, `parse_with_params` would still add a "?".
+        let url = if params.is_empty() {
+            url::Url::parse(&base)
+        } else {
+            url::Url::parse_with_params(&base, params.iter().map(|(k, v)| (*k, v.as_str())))
+        }
         .map_err(|e| Error::Api {
             url: format!("{}/{endpoint}", self.inner.base_url),
             message: format!("invalid URL: {e}"),
@@ -290,7 +381,7 @@ fn api_message(error: Option<String>, message: Option<String>) -> String {
     }
 }
 
-fn convert_stats(r: RawRoleStats) -> ChampionRoleStats {
+pub(crate) fn convert_stats(r: RawRoleStats) -> ChampionRoleStats {
     ChampionRoleStats {
         champion_id: r.champion_id,
         role: Role::from_name(&r.individual_position),

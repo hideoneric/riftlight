@@ -1,13 +1,15 @@
-//! Content of the always-on-top overlay window (see `crate::overlay` for
-//! opening and closing it).
+//! Root view of an overlay window (see `crate::overlay` for opening and
+//! closing them). Every widget but the timer panel is drawn by
+//! `crate::views::overlay_widgets`; this file draws the timer panel.
 //!
-//! Layout (docs/UI_REFERENCE.md, "Overlays and timers"): one translucent
-//! panel filling the window with a header line and up to two sections.
+//! Timer panel layout (docs/UI_REFERENCE.md, "Overlays and timers"): one
+//! translucent panel filling the window with a header line and up to two
+//! sections.
 //!
 //! - The header shows a small "RIFTLIGHT" label and the game clock. It is
 //!   the window's drag handle (`Window::start_window_move` on Wayland and
-//!   X11, a caption area on Windows). A close button turns the overlay off
-//!   in the settings, which makes the shell close the window.
+//!   X11, a caption area on Windows). A close button turns both timer
+//!   settings off, which makes the shell close the window.
 //! - "Objectives" lists dragon or Elder, Baron, Herald, Voidgrubs and
 //!   Atakhan until they are gone for the game, plus inhibitors while they
 //!   respawn. Countdowns turn yellow under 30 s. When a timer reaches 0 the
@@ -27,8 +29,8 @@
 use std::collections::HashMap;
 
 use gpui::{
-    Context, Entity, IntoElement, MouseButton, Render, Subscription, Window, WindowControlArea,
-    div, prelude::*, px,
+    AnyElement, Context, Entity, IntoElement, MouseButton, Render, Subscription, Window,
+    WindowControlArea, div, image_cache, prelude::*, px, retain_all,
 };
 use rl_engine::Command;
 use rl_engine::live_client::models::Team;
@@ -39,6 +41,7 @@ use crate::assets::icons;
 use crate::components::{empty_state, icon, icon_button, scroll_container, tabular, tooltip};
 use crate::state::{AppState, Commands};
 use crate::theme;
+use crate::views::overlay_widgets::{Widget, render};
 
 /// How long a timer that reached 0 stays highlighted as "Up".
 const UP_HIGHLIGHT: Seconds = 10.0;
@@ -67,9 +70,12 @@ const COUNTDOWN_WIDTH: gpui::Pixels = px(68.);
 /// owner as well; for monsters `team_side` is the last killer and changes.
 type TimerKey = (ObjectiveKind, Option<Team>);
 
-/// Root view of the overlay window.
+/// Root view of an overlay window.
 pub struct OverlayView {
     state: Entity<AppState>,
+    widget: Widget,
+    /// The mouse is over the window (shows the benchmark box controls).
+    hovered: bool,
     _observe: Subscription,
     /// Game time at which each objective was last due to (re)spawn, so a
     /// timer that just reached 0 can stay highlighted after the tracker
@@ -80,11 +86,13 @@ pub struct OverlayView {
 }
 
 impl OverlayView {
-    /// Creates the view. Called by `crate::overlay::open`.
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    /// Creates the view of `widget`. Called by `crate::overlay::sync`.
+    pub fn new(state: Entity<AppState>, widget: Widget, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
         Self {
             state,
+            widget,
+            hovered: false,
             _observe,
             due: HashMap::new(),
             last_game_time: None,
@@ -115,9 +123,42 @@ impl OverlayView {
 
 impl Render for OverlayView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Own image cache: the window's images are freed when it closes,
+        // instead of staying in gpui's default cache for the app's life.
+        image_cache(retain_all("overlay-images"))
+            .size_full()
+            .child(self.content(cx))
+    }
+}
+
+impl OverlayView {
+    fn content(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.widget != Widget::Timers {
+            let state = self.state.read(cx);
+            let unlocked = state.overlay_ui.unlocked;
+            let body = render(self.widget, state, &self.state, self.hovered);
+            return div()
+                .id("overlay-widget")
+                .size_full()
+                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                    this.hovered = *hovered;
+                    cx.notify();
+                }))
+                .when(unlocked, |d| {
+                    d.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+                })
+                .child(body)
+                .into_any_element();
+        }
         let close = cx.listener(|this, _, _, cx| {
             this.state.update(cx, |state, cx| {
-                state.update_settings(|s| s.overlay.enabled = false, cx);
+                state.update_settings(
+                    |s| {
+                        s.overlay.objective_timers = false;
+                        s.overlay.camp_timers = false;
+                    },
+                    cx,
+                );
             });
         });
 
@@ -125,7 +166,8 @@ impl Render for OverlayView {
         let settings = &state.settings.overlay;
         let Some(live) = &state.live_game else {
             self.reset();
-            return panel(header(None, close), empty_state("Waiting for a game"));
+            return panel(header(None, close), empty_state("Waiting for a game"))
+                .into_any_element();
         };
 
         let game = &live.data.game_data;
@@ -160,7 +202,7 @@ impl Render for OverlayView {
             body
         };
 
-        panel(header(Some(now), close), body)
+        panel(header(Some(now), close), body).into_any_element()
     }
 }
 

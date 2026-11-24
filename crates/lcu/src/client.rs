@@ -11,9 +11,9 @@ use serde::de::DeserializeOwned;
 use crate::discovery::Credentials;
 use crate::error::{LcuError, Result};
 use crate::models::{
-    ChampSelectSession, EogStatsBlock, GameflowPhase, GameflowSession, ItemSets, Lobby,
-    MatchHistory, MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck,
-    Summoner,
+    ActionPatch, ChampSelectSession, ChampionMastery, ChatConversation, ChatMessage, EogStatsBlock,
+    GameTimeline, GameflowPhase, GameflowSession, ItemSets, Lobby, MatchHistory, MatchHistoryGame,
+    MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck, Summoner,
 };
 
 /// The only host the client talks to.
@@ -217,6 +217,80 @@ impl LcuClient {
             .await
     }
 
+    /// Champions the local player may pick right now (in ARAM, the rolled
+    /// choices).
+    pub async fn pickable_champion_ids(&self) -> Result<Vec<i64>> {
+        self.get("/lol-champ-select/v1/pickable-champion-ids").await
+    }
+
+    /// Hovers `champion_id` in a champ select action of the local player
+    /// (a ban or pick). The client shows it as the player's intent.
+    pub async fn hover_champ_select_action(&self, action_id: i64, champion_id: i64) -> Result<()> {
+        self.patch(
+            &format!("/lol-champ-select/v1/session/actions/{action_id}"),
+            &ActionPatch { champion_id },
+        )
+        .await
+    }
+
+    /// Locks in the hovered champion of an action that is in progress.
+    pub async fn complete_champ_select_action(&self, action_id: i64) -> Result<()> {
+        self.send(
+            Method::POST,
+            &format!("/lol-champ-select/v1/session/actions/{action_id}/complete"),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Takes a champion from the ARAM bench.
+    pub async fn bench_swap(&self, champion_id: i64) -> Result<()> {
+        self.send(
+            Method::POST,
+            &format!("/lol-champ-select/v1/session/bench/swap/{champion_id}"),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Asks a teammate to trade champions (`trades[].id` of the session).
+    pub async fn request_trade(&self, trade_id: i64) -> Result<()> {
+        self.send(
+            Method::POST,
+            &format!("/lol-champ-select/v1/session/trades/{trade_id}/request"),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
+    // ------------------------------------------------------------ chat
+
+    /// Open chat conversations, including the champ select room.
+    pub async fn chat_conversations(&self) -> Result<Vec<ChatConversation>> {
+        self.get("/lol-chat/v1/conversations").await
+    }
+
+    /// Sends a chat message to a conversation.
+    pub async fn send_chat_message(&self, conversation_id: &str, body: &str) -> Result<()> {
+        let message = ChatMessage {
+            body: body.to_owned(),
+            kind: "chat",
+        };
+        self.send_json(
+            Method::POST,
+            &format!(
+                "/lol-chat/v1/conversations/{}/messages",
+                encode_segment(conversation_id)
+            ),
+            &message,
+        )
+        .await
+        .map(drop)
+    }
+
     // ------------------------------------------------------------ ready check
 
     /// Ready check state, `None` when no ready check is running.
@@ -308,6 +382,16 @@ impl LcuClient {
         .await
     }
 
+    // ------------------------------------------------------------ mastery
+
+    /// Champion mastery of any player by summoner id.
+    pub async fn champion_masteries(&self, summoner_id: u64) -> Result<Vec<ChampionMastery>> {
+        self.get(&format!(
+            "/lol-collections/v1/inventories/{summoner_id}/champion-mastery"
+        ))
+        .await
+    }
+
     // ------------------------------------------------------------ match history
 
     /// Match history of a player, games `beg..=end` (newest first, 0-based).
@@ -321,6 +405,20 @@ impl LcuClient {
     }
 
     // ------------------------------------------------------------ end of game, lobby
+
+    /// `GET /lol-match-history/v1/games/{gameId}`: a full game with every
+    /// participant's stats and both teams.
+    pub async fn game(&self, game_id: u64) -> Result<MatchHistoryGame> {
+        self.get(&format!("/lol-match-history/v1/games/{game_id}"))
+            .await
+    }
+
+    /// `GET /lol-match-history/v1/game-timelines/{gameId}`: per-minute
+    /// frames and events of a game.
+    pub async fn game_timeline(&self, game_id: u64) -> Result<GameTimeline> {
+        self.get(&format!("/lol-match-history/v1/game-timelines/{game_id}"))
+            .await
+    }
 
     /// End of game stats of the last game, `None` when there are none.
     pub async fn eog_stats_block(&self) -> Result<Option<EogStatsBlock>> {

@@ -5,6 +5,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use crate::client::{DEFAULT_BASE_URL, fetch_bytes};
+
+/// ARAM Mayhem and Arena augment icon folders on CommunityDragon.
+const MAYHEM_ICONS: &str = "/assets/ux/kiwi/augments/icons/";
+const ARENA_ICONS: &str = "/assets/ux/cherry/augments/icons/";
+
+/// CommunityDragon's raw file host, for [`ImageKind::CommunityDragon`].
+pub const COMMUNITY_DRAGON_URL: &str = "https://raw.communitydragon.org";
 use crate::error::{Error, Result};
 use crate::fs_util::{validate_relative_name, write_atomic};
 
@@ -24,6 +31,21 @@ pub enum ImageKind {
     /// Rune or stat shard icon. The name is the `icon` path from
     /// `runesReforged.json`, served unversioned from `/cdn/img/`.
     Rune,
+    /// A file from CommunityDragon's unversioned game assets (augment
+    /// icons). The name is the path under `latest/game/`, for example
+    /// `assets/ux/cherry/augments/icons/<icon>.png`.
+    CommunityDragon,
+    /// A file from the League client's UI assets on CommunityDragon
+    /// (position icons, ranked crests). The name is the path under
+    /// `latest/plugins/`, for example
+    /// `rcp-fe-lol-champ-select/global/default/svg/position-top.svg`.
+    ClientAsset,
+    /// Loading screen art of a champion's base skin, `<Champion.id>_0.jpg`,
+    /// served unversioned from `/cdn/img/champion/loading/`.
+    ChampionLoading,
+    /// Splash art of a champion's base skin, `<Champion.id>_0.jpg`, served
+    /// unversioned from `/cdn/img/champion/splash/`.
+    ChampionSplash,
 }
 
 impl ImageKind {
@@ -36,6 +58,10 @@ impl ImageKind {
             Self::Passive => "passive",
             Self::ProfileIcon => "profileicon",
             Self::Rune => "rune",
+            Self::CommunityDragon => "cdragon",
+            Self::ClientAsset => "cdragon-plugins",
+            Self::ChampionLoading => "champion/loading",
+            Self::ChampionSplash => "champion/splash",
         }
     }
 }
@@ -50,6 +76,7 @@ impl ImageKind {
 pub struct ImageCache {
     http: reqwest::Client,
     base_url: String,
+    cdragon_url: String,
     dir: PathBuf,
     version: String,
     in_flight: Arc<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>>,
@@ -81,18 +108,27 @@ impl ImageCache {
         dir: PathBuf,
         version: String,
     ) -> Self {
+        // A test server stands in for both hosts.
+        let cdragon_url = if base_url == DEFAULT_BASE_URL {
+            COMMUNITY_DRAGON_URL.to_owned()
+        } else {
+            base_url.clone()
+        };
         Self {
             http,
             base_url,
+            cdragon_url,
             dir,
             version,
             in_flight: Arc::default(),
         }
     }
 
-    /// Points the cache at another host. Used by tests.
+    /// Points the cache at another host, for Data Dragon and
+    /// CommunityDragon files alike. Used by tests.
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into().trim_end_matches('/').to_owned();
+        self.cdragon_url = self.base_url.clone();
         self
     }
 
@@ -124,7 +160,17 @@ impl ImageCache {
                 Ok(())
             } else {
                 tracing::debug!(%url, "downloading image");
-                match fetch_bytes(&self.http, &url).await {
+                let mut fetched = fetch_bytes(&self.http, &url).await;
+                // ARAM Mayhem reuses many Arena augment icons, which
+                // CommunityDragon keeps only in the Arena folder.
+                if fetched.is_err()
+                    && kind == ImageKind::CommunityDragon
+                    && url.contains(MAYHEM_ICONS)
+                {
+                    let fallback = url.replace(MAYHEM_ICONS, ARENA_ICONS);
+                    fetched = fetch_bytes(&self.http, &fallback).await;
+                }
+                match fetched {
                     Ok(bytes) => write_atomic(&path, &bytes).await,
                     Err(e) => Err(e),
                 }
@@ -151,6 +197,24 @@ impl ImageCache {
 
     /// Local path and CDN URL for an image.
     fn locate(&self, kind: ImageKind, name: &str) -> Result<(PathBuf, String)> {
+        if kind == ImageKind::CommunityDragon {
+            validate_relative_name(name, true)?;
+            let path = self.dir.join(kind.dir()).join(name);
+            let url = format!("{}/latest/game/{name}", self.cdragon_url);
+            return Ok((path, url));
+        }
+        if kind == ImageKind::ClientAsset {
+            validate_relative_name(name, true)?;
+            let path = self.dir.join(kind.dir()).join(name);
+            let url = format!("{}/latest/plugins/{name}", self.cdragon_url);
+            return Ok((path, url));
+        }
+        if matches!(kind, ImageKind::ChampionLoading | ImageKind::ChampionSplash) {
+            validate_relative_name(name, false)?;
+            let path = self.dir.join(kind.dir().replace('/', "-")).join(name);
+            let url = format!("{}/cdn/img/{}/{name}", self.base_url, kind.dir());
+            return Ok((path, url));
+        }
         if kind == ImageKind::Rune {
             validate_relative_name(name, true)?;
             let path = self.dir.join(kind.dir()).join(name);

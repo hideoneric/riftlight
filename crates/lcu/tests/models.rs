@@ -245,3 +245,117 @@ fn wamp_messages() {
     let rc: ReadyCheck = events[2].data_as().unwrap();
     assert_eq!(rc.state, "InProgress");
 }
+
+#[test]
+fn aram_session_bench_and_trades() {
+    let s: ChampSelectSession = parse("champ_select_aram.json");
+    assert_eq!(s.queue_id, Some(450));
+    assert!(s.bench_enabled);
+    assert_eq!(s.bench_champion_ids, vec![22, 99, 412]);
+    assert!(s.bench_champions.is_empty());
+    assert_eq!(s.rerolls_remaining, 1);
+    assert_eq!(s.trades.len(), 2);
+    assert_eq!(
+        (
+            s.trades[0].id,
+            s.trades[0].cell_id,
+            s.trades[0].state.as_str()
+        ),
+        (3, 1, "AVAILABLE")
+    );
+}
+
+#[test]
+fn chat_conversations() {
+    let list: Vec<ChatConversation> = parse("chat_conversations.json");
+    assert_eq!(list.len(), 2);
+    let room = list
+        .iter()
+        .find(|c| c.kind == ChatConversation::CHAMP_SELECT)
+        .expect("champ select room");
+    assert_eq!(room.id, "c1-7212300001@champ-select.pvp.net");
+}
+
+#[test]
+fn chat_message_and_action_bodies() {
+    let message = ChatMessage {
+        body: "Team damage: 60% AD".to_owned(),
+        kind: "chat",
+    };
+    assert_eq!(
+        serde_json::to_string(&message).unwrap(),
+        r#"{"body":"Team damage: 60% AD","type":"chat"}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&ActionPatch { champion_id: 64 }).unwrap(),
+        r#"{"championId":64}"#
+    );
+}
+
+#[test]
+fn gameflow_session_in_game_players() {
+    let s: GameflowSession = parse("gameflow_session_in_game.json");
+    let (one, two) = s.game_data.players();
+    assert_eq!(one.len(), 3, "the string entry is skipped");
+    assert_eq!(one[0].puuid, "puuid-ally-1");
+    assert_eq!(one[0].summoner_id, 1001);
+    assert_eq!(one[0].summoner_name, "Quiet Lantern");
+    assert_eq!(one[0].selected_position, "TOP");
+    assert_eq!(one[1].game_name, "Paper Comet");
+    assert_eq!(one[1].tag_line, "EUW");
+    assert_eq!(two[0].team_participant_id, Some(21));
+    assert_eq!(two[1].team_participant_id, Some(21));
+    assert_eq!(two[1].champion_id, 412);
+}
+
+#[test]
+fn champion_mastery() {
+    let m: Vec<ChampionMastery> = parse("champion_mastery.json");
+    assert_eq!(m.len(), 2);
+    assert_eq!(m[0].champion_id, 122);
+    assert_eq!(m[0].champion_level, 12);
+    assert_eq!(m[1].champion_points, 22_000);
+}
+
+#[test]
+fn full_game() {
+    let g: MatchHistoryGame = parse("game.json");
+    assert_eq!(g.game_id, 7_300_000_042);
+    assert_eq!(g.queue_id, 1700);
+    assert_eq!(g.participants.len(), 2);
+    let me = g.participant_by_puuid("test-puuid-0001").unwrap();
+    assert_eq!(me.stats.gold_spent, 14_900);
+    assert_eq!(me.stats.physical_damage_dealt_to_champions, 36_000);
+    assert_eq!(me.stats.time_ccing_others, 14);
+    assert_eq!(me.stats.augments(), [101, 205]);
+    assert_eq!(
+        (me.stats.player_subteam_id, me.stats.subteam_placement),
+        (3, 5)
+    );
+    let other = g.participant_by_puuid("test-puuid-0002").unwrap();
+    assert_eq!(other.stats.augments(), Vec::<i64>::new());
+    assert!(!g.teams[0].won());
+    assert!(g.teams[1].won());
+    assert_eq!(g.teams[0].bans[0].champion_id, 266);
+    assert_eq!(g.teams[1].baron_kills, 1);
+}
+
+#[test]
+fn game_timeline() {
+    let t: GameTimeline = parse("game_timeline.json");
+    assert_eq!(t.frames.len(), 2);
+    let first = &t.frames[0].participant_frames["1"];
+    assert_eq!(
+        first.position.as_ref().map(|p| (p.x, p.y)),
+        Some((560, 560))
+    );
+    let minute = &t.frames[1];
+    assert_eq!(minute.participant_frames["1"].minions_killed, 4);
+    assert!(minute.participant_frames["1"].position.is_none());
+    let kill = &minute.events[1];
+    assert_eq!(kill.kind, "CHAMPION_KILL");
+    assert_eq!((kill.killer_id, kill.victim_id), (2, 1));
+    assert_eq!(kill.assisting_participant_ids, [3]);
+    assert_eq!(minute.events[2].building_type, "TOWER_BUILDING");
+    assert_eq!(minute.events[3].kind, "SOME_NEW_EVENT");
+}

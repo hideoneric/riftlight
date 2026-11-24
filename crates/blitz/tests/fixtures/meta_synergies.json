@@ -1,0 +1,4 @@
+{"data":[
+{"champion_id":498,"ally_champion_id":53,"individual_position":"BOTTOM","ally_individual_position":"UTILITY","patch":"16.23","synergy_tier":1,"win_rate":0.561,"games":3324},
+{"champion_id":222,"ally_champion_id":89,"individual_position":"BOTTOM","ally_individual_position":"UTILITY","patch":"16.23","synergy_tier":"3","win_rate":0.5,"games":"2600"}
+]}

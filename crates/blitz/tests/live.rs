@@ -204,3 +204,190 @@ async fn live_exclusive_items_and_keystones() {
         }
     }
 }
+
+/// Every stats table and tier list parses and, except URF (only on while
+/// the mode is in rotation), has rows. Nine data API requests.
+#[tokio::test]
+#[ignore = "network: hits blitz.gg's data API"]
+async fn live_meta_tables() {
+    use rl_blitz::{MetaQuery, MetaTable, RankFilter, StatsRegion};
+    let client = BlitzClient::new().expect("client");
+    let tables = [
+        MetaTable::Ranked,
+        MetaTable::Aram,
+        MetaTable::Urf,
+        MetaTable::Mastery,
+        MetaTable::Synergies {
+            role: Role::Bottom,
+            ally: Role::Utility,
+        },
+        MetaTable::Arena,
+        MetaTable::ArenaTrios,
+        MetaTable::AramMayhem,
+        MetaTable::Classic,
+    ];
+    for table in tables {
+        let query = MetaQuery::new(table, RankFilter::EmeraldPlus, StatsRegion::World);
+        let stats = client.meta_stats(query).await.expect("table");
+        println!(
+            "{table:?}: {} rows, patch {:?}",
+            stats.rows.len(),
+            stats.patch
+        );
+        if table != MetaTable::Urf {
+            assert!(!stats.rows.is_empty(), "{table:?} is empty");
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "network: hits blitz.gg's data API, its static JSON, the pro match list and Data Dragon"]
+async fn live_champion_page_queries() {
+    use rl_blitz::{AugmentMode, BuildFilter};
+    let client = BlitzClient::new().expect("client");
+    let refs = static_refs().await;
+    let kat = 55;
+    let stats = client
+        .page_stats(kat, Queue::RankedSolo)
+        .await
+        .expect("stats");
+    let mid = stats
+        .iter()
+        .find(|s| s.stats.role == Some(Role::Middle))
+        .expect("mid row");
+    println!(
+        "stats mid: wr {:.3} lane {:?} prev {:?} damage {:?}",
+        mid.stats.win_rate,
+        mid.lane_win_rate,
+        mid.previous,
+        mid.damage.and_then(|d| d.shares())
+    );
+    assert!(mid.damage.is_some());
+    let matchups = client.matchups(kat, Role::Middle).await.expect("matchups");
+    println!("matchups: {} first {:?}", matchups.len(), matchups.first());
+    assert!(!matchups.is_empty());
+    let synergies = client
+        .synergies(kat, Role::Middle, Role::Jungle)
+        .await
+        .expect("synergies");
+    println!(
+        "synergies: {} first {:?}",
+        synergies.len(),
+        synergies.first()
+    );
+    assert!(!synergies.is_empty());
+    let otps = client.otp_players(kat, Role::Middle).await.expect("otp");
+    println!("otp players: {} first {:?}", otps.len(), otps.first());
+    assert!(!otps.is_empty());
+    let items = client.item_stats(kat, Role::Middle).await.expect("items");
+    println!("item stats: {} first {:?}", items.len(), items.first());
+    assert!(!items.is_empty());
+    let pros = client
+        .pro_matches(kat, Some(Role::Middle))
+        .await
+        .expect("pro");
+    println!(
+        "pro matches: {} first {:?}",
+        pros.len(),
+        pros.first()
+            .map(|p| (&p.player, &p.team, p.kills, p.opponent_id))
+    );
+    let arena = client
+        .arena_champion(kat)
+        .await
+        .expect("arena")
+        .expect("arena row");
+    println!(
+        "arena: games {} place {:.2} augments {} items {} skills {:?}",
+        arena.games,
+        arena.avg_place,
+        arena.augments.len(),
+        arena.items.len(),
+        arena.skill_order
+    );
+    let mayhem = client
+        .mayhem_champion(kat)
+        .await
+        .expect("mayhem")
+        .expect("mayhem row");
+    println!(
+        "mayhem: {} augments, best {:?}",
+        mayhem.augments.len(),
+        mayhem.augments.first()
+    );
+    let augments = client
+        .augments(AugmentMode::AramMayhem, &mayhem.patch)
+        .await
+        .expect("augments");
+    println!(
+        "mayhem augments: {} first {:?}",
+        augments.len(),
+        augments
+            .first()
+            .map(|a| (&a.name, a.rarity, a.icon_path(AugmentMode::AramMayhem)))
+    );
+    assert!(!augments.is_empty());
+    let insights = client
+        .champion_insights(kat)
+        .await
+        .expect("insights")
+        .expect("kat");
+    println!("insights: {:?}", insights.insights.first());
+    let classic = client.classic_builds(kat).await.expect("classic");
+    println!("classic: {} first {:?}", classic.len(), classic.first());
+    let key = BuildKey::new(
+        kat,
+        Some(Role::Middle),
+        Queue::RankedSolo,
+        BuildTier::Standard,
+    );
+    let otp_builds = client
+        .page_builds(
+            key,
+            BuildFilter {
+                otp: true,
+                vs: None,
+            },
+            &refs,
+        )
+        .await
+        .expect("otp builds");
+    println!(
+        "otp builds: {} first players {:?}",
+        otp_builds.len(),
+        otp_builds
+            .first()
+            .map(|b| b.players.iter().take(2).collect::<Vec<_>>())
+    );
+    let builds = client
+        .page_builds(key, BuildFilter::default(), &refs)
+        .await
+        .expect("builds");
+    let first = builds.first().expect("a build");
+    println!(
+        "builds: {} keystones {:?} spells {:?} skill {:?} paths {} after {}",
+        builds.len(),
+        first
+            .options
+            .keystones
+            .iter()
+            .map(|k| (k.keystone_id, k.sample.games, k.page.is_some()))
+            .collect::<Vec<_>>(),
+        first.options.spells,
+        first.options.skill_order,
+        first.options.core_paths.len(),
+        first.options.after_core.len()
+    );
+    let vs = client
+        .page_builds(
+            key,
+            BuildFilter {
+                otp: false,
+                vs: Some(matchups[0].opponent_id),
+            },
+            &refs,
+        )
+        .await
+        .expect("matchup builds");
+    println!("matchup builds: {}", vs.len());
+}

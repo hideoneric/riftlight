@@ -3,116 +3,226 @@
 //! gpui loads `svg()` paths through the [`AssetSource`] given to
 //! `Application::with_assets`. Riftlight's icons are original line icons in
 //! `crates/app/assets/icons/`, embedded with `include_bytes!`. Use the
-//! constants in [`icons`] instead of writing paths by hand.
+//! constants in [`icons`] instead of writing paths by hand. To add an icon,
+//! put the SVG in that folder and add one line to the `icons!` list below.
 
 use std::borrow::Cow;
 
 use gpui::{AssetSource, Result, SharedString};
 
-/// Paths of the embedded icons, for `svg().path(..)`.
-pub mod icons {
-    /// Home (profile).
-    pub const HOME: &str = "icons/home.svg";
-    /// Champion select.
-    pub const SWORDS: &str = "icons/swords.svg";
-    /// Champions and tier list.
-    pub const GRID: &str = "icons/grid.svg";
-    /// Live game.
-    pub const RADAR: &str = "icons/radar.svg";
-    /// Summoner search.
-    pub const SEARCH: &str = "icons/search.svg";
-    /// Settings.
-    pub const GEAR: &str = "icons/gear.svg";
-    /// Back.
-    pub const CHEVRON_LEFT: &str = "icons/chevron-left.svg";
-    /// Forward.
-    pub const CHEVRON_RIGHT: &str = "icons/chevron-right.svg";
-    /// Close (window control, toast dismiss).
-    pub const CLOSE: &str = "icons/close.svg";
-    /// Minimize window.
-    pub const MINIMIZE: &str = "icons/minimize.svg";
-    /// Maximize or restore window.
-    pub const MAXIMIZE: &str = "icons/maximize.svg";
-    /// Riftlight app mark.
-    pub const LOGO: &str = "icons/logo.svg";
-    /// Dropdown caret.
-    pub const CARET_DOWN: &str = "icons/caret-down.svg";
-    /// Copy link.
-    pub const LINK: &str = "icons/link.svg";
-    /// Top lane.
-    pub const ROLE_TOP: &str = "icons/role-top.svg";
-    /// Jungle.
-    pub const ROLE_JUNGLE: &str = "icons/role-jungle.svg";
-    /// Mid lane.
-    pub const ROLE_MID: &str = "icons/role-mid.svg";
-    /// Bot lane.
-    pub const ROLE_BOT: &str = "icons/role-bot.svg";
-    /// Support.
-    pub const ROLE_SUPPORT: &str = "icons/role-support.svg";
+/// Declares the icon constants and the embedded file table in one list.
+macro_rules! icons {
+    ($($(#[$doc:meta])* $name:ident => $file:literal,)*) => {
+        /// Paths of the embedded icons, for `svg().path(..)`. Not every
+        /// icon is in use at all times.
+        #[allow(dead_code)]
+        pub mod icons {
+            $($(#[$doc])* pub const $name: &str = concat!("icons/", $file);)*
+        }
+
+        const FILES: &[(&str, &[u8])] = &[
+            $((concat!("icons/", $file), include_bytes!(concat!("../assets/icons/", $file))),)*
+        ];
+    };
 }
 
-/// Every embedded file, by asset path.
-const FILES: &[(&str, &[u8])] = &[
-    (icons::HOME, include_bytes!("../assets/icons/home.svg")),
-    (icons::SWORDS, include_bytes!("../assets/icons/swords.svg")),
-    (icons::GRID, include_bytes!("../assets/icons/grid.svg")),
-    (icons::RADAR, include_bytes!("../assets/icons/radar.svg")),
-    (icons::SEARCH, include_bytes!("../assets/icons/search.svg")),
-    (icons::GEAR, include_bytes!("../assets/icons/gear.svg")),
-    (
-        icons::CHEVRON_LEFT,
-        include_bytes!("../assets/icons/chevron-left.svg"),
-    ),
-    (
-        icons::CHEVRON_RIGHT,
-        include_bytes!("../assets/icons/chevron-right.svg"),
-    ),
-    (icons::CLOSE, include_bytes!("../assets/icons/close.svg")),
-    (
-        icons::MINIMIZE,
-        include_bytes!("../assets/icons/minimize.svg"),
-    ),
-    (
-        icons::MAXIMIZE,
-        include_bytes!("../assets/icons/maximize.svg"),
-    ),
-    (icons::LOGO, include_bytes!("../assets/icons/logo.svg")),
-    (
-        icons::CARET_DOWN,
-        include_bytes!("../assets/icons/caret-down.svg"),
-    ),
-    (icons::LINK, include_bytes!("../assets/icons/link.svg")),
-    (
-        icons::ROLE_TOP,
-        include_bytes!("../assets/icons/role-top.svg"),
-    ),
-    (
-        icons::ROLE_JUNGLE,
-        include_bytes!("../assets/icons/role-jungle.svg"),
-    ),
-    (
-        icons::ROLE_MID,
-        include_bytes!("../assets/icons/role-mid.svg"),
-    ),
-    (
-        icons::ROLE_BOT,
-        include_bytes!("../assets/icons/role-bot.svg"),
-    ),
-    (
-        icons::ROLE_SUPPORT,
-        include_bytes!("../assets/icons/role-support.svg"),
-    ),
-];
+icons! {
+    /// Home (profile).
+    HOME => "home.svg",
+    /// Champion select.
+    SWORDS => "swords.svg",
+    /// Champions and tier list.
+    GRID => "grid.svg",
+    /// Live game.
+    RADAR => "radar.svg",
+    /// Search.
+    SEARCH => "search.svg",
+    /// Settings.
+    GEAR => "gear.svg",
+    /// Back.
+    CHEVRON_LEFT => "chevron-left.svg",
+    /// Forward.
+    CHEVRON_RIGHT => "chevron-right.svg",
+    /// Close.
+    CLOSE => "close.svg",
+    /// Window close, a 1px cross for the title bar.
+    CLOSE_THIN => "close-thin.svg",
+    /// The overlay switch in the nav row: a screen between two side bars.
+    OVERLAY_TOGGLE => "overlay-toggle.svg",
+    /// Window minimize.
+    MINIMIZE => "minimize.svg",
+    /// Window maximize.
+    MAXIMIZE => "maximize.svg",
+    /// Riftlight's mark.
+    LOGO => "logo.svg",
+    /// Dropdown caret.
+    CARET_DOWN => "caret-down.svg",
+    /// Copy link.
+    LINK => "link.svg",
+    /// Top lane.
+    ROLE_TOP => "role-top.svg",
+    /// Jungle.
+    ROLE_JUNGLE => "role-jungle.svg",
+    /// Mid lane.
+    ROLE_MID => "role-mid.svg",
+    /// Bot lane.
+    ROLE_BOT => "role-bot.svg",
+    /// Support.
+    ROLE_SUPPORT => "role-support.svg",
+    /// Reload.
+    REFRESH => "refresh.svg",
+    /// Language picker.
+    LANGUAGE => "language.svg",
+    /// Bug report.
+    BUG => "bug.svg",
+    /// Changelog.
+    CHANGELOG => "changelog.svg",
+    /// League Classic rune slot (filled hexagon).
+    HEXAGON => "hexagon.svg",
+    /// Augment tier badge (filled shield).
+    SHIELD_SOLID => "shield-solid.svg",
+    /// Video play button.
+    PLAY => "play.svg",
+    /// Fame and Superstar Rank.
+    STAR => "star.svg",
+    /// Augment pages.
+    DIAMOND => "diamond.svg",
+    /// Article pages.
+    ARTICLE => "article.svg",
+    /// League Classic pages.
+    COLUMNS => "columns.svg",
+    /// Up and down chevrons (switcher).
+    CHEVRONS_UP_DOWN => "chevrons-up-down.svg",
+    /// League of Legends glyph, drawn on a filled badge.
+    GAME_LEAGUE => "game-league.svg",
+    /// Overlay layer toggle.
+    LAYERS => "layers.svg",
+    /// Account.
+    USER => "user.svg",
+    /// Selected option.
+    CHECK => "check.svg",
+    /// Show details.
+    EYE => "eye.svg",
+    /// Open a folder.
+    FOLDER => "folder.svg",
+    /// Add an entry.
+    PLUS => "plus.svg",
+    /// Step up (number input).
+    CARET_UP => "caret-up.svg",
+    /// Source code, project page.
+    CODE => "code.svg",
+    ROLE_ALL => "role-all.svg",
+    GLOBE => "globe.svg",
+    CHEVRON_UP => "chevron-up.svg",
+    /// Overlay marker over a HUD slot (skill order, trinket reminder).
+    CHEVRON_DOWN_WIDE => "chevron-down-wide.svg",
+    TIER_SHIELD => "tier-shield.svg",
+    /// Dark outline drawn under [`TIER_SHIELD`].
+    TIER_SHIELD_OUTLINE => "tier-shield-outline.svg",
+    /// Tier shield under 28px, with a thinner outline and gap.
+    TIER_SHIELD_SMALL => "tier-shield-small.svg",
+    /// Dark outline drawn under [`TIER_SHIELD_SMALL`].
+    TIER_SHIELD_SMALL_OUTLINE => "tier-shield-small-outline.svg",
+    MODE_RIFT => "mode-rift.svg",
+    MODE_BRIDGE => "mode-bridge.svg",
+    MODE_URF => "mode-urf.svg",
+    MODE_ARENA => "mode-arena.svg",
+    MODE_CLASSIC => "mode-classic.svg",
+    /// One-trick builds.
+    CROWN => "crown.svg",
+    CS_SPARKLES => "cs-sparkles.svg",
+    CS_BUILDS => "cs-builds.svg",
+    CS_RING => "cs-ring.svg",
+    CS_MOUSE_LEFT => "cs-mouse-left.svg",
+    CS_MOUSE_RIGHT => "cs-mouse-right.svg",
+    CS_MOUSE => "cs-mouse.svg",
+    CS_LOCK => "cs-lock.svg",
+    CS_HOURGLASS => "cs-hourglass.svg",
+    CS_STAR => "cs-star.svg",
+    CS_TREND => "cs-trend.svg",
+    CS_SHIELD => "cs-shield.svg",
+    CS_USERS => "cs-users.svg",
+    CS_CLIMB => "cs-climb.svg",
+    CS_HELMET => "cs-helmet.svg",
+    CS_CHECK => "cs-check.svg",
+    CS_BADGE => "cs-badge.svg",
+    CS_PLUS => "cs-plus.svg",
+    CS_SWAP => "cs-swap.svg",
+    CS_BAN => "cs-ban.svg",
+    CS_WINGS => "cs-wings.svg",
+    /// Rank crest above live game player cards, tinted by tier.
+    RANK_CREST => "rank-crest.svg",
+    /// Unlocked padlock (overlay position).
+    LOCK_OPEN => "lock-open.svg",
+    /// Solid left-pointing triangle (gold lead marker).
+    ARROW_LEFT => "arrow-left.svg",
+    /// Solid right-pointing triangle (gold lead marker).
+    ARROW_RIGHT => "arrow-right.svg",
+    /// Builds panel badge.
+    BUILDS => "builds.svg",
+    /// Epic monster (objective alert).
+    OBJECTIVE => "objective.svg",
+    /// Closed padlock (overlay position locked).
+    LOCK => "lock.svg",
+    /// Double chevron (skill order overlay).
+    LEVEL_UP => "level-up.svg",
+    /// Badge: performance rank.
+    MEDAL => "medal.svg",
+    /// Badge: most damage.
+    FLAME => "flame.svg",
+    /// Badge: most gold.
+    COIN => "coin.svg",
+    /// Badge: most CS.
+    WHEAT => "wheat.svg",
+    /// Badge: deathless or most damage taken; armor stat.
+    SHIELD => "shield.svg",
+    /// Health stat.
+    HEART => "heart.svg",
+    /// Combat analysis and damage stat.
+    COMBAT => "combat.svg",
+    /// Farming analysis.
+    SPROUT => "sprout.svg",
+    /// Warning triangle.
+    TRIANGLE => "triangle.svg",
+    /// Turrets destroyed.
+    TOWER => "tower.svg",
+    /// Dragons slain.
+    DRAGON => "dragon.svg",
+    /// Barons slain.
+    BARON => "baron.svg",
+    /// Inhibitor (stand-in until Riot's sprite is downloaded).
+    INHIBITOR => "inhibitor.svg",
+    /// More information (tooltip trigger).
+    INFO => "info.svg",
+    /// Match badge glyphs, drawn inside a round medal.
+    BADGE_RANK => "badge-rank.svg",
+    BADGE_MULTIKILL => "badge-multikill.svg",
+    BADGE_GOLD => "badge-gold.svg",
+    BADGE_CS => "badge-cs.svg",
+    BADGE_DAMAGE => "badge-damage.svg",
+    BADGE_DEATHLESS => "badge-deathless.svg",
+    BADGE_TANK => "badge-tank.svg",
+    BADGE_FIRST_BLOOD => "badge-firstblood.svg",
+    BADGE_VISION => "badge-vision.svg",
+    /// Suggestion weight presets.
+    CS_CROSSHAIR => "cs-crosshair.svg",
+    CS_SWORD => "cs-sword.svg",
+    /// Unlocked suggestion weight.
+    CS_UNLOCK => "cs-unlock.svg",
+    /// Magic resist stat.
+    MAGIC_RESIST => "magic-resist.svg",
+}
 
-/// The app's [`AssetSource`]: a fixed table of embedded files.
+/// The asset source passed to `Application::with_assets`.
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        Ok(FILES
-            .iter()
-            .find(|(p, _)| *p == path)
-            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+        if let Some((_, bytes)) = FILES.iter().find(|(p, _)| *p == path) {
+            return Ok(Some(Cow::Borrowed(*bytes)));
+        }
+        // Riot's SVG files downloaded at runtime (see `game_art`).
+        Ok(crate::game_art::svg_bytes(path).map(|bytes| Cow::Owned(bytes.to_vec())))
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {

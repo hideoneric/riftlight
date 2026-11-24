@@ -12,9 +12,11 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::Arc;
 
 use rl_blitz::{
-    BlitzBuild, ChampionRoleStats, ItemInfo, Queue, RuneRows, StaticRefs, exclusive_item_groups,
+    BlitzBuild, BuildOptions, ChampionRoleStats, ItemInfo, PageBuild, Queue, RuneRows, StaticRefs,
+    exclusive_item_groups,
 };
 use rl_ddragon::StaticData;
 use rl_stats::{Build, ChampionStats, Role, RunePage, Skill, TierEntry, TierGrade};
@@ -62,6 +64,9 @@ pub struct SourcedBuild {
     pub name_tags: Vec<String>,
     /// Why the preferred source was not used, when it was skipped.
     pub fallback: Option<String>,
+    /// Blitz.gg keystone, spell pair and skill order samples of the
+    /// variant. `None` for other sources.
+    pub options: Option<Arc<BuildOptions>>,
 }
 
 impl SourcedBuild {
@@ -75,6 +80,7 @@ impl SourcedBuild {
             patch: None,
             name_tags: Vec::new(),
             fallback: None,
+            options: None,
         }
     }
 
@@ -95,6 +101,7 @@ impl SourcedBuild {
             patch,
             name_tags: Vec::new(),
             fallback: None,
+            options: None,
         }
     }
 
@@ -154,6 +161,15 @@ impl SourcedBuild {
             patch: (!b.patch.is_empty()).then(|| b.patch.clone()),
             name_tags: b.name_tags.clone(),
             fallback: None,
+            options: None,
+        }
+    }
+
+    /// A Blitz.gg variant with its keystone, spell and skill samples.
+    pub fn from_page(page: &PageBuild) -> SourcedBuild {
+        SourcedBuild {
+            options: Some(Arc::new(page.options.clone())),
+            ..SourcedBuild::from_blitz(&page.build)
         }
     }
 

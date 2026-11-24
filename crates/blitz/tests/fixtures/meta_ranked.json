@@ -1,0 +1,6 @@
+{"data":[
+{"champion_id":103,"individual_position":"MIDDLE","patch":"16.23","games":20000,"win_rate":0.53,"champion_role_pickrate":0.08,"champion_ban_rate":0.05,"champion_role_tier_filtered":1,"lane_win_rate":0.51,"role_pct_games":0.9,"is_most_popular_role":true,"previous_patch_stats":{"win_rate":0.515,"games":18000,"patch":"16.22"}},
+{"champion_id":103,"individual_position":"ALL","patch":"16.23","games":22000,"win_rate":0.52,"champion_role_tier_filtered":1},
+{"champion_id":103,"individual_position":"TOP","patch":"16.23","games":300,"win_rate":0.6,"champion_role_tier_filtered":"2","role_pct_games":0.02},
+{"champion_id":"64","individual_position":"JUNGLE","patch":"16.23","games":"9000","win_rate":"0.49","champion_role_tier_filtered":"4","lane_win_rate":null,"role_pct_games":0.95,"previous_patch_stats":null}
+]}

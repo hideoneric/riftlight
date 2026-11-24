@@ -49,6 +49,11 @@ impl Paths {
         self.config_dir.join("settings.toml")
     }
 
+    /// `<config>/lp_history.json`, recorded ranked standings.
+    pub fn lp_history_file(&self) -> PathBuf {
+        self.config_dir.join("lp_history.json")
+    }
+
     /// `<config>/builds`, the build override directory.
     pub fn builds_dir(&self) -> PathBuf {
         self.config_dir.join("builds")

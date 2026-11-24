@@ -17,9 +17,12 @@ implements the Blitz.gg League app feature set under its own name.
   `ApiKey`'s redacted `Debug`, and never log a key or the LCU token.
 - Never commit screenshots of Blitz, Blitz data, or anything copied from
   blitz.gg responses. Test fixtures are synthetic. The Blitz reference
-  screenshots live outside the repo (`/tmp/blitz-ref/`) and stay there.
-- Keep Riftlight's own name, logo and icons. Only the color palette follows
-  blitz.gg (owner's choice).
+  screenshots live outside the repo
+  (`/home/pepe/Pictures/blitz-gg-screenshots/`) and stay there.
+- Keep Riftlight's own name and logo. The color palette and the look of the
+  icons follow the reference screenshots (owner's choice, 2026-11-24): UI
+  icons are our own SVGs drawn to match the reference shapes, never files
+  taken from Blitz, and never Blitz's logo or bolt.
 - No `unwrap()` or `expect()` on external data (network, files, the League
   client, the game). Tests may use them.
 - Do not commit unless the owner asks. Commit with the repository's
@@ -42,11 +45,11 @@ crates/engine/          rl-engine: settings, build sources, import planner, runt
 crates/app/             riftlight: gpui binary
   src/main.rs           startup, env vars, window
   src/state.rs          AppState entity, Commands, EngineBridge
-  src/app_view.rs       root view: sidebar, top bar, page, toasts
+  src/app_view.rs       root view: title bar, nav row and menus, page, toasts
   src/views/            one file per page, plus build_widget, match_row, overlay
   src/components.rs     shared UI pieces; components/text_input.rs
   src/theme.rs          colors, sizes, type scale (tested against the docs)
-  src/demo.rs           demo mode fixtures and stand-in backend
+  src/demo/             demo mode fixtures and stand-in backend
   src/format.rs         number, percent and platform formatting
   src/overlay.rs        overlay window open and close
   assets/icons/         Riftlight's own SVG icons
@@ -113,10 +116,27 @@ before you debug them.
 ## Demo mode and screenshots
 
 `RIFTLIGHT_DEMO=1` starts the app without the engine and fills every page with
-invented data from `crates/app/src/demo.rs`. `RIFTLIGHT_PAGE` picks the start
-page (`home`, `champ_select`, `champions`, `champion_detail`, `live_game`,
-`search`, `settings`, `overlay`). `RIFTLIGHT_WINDOW_TITLE` sets the window
-title.
+invented data from `crates/app/src/demo/` (`mod.rs` plus one file per area).
+`RIFTLIGHT_WINDOW_TITLE` sets the window title. Other variables pick what the
+window shows, since nothing can be clicked in a scripted run:
+
+- `RIFTLIGHT_PAGE`: the start page or dialog. `StartPage::from_env` in
+  `demo/mod.rs` lists every name, for example `home`, `search`,
+  `champ_select`, `live_game`, `champion_build_ranked`, `tier_list_arena`,
+  `match_detail_graphs`, `settings_league`, `overlays`, and
+  `overlay_scene_<widget>` (the in-game overlay over a stand-in game screen,
+  in a second window titled "<title> Scene").
+- `RIFTLIGHT_DEMO_STATE`: a state that needs a click, such as an open menu
+  (`menu-champions`, `menu-game-switcher`, `profiles`), a champ select stage
+  (`bans`, `picks`, `builds`, `lock-in`, `aram-pick`, `arena-hover`, ...),
+  or a match detail view (`combat`, `graph-gold`, `rank-menu`, ...). Each
+  area reads it in its own demo file.
+- `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
+  scrolled down by that many pixels.
+- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see
+  `demo/profile.rs`).
+- `RIFTLIGHT_DEMO_PARTS`: `loading`, `error` or `empty` states of the
+  champion page (see `demo/champion.rs`).
 
 Screenshot recipe. Run the app under X11 (Xwayland) so ImageMagick can grab
 the window, with a unique title so parallel agents do not capture each other's
@@ -205,7 +225,7 @@ and show only Riftlight's UI. Check each image before adding it.
    UI never waits forever.
 3. Apply the event in `AppState::apply` (`crates/app/src/state.rs`). Both
    matches are exhaustive, so the compiler lists what you missed.
-4. Handle the command in the demo backend in `crates/app/src/demo.rs` (also
+4. Handle the command in the demo backend in `crates/app/src/demo/mod.rs` (also
    exhaustive), and add demo data if a page shows the event.
 5. Update the `Command` and `EngineEvent` lists in ARCHITECTURE.md.
 
@@ -219,12 +239,13 @@ and `lookup_answer` in `state.rs` show the two patterns in use.
    `new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self`, observes the
    state, and implements `Render`. Follow the rules at the top of
    `views/mod.rs` (reading state, commands, images, element ids, timers).
-2. In `views/mod.rs`: add `pub mod <name>;`, a `Page` variant with `title`,
-   `icon` and `id`, add it to `Page::MAIN` if it belongs in the sidebar, and
-   add the entity to `Pages` (field, `new`, `view`).
-3. Add an icon: an original SVG in `crates/app/assets/icons/`, a constant in
-   `assets::icons` and an entry in `FILES` in `assets.rs`.
-4. Add the page to `StartPage::from_env` in `demo.rs`, give it demo data, and
+2. In `views/mod.rs`: add `pub mod <name>;`, a `Page` variant (with a
+   `Copy` sub-route if the page has tabs), and the entity in `Pages`
+   (field, `new`, `view`). If it belongs in the nav row, add it to `NAV` in
+   `app_view.rs`, as an entry or as a row of an entry's menu.
+3. If it needs icons: an original SVG in `crates/app/assets/icons/`, a
+   constant in `assets::icons` and an entry in `FILES` in `assets.rs`.
+4. Add the page to `StartPage::from_env` in `demo/mod.rs`, give it demo data, and
    take a screenshot with the recipe above.
 5. Use `theme` constants and `components` for everything visual. Add a
    component to `components.rs` only when two pages need it.
@@ -299,7 +320,10 @@ depends on a fixed xattr release. Details: `vendor/xattr/PATCHED.md`.
   title.
 - Every page needs a loading state (skeletons at final sizes), an empty state
   and an error state where a request can fail.
-- Icons: Riftlight's own SVGs only. Game art comes from Data Dragon at
-  runtime and is never committed.
+- Icons: our own SVGs in `assets/icons/`, drawn to match the reference
+  screenshots. Riot art (position icons, ranked crests, mode icons,
+  objectives, the League emblem) loads at runtime from Data Dragon or
+  CommunityDragon (`game_art.rs`) and is never committed; the drawn SVG is
+  the fallback until the file is on disk.
 - Never commit Blitz screenshots or Blitz data, including into
   `docs/images/`.

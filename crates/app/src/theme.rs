@@ -67,6 +67,31 @@ pub const SHADE9: Rgba = hex(0x0E1015);
 pub const SHADE10: Rgba = hex(0x07090E);
 /// Top bar.
 pub const NAV_BAR: Rgba = hex(0x101318);
+/// Line under the nav row.
+pub const NAV_BORDER: Rgba = hex(0x1A1D24);
+/// Background of the build list column inside a build card.
+pub const BUILD_LIST_BG: Rgba = hex(0x1A1D24);
+/// Search field of the title bar.
+pub const TITLE_FIELD: Rgba = hex(0x25282F);
+/// Nav menus and the search dialog's input row.
+pub const MENU_SURFACE: Rgba = hex(0x181A20);
+/// Hovered or selected menu row, selected settings nav row, key chips.
+pub const MENU_HOVER: Rgba = hex(0x353940);
+/// Selected nav and tab underline, "New" badges, the game badge.
+pub const ACCENT: Rgba = hex(0xD5A038);
+/// Online dot (League client connected), switched-on toggle knobs and
+/// "Enabled" text.
+pub const ONLINE: Rgba = hex(0x00E600);
+/// Track of a switched-on toggle.
+pub const TOGGLE_ON: Rgba = hex(0x0F5016);
+/// Track of a switched-off toggle.
+pub const TOGGLE_OFF: Rgba = hex(0x32353B);
+/// Knob of a switched-off toggle.
+pub const TOGGLE_KNOB_OFF: Rgba = hex(0x73777F);
+/// Fill of an overlay card's "Enabled" button.
+pub const ENABLED_FILL: Rgba = hex(0x0C3412);
+/// Settings row whose switch is on.
+pub const ROW_ON: Rgba = hex(0x141E1D);
 
 // ---------------------------------------------------------------- semantic aliases
 
@@ -116,6 +141,25 @@ pub const BAR: Rgba = WIN;
 /// Remake / neutral result.
 pub const NEUTRAL: Rgba = SHADE3;
 
+// ---------------------------------------------------------------- League Classic card
+
+/// League Classic build card background (parchment).
+pub const CLASSIC_PARCHMENT: Rgba = hex(0xF1E2B8);
+/// League Classic card frame and section boxes.
+pub const CLASSIC_FRAME: Rgba = hex(0xC98A35);
+/// League Classic body text.
+pub const CLASSIC_INK: Rgba = hex(0x3A2A15);
+/// League Classic section titles.
+pub const CLASSIC_TITLE: Rgba = hex(0x8A3B12);
+/// League Classic skill table header and taken cells.
+pub const CLASSIC_NAVY: Rgba = hex(0x0F1B2B);
+/// League Classic Offense mastery tree.
+pub const MASTERY_OFFENSE: Rgba = hex(0x8E1E16);
+/// League Classic Defense mastery tree.
+pub const MASTERY_DEFENSE: Rgba = hex(0x1C4F8F);
+/// League Classic Utility mastery tree.
+pub const MASTERY_UTILITY: Rgba = hex(0x3D7A1F);
+
 // ---------------------------------------------------------------- tier list grades
 
 /// Tier 1 (S).
@@ -139,6 +183,99 @@ pub const fn tier_color(grade: TierGrade) -> Rgba {
         TierGrade::B => TIER_3,
         TierGrade::C => TIER_4,
         TierGrade::D => TIER_5,
+    }
+}
+
+// ---------------------------------------------------------------- stats tables
+
+/// Fill of the stats table card and its even rows.
+pub const STATS_CARD: Rgba = hex(0x181A20);
+/// Fill of the odd rows of a stats table.
+pub const STATS_ROW_ALT: Rgba = SHADE8;
+/// Border of the stats table card and its row dividers.
+pub const STATS_BORDER: Rgba = hex(0x22252B);
+/// Header labels and plain numbers in stats tables.
+pub const STATS_LABEL: Rgba = hex(0x999CA3);
+/// Unlit dashes of a stats table micro bar.
+pub const DASH_TRACK: Rgba = hex(0x474A52);
+/// Win rate micro bars.
+pub const STAT_LIME: Rgba = hex(0x98E10D);
+/// Patch change and mastery micro bars.
+pub const STAT_PURPLE: Rgba = hex(0xAC5DFF);
+/// A clear win rate gain since the last patch.
+pub const STAT_GAIN: Rgba = hex(0x06B314);
+/// A small win rate change since the last patch.
+pub const STAT_FLAT: Rgba = hex(0x595B62);
+/// Matches micro bars.
+pub const STAT_ORANGE: Rgba = hex(0xFF8A00);
+/// Max health glyph in the match details hero.
+pub const STAT_HEALTH: Rgba = hex(0x209A5E);
+/// Magic resist glyph in the match details hero.
+pub const STAT_MR: Rgba = hex(0x5CDCF5);
+/// Gold match badges (MVP, Penta); also the armor glyph.
+pub const BADGE_GOLD: Rgba = hex(0xF5CA7A);
+/// Silver match badges (2nd, Triple and Quadra Kill).
+pub const BADGE_SILVER: Rgba = hex(0xBFBFBF);
+/// Bronze match badges (3rd and lower, Double Kill).
+pub const BADGE_BRONZE: Rgba = hex(0xC79460);
+
+/// Colors of one tier block of a tier list grid.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TierBlockColors {
+    /// Badge column gradient, top.
+    pub top: Rgba,
+    /// Badge column gradient, bottom.
+    pub bottom: Rgba,
+    /// Fill of the champion grid card.
+    pub card: Rgba,
+    /// Border of the champion grid card.
+    pub border: Rgba,
+}
+
+/// Tier block colors of a tier list grade, sampled from the reference.
+pub const fn tier_block_colors(grade: TierGrade) -> TierBlockColors {
+    match grade {
+        TierGrade::SPlus | TierGrade::S => TierBlockColors {
+            top: hex(0x806B41),
+            bottom: hex(0x81601D),
+            card: hex(0x211D16),
+            border: hex(0x2A2823),
+        },
+        TierGrade::A => TierBlockColors {
+            top: hex(0x407879),
+            bottom: hex(0x1F7574),
+            card: hex(0x112024),
+            border: hex(0x1C2A2F),
+        },
+        TierGrade::B => TierBlockColors {
+            top: hex(0x63777A),
+            bottom: hex(0x567376),
+            card: hex(0x1A2024),
+            border: hex(0x242A2F),
+        },
+        TierGrade::C => TierBlockColors {
+            top: hex(0x6F777B),
+            bottom: hex(0x677277),
+            card: hex(0x1C2024),
+            border: hex(0x262A2F),
+        },
+        TierGrade::D => TierBlockColors {
+            top: hex(0x4C4F55),
+            bottom: hex(0x33363D),
+            card: hex(0x14161B),
+            border: hex(0x1F2227),
+        },
+    }
+}
+
+/// Text color of a win rate (or any 0..1 rate centered on 50%): red below
+/// 45%, light gray at 50%, teal from 56%, blended in between.
+pub fn win_rate_color(rate: f64) -> Rgba {
+    let rate = rate as f32;
+    if rate >= 0.5 {
+        mix(TIER_4, WIN, ((rate - 0.5) / 0.06).clamp(0., 1.))
+    } else {
+        mix(TIER_4, LOSS, ((0.5 - rate) / 0.05).clamp(0., 1.))
     }
 }
 
@@ -218,6 +355,35 @@ pub const KEY_R: Rgba = hex(0xFCD600);
 
 // ---------------------------------------------------------------- overlay panel
 
+// ---------------------------------------------------------------- content pages
+
+/// League Classic gold frame around champion and item icons.
+pub const CLASSIC_GOLD: Rgba = hex(0x865817);
+/// Augment and headliner card fill.
+pub const AUGMENT_CARD: Rgba = hex(0x181A20);
+/// Health and healing in game text.
+pub const MARKUP_HEALTH: Rgba = hex(0x44DD8F);
+/// Shields in game text.
+pub const MARKUP_SHIELD: Rgba = hex(0x198FC8);
+/// Keywords, quests and rewards in game text.
+pub const MARKUP_KEYWORD: Rgba = hex(0xDDB83C);
+/// Attack speed and armor in game text.
+pub const MARKUP_ATTACK_SPEED: Rgba = hex(0xFFBD40);
+/// Magic resist and movement speed in game text.
+pub const MARKUP_MR: Rgba = hex(0x26B3C4);
+/// Critical strikes in game text.
+pub const MARKUP_CRIT: Rgba = hex(0xF8A150);
+/// Prismatic augment section title.
+pub const AUGMENT_PRISMATIC: Rgba = hex(0xE5B4FF);
+/// Gold augment section title.
+pub const AUGMENT_GOLD: Rgba = hex(0xF4C874);
+/// Silver augment section title.
+pub const AUGMENT_SILVER: Rgba = hex(0xC9D3E0);
+/// League Classic parchment panel.
+pub const PARCHMENT: Rgba = hex(0xE3C48A);
+/// League Classic parchment edge.
+pub const PARCHMENT_EDGE: Rgba = hex(0xA9783A);
+
 /// Overlay panel fill: shade10 at 75%.
 pub const OVERLAY_BG: Rgba = alpha(SHADE10, 0.75);
 /// Overlay panel border: white at 15%.
@@ -241,24 +407,26 @@ pub fn tabular_features() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// 36px bold: gauge scores.
-pub const DISPLAY: Pixels = px(36.);
-/// 22px semibold: page titles, stat strip values.
-pub const TITLE: Pixels = px(22.);
-/// 17px semibold: match result word, card titles in match detail.
-pub const HEADING: Pixels = px(17.);
-/// 16px semibold: card and table titles.
-pub const SECTION: Pixels = px(16.);
-/// 15px medium: tabs and sub-nav links.
-pub const TAB: Pixels = px(15.);
-/// 14px regular or semibold: names, cell values. The default text size.
-pub const BODY: Pixels = px(14.);
-/// 13px regular: queue, duration, secondary lines.
-pub const META: Pixels = px(13.);
-/// 12px regular: stat labels, small names.
-pub const CAPTION: Pixels = px(12.);
-/// 11px semibold uppercase: table headers, counts.
-pub const MICRO: Pixels = px(11.);
+/// 32px bold: gauge scores.
+pub const DISPLAY: Pixels = px(32.);
+/// 20px semibold: page titles, stat strip values, profile names.
+pub const TITLE: Pixels = px(20.);
+/// 16px semibold: match result word, card titles in match detail.
+pub const HEADING: Pixels = px(16.);
+/// 15px semibold: card and table titles.
+pub const SECTION: Pixels = px(15.);
+/// 14px medium: tabs and sub-nav links.
+pub const TAB: Pixels = px(14.);
+/// 14px medium: nav row entries.
+pub const NAV: Pixels = px(14.);
+/// 13px regular or semibold: names, cell values. The default text size.
+pub const BODY: Pixels = px(13.);
+/// 12px regular: queue, duration, secondary lines.
+pub const META: Pixels = px(12.);
+/// 11px regular: stat labels, small names.
+pub const CAPTION: Pixels = px(11.);
+/// 10px semibold uppercase: table headers, counts.
+pub const MICRO: Pixels = px(10.);
 
 /// Regular weight.
 pub const REGULAR: FontWeight = FontWeight::NORMAL;
@@ -289,12 +457,14 @@ pub const RADIUS_SMALL: Pixels = px(6.);
 
 // ---------------------------------------------------------------- layout
 
-/// Sidebar width.
-pub const SIDEBAR_WIDTH: Pixels = px(64.);
-/// Top bar height.
-pub const TOP_BAR_HEIGHT: Pixels = px(48.);
-/// Maximum page width inside the content area.
-pub const PAGE_MAX_WIDTH: Pixels = px(1280.);
+/// Title bar height (wordmark, search, window controls).
+pub const TITLE_BAR_HEIGHT: Pixels = px(40.);
+/// Nav row height (profile switcher and menus).
+pub const NAV_ROW_HEIGHT: Pixels = px(40.);
+/// Width of the page column.
+pub const PAGE_MAX_WIDTH: Pixels = px(1056.);
+/// Space between the nav row and the page.
+pub const PAGE_PADDING: Pixels = px(16.);
 /// Height of inputs, dropdowns and buttons.
 pub const CONTROL_HEIGHT: Pixels = px(36.);
 /// Height of small segmented controls (build list sort).
@@ -357,6 +527,20 @@ mod tests {
             "key_w" => KEY_W,
             "key_e" => KEY_E,
             "key_r" => KEY_R,
+            "online" => ONLINE,
+            "toggle_on" => TOGGLE_ON,
+            "toggle_off" => TOGGLE_OFF,
+            "toggle_knob_off" => TOGGLE_KNOB_OFF,
+            "enabled_fill" => ENABLED_FILL,
+            "row_on" => ROW_ON,
+            "classic_parchment" => CLASSIC_PARCHMENT,
+            "classic_frame" => CLASSIC_FRAME,
+            "classic_ink" => CLASSIC_INK,
+            "classic_title" => CLASSIC_TITLE,
+            "classic_navy" => CLASSIC_NAVY,
+            "mastery_offense" => MASTERY_OFFENSE,
+            "mastery_defense" => MASTERY_DEFENSE,
+            "mastery_utility" => MASTERY_UTILITY,
             _ => return None,
         })
     }

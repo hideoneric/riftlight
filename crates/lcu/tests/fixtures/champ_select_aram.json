@@ -1,0 +1,23 @@
+{
+  "gameId": 7212300001,
+  "queueId": 450,
+  "localPlayerCellId": 0,
+  "benchEnabled": true,
+  "benchChampionIds": [22, 99, 412],
+  "allowRerolling": true,
+  "rerollsRemaining": 1,
+  "trades": [
+    {"id": 3, "cellId": 1, "state": "AVAILABLE"},
+    {"id": 4, "cellId": 2, "state": "BUSY"}
+  ],
+  "timer": {"phase": "BAN_PICK", "adjustedTimeLeftInPhase": 41000, "totalTimeInPhase": 60000},
+  "myTeam": [
+    {"cellId": 0, "championId": 103, "puuid": "aram-puuid-0", "gameName": "Paper Lantern", "tagLine": "DEMO", "team": 1},
+    {"cellId": 1, "championId": 222, "puuid": "aram-puuid-1", "gameName": "Ember Owl", "tagLine": "EUW", "team": 1},
+    {"cellId": 2, "championId": 0, "puuid": "aram-puuid-2", "team": 1}
+  ],
+  "theirTeam": [],
+  "actions": [],
+  "bans": {"myTeamBans": [], "theirTeamBans": [], "numBans": 0},
+  "someNewField": {"ignored": true}
+}

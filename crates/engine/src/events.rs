@@ -8,26 +8,31 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rl_blitz::ChampionRoleStats;
+use rl_blitz::{ChampionRoleStats, MetaQuery, MetaStats};
 use rl_ddragon::{ChampionDetail, ImageKind, StaticData};
 use rl_lcu::GameflowPhase;
 use rl_lcu::models::{
-    ChampSelectPlayer, ChampSelectSession, EogStatsBlock, MatchHistory, RankedQueueStats,
+    ChampSelectPlayer, ChampSelectSession, ChampSelectTrade, EogStatsBlock, RankedQueueStats,
     RankedStats, Summoner,
 };
 use rl_live_client::{AllGameData, CampKind, CampTimer, ObjectiveTimer};
-use rl_riot_api::dto::{AccountDto, ChampionMasteryDto, LeagueEntryDto, MatchDto, SummonerDto};
 use rl_stats::{ChampionAggregate, CrawlProgress, Matchup, Role, TierEntry};
 
 use crate::builds::{BuildOrigin, Counters, SourcedBuild};
+use crate::champ_select::{
+    ArenaData, ChampionRecord, MyAction, PlayerInsight, SelectMeta, SelectMode, SynergyList,
+    my_action,
+};
+use crate::champion_page::{ChampionPart, PartRequest};
 use crate::planner::{MyPick, champion_choice, position_role, team_bans};
+use crate::profile::{Benchmark, BenchmarkKey, MatchDetailView, ProfileView};
 use crate::settings::Settings;
 
 /// Commands from the UI to the engine.
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// Fetch summoner, ranked stats, match history and gameflow again, and
-    /// reload build overrides.
+    /// Fetch summoner, ranked stats, match history and gameflow again,
+    /// reload build overrides and, in a game, the live game roster.
     Refresh,
     /// Import the build for the current champ select pick now, even when
     /// automatic import is off or the champion is only hovered.
@@ -47,11 +52,20 @@ pub enum Command {
         /// Role, or `None` for the most played one.
         role: Option<Role>,
     },
+    /// Load one piece of a champion page from Blitz.gg (stats rows, build
+    /// variants, item stats, matchups, ...). Answered with
+    /// [`EngineEvent::ChampionPart`].
+    LoadChampionPart(PartRequest),
+    /// Load a champion's Data Dragon detail (spells, passive). Answered
+    /// with [`EngineEvent::ChampionDetail`].
+    LoadChampionDetail(i64),
     /// Load the tier list of a role for the current patch.
     LoadTierList {
         /// Role.
         role: Role,
     },
+    /// Load a Blitz.gg champion stats table or tier list (any mode).
+    LoadMetaStats(MetaQuery),
     /// Start the match crawler (needs an API key).
     StartCrawler,
     /// Stop the match crawler.
@@ -62,6 +76,20 @@ pub enum Command {
     ResetCampTimer(CampKind),
     /// Show or hide the overlay (saved in settings).
     SetOverlay(bool),
+    /// Load a game's details: every player, the timeline and the players'
+    /// ranks. Answered with [`EngineEvent::MatchDetail`].
+    LoadMatch {
+        /// Platform such as `EUW1`.
+        platform: String,
+        /// Game id.
+        game_id: u64,
+        /// PUUID of the player the page is about. The League client is
+        /// used for the logged-in player, the Riot API for others.
+        puuid: String,
+    },
+    /// Load benchmark averages of a champion from Blitz.gg. Answered with
+    /// [`EngineEvent::Benchmark`].
+    LoadBenchmark(BenchmarkKey),
     /// Download an image into the cache and report its path.
     FetchImage {
         /// Image kind.
@@ -69,6 +97,28 @@ pub enum Command {
         /// File name or rune icon path.
         name: String,
     },
+    /// Hover a champion in the local player's current ban or pick (or the
+    /// next pick, as an intent), and lock it in when `complete` is true and
+    /// it is the player's turn. Sent only from a click.
+    ChampSelectAction {
+        /// Champion key.
+        champion_id: i64,
+        /// Lock in after hovering.
+        complete: bool,
+    },
+    /// Take a champion from the ARAM bench.
+    BenchSwap(i64),
+    /// Ask the teammate in this cell to trade champions.
+    RequestTrade(i64),
+    /// Send a message to the champ select (lobby) chat.
+    SendLobbyChat(String),
+    /// Import this build for the current pick now (a variant the user
+    /// chose), with the parts that are switched on, or all parts when none
+    /// is.
+    ImportBuild(Box<SourcedBuild>),
+    /// Load League Classic data, augments or articles. Answered with
+    /// [`EngineEvent::Content`].
+    LoadContent(crate::content::ContentRequest),
     /// Stop the engine.
     Shutdown,
 }
@@ -165,6 +215,12 @@ pub struct ChampSelectMember {
     pub spells: (u64, u64),
     /// True for the local player.
     pub is_local: bool,
+    /// Mastery level on `champion_id`, `None` when unknown.
+    pub mastery: Option<i64>,
+    /// Recent games on `champion_id`, `None` when none or unknown.
+    pub record: Option<ChampionRecord>,
+    /// Recent games per champion, most played first.
+    pub top_champions: Vec<ChampionRecord>,
 }
 
 /// Champ select as the UI shows it.
@@ -174,7 +230,9 @@ pub struct ChampSelectView {
     pub phase: String,
     /// Time left in the phase when the session was received.
     pub time_left: Duration,
-    /// When the session was received. Count down from here.
+    /// When the session's timer was received. Count down from here. The
+    /// engine keeps it while the phase and time left stay the same, so
+    /// updates about players or picks do not restart the countdown.
     pub received_at: Instant,
     /// Queue id, when the client reports it.
     pub queue_id: Option<i64>,
@@ -193,6 +251,30 @@ pub struct ChampSelectView {
     /// The build for the local pick and where it came from, when one is
     /// known.
     pub my_build: Option<SourcedBuild>,
+    /// Every valid build variant for the pick, best first (Blitz.gg only).
+    pub my_variants: Vec<SourcedBuild>,
+    /// Layout of the queue.
+    pub mode: SelectMode,
+    /// The local player's ban or pick in progress, else the next one.
+    pub my_action: Option<MyAction>,
+    /// ARAM bench champions.
+    pub bench: Vec<i64>,
+    /// Champions the local player can pick right now (ARAM choices).
+    pub pickable: Vec<i64>,
+    /// ARAM rerolls left.
+    pub rerolls_remaining: u64,
+    /// Trades with teammates.
+    pub trades: Vec<ChampSelectTrade>,
+    /// Damage split and win rate changes for the queue.
+    pub meta: Arc<SelectMeta>,
+    /// The local player's recent games and masteries.
+    pub local_insight: Option<Arc<PlayerInsight>>,
+    /// Champions that pair well with allied picks. Riftlight has no source
+    /// for these yet, so the engine leaves it empty.
+    pub synergies: Vec<SynergyList>,
+    /// Arena suggestions and build. No source yet; the engine leaves it
+    /// empty.
+    pub arena: Option<Arc<ArenaData>>,
 }
 
 /// Names and ranks known for champ select players, keyed by PUUID.
@@ -202,6 +284,8 @@ pub struct PlayerCache {
     pub names: HashMap<String, String>,
     /// Ranked solo standing; `None` means unranked (looked up already).
     pub ranks: HashMap<String, Option<RankView>>,
+    /// Recent games and masteries.
+    pub insights: HashMap<String, Arc<PlayerInsight>>,
 }
 
 /// Formats a Riot ID, falling back to the bare name.
@@ -226,6 +310,7 @@ impl ChampSelectView {
             let choice = champion_choice(session, p);
             let display_name =
                 riot_id(&p.game_name, &p.tag_line).or_else(|| players.names.get(&p.puuid).cloned());
+            let insight = players.insights.get(&p.puuid);
             ChampSelectMember {
                 cell_id: p.cell_id,
                 champion_id: choice.champion_id,
@@ -236,6 +321,15 @@ impl ChampSelectView {
                 rank: players.ranks.get(&p.puuid).cloned().flatten(),
                 spells: (p.spell1_id, p.spell2_id),
                 is_local: p.cell_id == session.local_player_cell_id && !session.is_spectating,
+                mastery: insight.and_then(|i| {
+                    if i.masteries.is_empty() {
+                        None
+                    } else {
+                        Some(i.masteries.get(&choice.champion_id).copied().unwrap_or(0))
+                    }
+                }),
+                record: insight.and_then(|i| i.record(choice.champion_id)),
+                top_champions: insight.map(|i| i.recent.clone()).unwrap_or_default(),
             }
         };
         let (my_bans, their_bans) = team_bans(session);
@@ -253,6 +347,28 @@ impl ChampSelectView {
             my_pick,
             my_role,
             my_build,
+            my_variants: Vec::new(),
+            mode: SelectMode::from_queue(session.queue_id, session.bench_enabled),
+            my_action: my_action(session),
+            bench: if session.bench_champion_ids.is_empty() {
+                session
+                    .bench_champions
+                    .iter()
+                    .map(|b| b.champion_id)
+                    .collect()
+            } else {
+                session.bench_champion_ids.clone()
+            },
+            pickable: Vec::new(),
+            rerolls_remaining: session.rerolls_remaining,
+            trades: session.trades.clone(),
+            meta: Arc::default(),
+            local_insight: session
+                .local_player()
+                .and_then(|p| players.insights.get(&p.puuid))
+                .cloned(),
+            synergies: Vec::new(),
+            arena: None,
         }
     }
 }
@@ -285,22 +401,6 @@ pub struct LiveGameSnapshot {
     pub objectives: Vec<ObjectiveTimer>,
     /// Manual camp timers.
     pub camps: Vec<CampTimer>,
-}
-
-/// Result of a Riot ID lookup.
-#[derive(Debug, Clone)]
-pub struct SummonerProfile {
-    /// Riot account.
-    pub account: AccountDto,
-    /// Summoner on the configured platform.
-    pub summoner: SummonerDto,
-    /// Ranked entries (solo, flex).
-    pub league_entries: Vec<LeagueEntryDto>,
-    /// Up to 10 recent matches, newest first. Matches that failed to load
-    /// are left out.
-    pub matches: Vec<MatchDto>,
-    /// Highest mastery champions.
-    pub masteries: Vec<ChampionMasteryDto>,
 }
 
 /// Champion page data.
@@ -349,12 +449,18 @@ pub enum EngineEvent {
     ChampSelect(Option<Box<ChampSelectView>>),
     /// An import finished.
     ImportResult(ImportReport),
-    /// Recent games of the logged-in summoner (LCU match history).
-    MatchHistory(MatchHistory),
+    /// The logged-in summoner's profile: ranks, recent games with every
+    /// player, and the recorded LP history. Sent after the match history
+    /// loads and whenever the ranked standing changes.
+    Profile(Box<ProfileView>),
     /// End of game stats of the last game.
     EndOfGame(Box<EogStatsBlock>),
     /// Live game update; `None` when the game ended.
     LiveGame(Option<LiveGameSnapshot>),
+    /// Players of the current game with rank, mastery and records (see
+    /// [`crate::live_game`]); `None` when the game ended. `Err` says why
+    /// no source listed the players.
+    LiveRoster(Option<Result<Arc<crate::live_game::LiveRoster>, String>>),
     /// Static data finished loading.
     StaticDataReady(Arc<StaticData>),
     /// An image requested with [`Command::FetchImage`] is on disk.
@@ -366,12 +472,44 @@ pub enum EngineEvent {
         /// Local file.
         path: PathBuf,
     },
+    /// Answer to [`Command::LoadContent`].
+    Content(crate::content::ContentResponse),
     /// Crawler progress.
     CrawlerProgress(CrawlProgress),
     /// Result of [`Command::LookupSummoner`].
-    SummonerLookup(Result<Box<SummonerProfile>, String>),
+    SummonerLookup(Result<Box<ProfileView>, String>),
+    /// Result of [`Command::LoadMatch`].
+    MatchDetail {
+        /// The requested game.
+        game_id: u64,
+        /// Details, or why they could not be loaded.
+        result: Result<Box<MatchDetailView>, String>,
+    },
+    /// Result of [`Command::LoadBenchmark`]. `Ok(None)` when Blitz.gg has
+    /// no games for the champion.
+    Benchmark {
+        /// The request.
+        key: BenchmarkKey,
+        /// Averages, or why they could not be loaded.
+        result: Result<Option<Benchmark>, String>,
+    },
     /// Result of [`Command::LoadChampionBuild`].
     ChampionBuild(Box<ChampionBuildView>),
+    /// Result of [`Command::LoadChampionPart`], with the request it answers.
+    ChampionPart {
+        /// The request, as sent.
+        request: PartRequest,
+        /// The piece, or why it could not be loaded.
+        result: Result<Arc<ChampionPart>, String>,
+    },
+    /// Result of [`Command::LoadChampionDetail`]. `None` when Data Dragon
+    /// could not provide it.
+    ChampionDetail {
+        /// Champion key.
+        champion_id: i64,
+        /// Spells, passive and lore.
+        detail: Option<Arc<ChampionDetail>>,
+    },
     /// Result of [`Command::LoadTierList`].
     TierList {
         /// Role.
@@ -386,6 +524,14 @@ pub enum EngineEvent {
         counters: HashMap<i64, Counters>,
         /// Why Blitz.gg was not used, when it was the chosen source.
         note: Option<String>,
+    },
+    /// Result of [`Command::LoadMetaStats`]. The error is a sentence part
+    /// for the user ("no connection").
+    MetaStats {
+        /// The query answered, with the filters the table takes.
+        query: MetaQuery,
+        /// The table, or why it could not be loaded.
+        result: Result<Arc<MetaStats>, String>,
     },
     /// Settings in effect (sent at start and after every change).
     Settings(Box<Settings>),

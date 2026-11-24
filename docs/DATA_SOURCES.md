@@ -45,7 +45,7 @@ an event (404 counts as a delete).
 | Resource | Used for |
 | --- | --- |
 | `/lol-gameflow/v1/gameflow-phase` | Phase changes, page auto-navigation, live polling mode |
-| `/lol-gameflow/v1/session` | Map id and game mode for imports |
+| `/lol-gameflow/v1/session` | Map id and game mode for imports; the players of the current game for the Live Game page |
 | `/lol-champ-select/v1/session` | Champ select view and auto-import |
 | `/lol-matchmaking/v1/ready-check` | Auto-accept |
 | `/lol-end-of-game/v1/eog-stats-block` | End of game summary on Home |
@@ -57,9 +57,21 @@ REST calls the engine makes:
 | Method and path | When | Failure |
 | --- | --- | --- |
 | `GET /lol-summoner/v1/current-summoner` | Item set import when the summoner id is not known yet | Import reports "Could not read the summoner for item sets" |
-| `GET /lol-summoner/v2/summoners/puuid/{puuid}` | Champ select, once per player without a Riot ID | Name stays unknown (logged at debug) |
-| `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per player | Rank stays unknown (logged at debug) |
+| `GET /lol-summoner/v2/summoners/puuid/{puuid}` | Champ select and live game, once per player without a Riot ID | Name stays unknown (logged at debug) |
+| `GET /lol-ranked/v1/ranked-stats/{puuid}` | Live game, once per player per game | Riot API league entries, else no rank |
+| `GET /lol-collections/v1/inventories/{summonerId}/champion-mastery` | Live game, once per player per game | Riot API top masteries, else no mastery |
+| `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Live game, once per player per game, for the record on the current champion | Card shows "--" |
+| `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per player; Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
+| `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per player with a PUUID (recent record per champion) | Stats stay "--" (logged at debug) |
+| `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
+| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}` | User clicks a ban or pick suggestion, tier list row or favorite | Warning toast |
+| `POST /lol-champ-select/v1/session/actions/{id}/complete` | The same click when it bans or locks in, and the Lock in button | Warning toast |
+| `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
+| `POST /lol-champ-select/v1/session/trades/{id}/request` | User clicks a teammate whose trade is `AVAILABLE` | Warning toast |
+| `GET /lol-chat/v1/conversations`, `POST /lol-chat/v1/conversations/{id}/messages` with `{"body", "type": "chat"}` | User clicks a team damage bar (posts "Our team damage: 50% AD, 40% AP, 10% true") | Warning toast |
+| `GET /lol-match-history/v1/games/{gameId}` | Profile, once per history entry (every player of the game); Match Details | Profile keeps the history entry's own data; Match Details shows an error with Retry |
+| `GET /lol-match-history/v1/game-timelines/{gameId}` | Match Details (analysis, Timeline, Graphs, Win Probability) | Those parts show that no timeline is available |
 | `GET /lol-matchmaking/v1/ready-check` | Re-check after the accept delay | No accept |
 | `POST /lol-matchmaking/v1/ready-check/accept` | Auto-accept | Error toast |
 | `PATCH /lol-champ-select/v1/session/my-selection` | Summoner spell import | Listed in the import report |
@@ -68,6 +80,11 @@ REST calls the engine makes:
 | `POST /lol-perks/v1/pages` | New rune page | Listed in the import report |
 | `PUT /lol-perks/v1/currentpage` | Select the written page | Listed in the import report |
 | `GET` and `PUT /lol-item-sets/v1/item-sets/{summonerId}/sets` | Item set import (merge, then write back) | Listed in the import report |
+
+Champ select actions, trades, bench swaps and chat messages are sent only
+after a click on that exact control. Riftlight never acts in champ select on
+its own. The paths were checked against the community LCU schema mirror
+(<https://www.mingweisamuel.com/lcu-schema/lcu/openapi.json>).
 
 Riftlight never deletes rune pages or item sets. Item set merging replaces only
 Riftlight's own set for that champion (uid `riftlight-<championId>`).
@@ -93,6 +110,13 @@ Crate `rl-live-client`.
   camp timers.
 - Objective timers come from the kill events in the `events` list and the
   game clock. Camp timers are manual.
+- The overlay widgets read the same snapshot: CS, gold (current gold plus
+  item prices), K / D / A, level and ability ranks of the active player,
+  items, levels and death state of every player. The API has no ability
+  cooldowns, no ability ranks of other players, no augment or item offers
+  and no relic pickups, so the ultimate overlay shows ranks from levels,
+  relic timers stop at the first spawn, and augment and Arena item tiers
+  show only when a source provides them (none does yet).
 
 Tested only with synthetic fixtures. Not yet checked against a running game.
 
@@ -107,6 +131,8 @@ Crate `rl-ddragon`. No auth, no API key, no documented rate limit.
 | `GET /cdn/<version>/data/<locale>/champion/<Id>.json` | Forever, same folder (Champions page abilities) |
 | `GET /cdn/<version>/img/{champion,item,spell,passive,profileicon}/<file>` | Forever, under `~/.cache/riftlight/images/<version>/` |
 | `GET /cdn/img/<rune icon path>` | Forever, under `~/.cache/riftlight/images/` |
+| `GET /cdn/img/champion/loading/<Id>_0.jpg` | Forever, under `~/.cache/riftlight/images/champion-loading/` (champ select and live game card art) |
+| `GET /cdn/img/champion/splash/<Id>_0.jpg` | Forever, under `~/.cache/riftlight/images/champion-splash/` (art behind the live game build panel) |
 
 - 10 s connect timeout, 60 s request timeout.
 - Each image is downloaded once; concurrent requests for one file share a
@@ -119,6 +145,10 @@ Crate `rl-ddragon`. No auth, no API key, no documented rate limit.
   adds them with their CDN paths.
 
 A one-off check against the live CDN on version 16.23.1 passed.
+
+The locale comes from `Settings::locale`, set in the language dialog (title
+bar) or App settings. Changing it reloads static data in that locale; data
+and images for other locales stay in the cache.
 
 ## Riot Web API
 
@@ -134,15 +164,20 @@ match-v5; account-v1 uses the regional host, with `sea` mapped to `asia`.
 | --- | --- |
 | `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` | Summoner search |
 | `GET /lol/summoner/v4/summoners/by-puuid/{puuid}` | Summoner search |
-| `GET /lol/league/v4/entries/by-puuid/{puuid}` | Summoner search |
+| `GET /lol/league/v4/entries/by-puuid/{puuid}` | Summoner search; Match Details of a looked-up player, once per player of the game |
 | `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Summoner search (count 10), crawler (queue 420, count 20, `startTime`) |
-| `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 10), crawler |
-| `GET /lol/match/v5/matches/{matchId}/timeline` | Crawler, current patch only |
-| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=10` | Summoner search |
+| `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 10), Match Details of a looked-up player, crawler |
+| `GET /lol/match/v5/matches/{matchId}/timeline` | Match Details of a looked-up player, crawler (current patch only) |
+| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=10` | Summoner search; live game fallback with `count=50` when the LCU has no mastery |
+| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select, once per player with a PUUID, when a key is set (mastery level on the card, comfort score) |
+| `GET /lol/spectator/v5/active-games/by-summoner/{puuid}` | Live game player list when the LCU session has none (spectating) |
 | `GET /lol/league/v4/{challenger,grandmaster,master}leagues/by-queue/RANKED_SOLO_5x5` | Crawler seeds |
 
+`GET /lol/league/v4/entries/by-puuid/{puuid}` is also the live game rank
+fallback when the LCU has no ranked stats for a player.
+
 Implemented but not called yet: account-v1 by PUUID, league-v4 entries by
-tier and division, spectator-v5 active game by PUUID.
+tier and division.
 
 Rate limits:
 
@@ -196,7 +231,37 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | Request | Parameters | Used for |
 | --- | --- | --- |
 | `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select and the Champions page |
-| `GET {base}/champion_postmatch_stats` | `queue_id`, `tier=EMERALD+` (ranked only), `region=WORLD`, `columns=...` | Tier list, champion stats, most popular role, strong and weak matchups, build ranking prior |
+| `GET {base}/champion_builds_tags` with `is_otp=true` or `match_up_champion_id` | as above | One-trick builds (rows carry the players) and builds against one opponent |
+| `GET {base}/champion_postmatch_stats` | `queue_id`, `tier=EMERALD+` (ranked only), `region=WORLD`, `columns=...`; the champion page adds `champion_id` and the columns `lane_win_rate`, `postmatch_damage` and `previous_patch_stats` | Tier list, champion stats, most popular role, strong and weak matchups, build ranking prior; champion page stat strip and damage breakdown. A second query per queue with the columns `postmatch_damage` and `previous_patch_stats` gives the champ select damage bars and the win rate change |
+| same, `columns=champion_id,individual_position,games,postmatch_stats` | `tier` from `overlays.benchmarking.division` | Benchmark targets: sums of CS, gold, XP, kills, deaths, assists, kill participation and time played, divided by games |
+| `GET {base}/champion_postmatch_stats` with `postmatch_stats` in `columns` | `champion_id`, `queue_id`, `individual_position` (when known), `tier` (rank group such as `EMERALD+` or `GOLD`, ranked only), `region=WORLD` | Match Details analysis: per-game averages of the champion (deaths, damage, minions, ability casts, gold, vision). Not cached; asked once per match and rank group |
+| `GET {base}/champion_postmatch_stats` (stats tables) | `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), `tier` (ranked only), `region`, `columns=champion_id,champion_role_tier_filtered,individual_position,patch,champion_role_pickrate,win_rate,champion_ban_rate,lane_win_rate,previous_patch_stats,is_most_popular_role,role_pct_games,games`, plus `mastery_stats` for the mastery table | Champion stats tables (Ranked, ARAM, URF, Mastery) and the Ranked, ARAM and URF tier lists |
+| `GET {base}/champion_synergies_stats` | `queue_id=RANKED_SOLO_5X5`, `tier`, `region`, `individual_position` and `ally_individual_position` (for example `BOT` and `SUPPORT`) | Synergies table: duo tier, win rate, games |
+| `GET {base}/arena_champions` | none (a `region` filter gives `invalid_filter_combination`) | Arena stats table and tier list: tier, average placement, top 1, 2 and 4 rates, pick rate, games |
+| `GET {base}/arena_trios` | none | Arena 3v3 stats table and tier list; `champion_ids` is a string like `"1:83:427"` |
+| `GET {base}/aram_mayhem_champions` | none | ARAM Mayhem tier list (tier only) |
+| `GET {base}/champion_cms_tierlist` | `queue_id=CLASSIC_5x5` | League Classic tier list; ids are 60000 plus the champion key, with a tier per role and no patch |
+| `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier=EMERALD+`, `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
+| `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab |
+| `GET {base}/otp_players` | `champion_id`, `individual_position` | One Tricks tab |
+| `GET {base}/champion_item_stats` | `champion_id`, `individual_position`, `queue_id`, `tier` | Item performance table |
+| `GET {base}/arena_champion` | `champion_id` | Arena tab |
+| `GET {base}/aram_mayhem_champion` | `champion_id` | ARAM Mayhem augment tiers |
+| `GET {base}/champion_cms_builds` | `champion_id=60000+id`, `queue_id=CLASSIC_5x5` | League Classic builds |
+| `GET https://lol.v2.iesdev.com/lol/pro_match_ids` | `champion_id`, optional `role` | Pro builds (games under 20 minutes are dropped) |
+| `GET https://utils.iesdev.com/static/json/lol/arena/<patch>/augments_en_us` and `.../lol/mayham/<patch>/augments_en_us` | none | Augment names, descriptions, rarity and icon file names |
+| `GET https://utils.iesdev.com/static/json/nexus/lol/champion-insights` | none | Key insights, strengths and weaknesses |
+| `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json` and `runes.json` | `patch`, `lang=en_US` | League Classic mastery trees and rune stats |
+
+- Stats table filters: `tier` is one of `IRON`, `BRONZE`, `SILVER`, `GOLD`,
+  `PLATINUM`, `PLATINUM+`, `EMERALD`, `EMERALD+`, `DIAMOND`, `DIAMOND+`,
+  `MASTER`, `MASTER+`, `GRANDMASTER` or `CHALLENGER` (`GOLD+` and
+  `GRANDMASTER+` return no rows). `region` is `WORLD`, `NA`, `EUW`, `EUNE`,
+  `KR`, `BR`, `LAN`, `LAS`, `OCE`, `RU`, `TR`, `JP`, `VN`, `TW` or `SG`.
+  Ranked rows are role rows; Riftlight keeps a role when it has at least 10%
+  of the champion's games (`role_pct_games`), as the website does. The API
+  sends patches as `16.23`; Riftlight shows them as `26.23`, like the
+  website. URF returns no rows while the mode is out of rotation.
 
 - No auth. User agent `Riftlight/<version> (+League companion)`.
 - 10 s connect and request timeouts.
@@ -210,12 +275,113 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 - Nothing from Blitz.gg is written to disk or committed to the repo. The test
   fixtures in `crates/blitz/tests/fixtures/` are synthetic.
 
+Augment icons come from CommunityDragon
+(`https://raw.communitydragon.org/latest/game/assets/ux/{cherry,kiwi}/augments/icons/<icon>`),
+downloaded once into the image cache like Data Dragon images.
+
+Riot's game art in the UI also comes from CommunityDragon, from the League
+client's files under `https://raw.communitydragon.org/latest/plugins/`
+(`ImageKind::ClientAsset`). The app requests every file once static data has
+loaded (`crates/app/src/game_art.rs`) and shows its own drawn icons until a
+file is on disk:
+
+| Path under `latest/plugins/` | Use |
+| --- | --- |
+| `rcp-fe-lol-champ-select/global/default/svg/position-{top,jungle,middle,bottom,utility}.svg` | Role icons (tinted, dimmed part at 35%) |
+| `rcp-fe-lol-static-assets/global/default/images/ranked-mini-crests/<tier>.svg` | Small rank crests (filters, player cards, tables) |
+| `rcp-fe-lol-shared-components/global/default/<tier>.png` | Large rank crest (profile rank card) |
+| `rcp-be-lol-game-data/global/default/content/src/leagueclient/gamemodeassets/{classic_sru,aram,gamemodex}/img/game-select-icon-active.png`, `.../cherry/img/icon-v2.png` | Game mode icons (stats and tier list headers, match header, profile queue rows) |
+| `rcp-fe-lol-match-history/global/default/right_icons_grub.png` | Objective icons in the scoreboard (one sprite) |
+| `rcp-fe-lol-store/global/default/storefront/addon/public/img/ric-lol-icon.svg` | League of Legends emblem (game switcher, dialogs, settings) |
+
+`<tier>` is `iron` to `challenger`, lowercase.
+
 Failures: every error is an `rl_blitz::Error`. The engine treats it as "no
 Blitz.gg data", falls back to local statistics, and shows a short reason in the
 build label ("Blitz.gg is unavailable: no connection.") or the tier list note.
 A decoded variant whose rune page fails validation is dropped.
 
 Verification: the ignored live tests (`cargo test -p rl-blitz -- --ignored`)
-matched the website for Ahri mid and Jinx bot on patch 16.23. The decoder was
+matched the website for Ahri mid and Jinx bot on patch 16.23.
+`live_meta_tables` loaded every stats table on patch 16.23 (Ranked 269 rows,
+ARAM 173, URF 0, Mastery 381, Synergies 200, Arena 173, Arena 3v3 13, ARAM
+Mayhem 173, League Classic 149). The decoder was
 changed after that run (exclusive items, starting item order, keystone
 fallback) and the live tests were not re-run as part of this work.
+
+A failed benchmark request shows an error with Retry in the Match Details
+analysis. The rest of the page does not need Blitz.gg.
+
+## Recorded and estimated data
+
+No source reports these, so Riftlight records or computes them.
+
+- LP history. The engine saves a snapshot of a player's ranked standing
+  whenever it differs from the last one: the LCU's ranked stats for the
+  logged-in player, league-v4 entries for a looked-up player. The file is
+  `lp_history.json` next to the settings file and stays on the computer.
+  A game gets an LP change only when two snapshots are one game apart.
+- Performance score (MVP and the "Nth" pills), win probability, analysis
+  scores and the gold value of missed CS. The formulas are in the
+  `rl_engine::match_analysis` module docs. The UI labels them as
+  estimates.
+
+## Content pages: League Classic, augments, articles
+
+Module `rl_engine::content` (`client.rs` fetches and caches, `parse.rs` and
+`markup.rs` are pure). The app asks with `Command::LoadContent` and gets
+`EngineEvent::Content`, on failure too.
+
+| Request | Used for |
+| --- | --- |
+| `GET https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-summary.json` | League Classic champions (ids 60001 and up are the champion key plus 60000) |
+| `GET .../v1/champion-icons/<classic id>.png` (same CommunityDragon root) | League Classic portraits |
+| `GET https://utils.iesdev.com/static/json/lol/riot/versions` | Current and previous patch for the files below (Blitz.gg static JSON) |
+| `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json?patch=<version>&lang=en` | League Classic mastery trees |
+| `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/runes.json?patch=<version>&lang=en` | League Classic runes |
+| `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<slot>.project_jade.png` (CommunityDragon) | Mastery and rune icons |
+| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions, rarity, icon file names |
+| `GET {blitz base}/aram_mayhem_augments`, `GET {blitz base}/arena_augments` (Blitz.gg data API, base URL from Settings) | Augment tiers and top champions |
+| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/stages_en_us`, `missions_en_us`, `rewards_en_us` | ARAM Mayhem headliners, audition missions, Superstar Rank and band rewards |
+| `GET .../assets/ux/kiwi/augments/icons/<file>`, falling back to `.../ux/cherry/augments/icons/<file>`, and `https://raw.communitydragon.org/latest/game/unknown/<hash>.png` | Augment, headliner and reward icons |
+| `GET https://www.leagueoflegends.com/<locale>/news/` | Article list (the page data in the `__NEXT_DATA__` script) |
+| `GET https://www.leagueoflegends.com/<locale>/news/<...>/` | One article (masthead and rich text blades) |
+| `GET https://cmsassets.rgpub.io/...` | Article cover and banner images |
+
+League Classic items need no extra request: they are the Data Dragon items
+with ids 770000 to 779999 that are available on map 453.
+
+- No auth, user agent `Riftlight/<version>`, 10 s connect and 30 s request
+  timeouts.
+- Text responses are cached in memory: Blitz.gg and CommunityDragon data for
+  2 hours, the news list for 15 minutes, articles for 1 hour. Failures are
+  not cached.
+- Images are downloaded once to `<images dir>/content/` under a hash of the
+  URL. Only HTTPS URLs on `raw.communitydragon.org`, `cmsassets.rgpub.io` and
+  `ddragon.leagueoflegends.com` are fetched. A JPEG, PNG or WebP image wider
+  than 2112 px (the page's maximum width at a display scale of two) is
+  scaled down to that width once, on disk, because the UI decodes every
+  image at full size. A thumbnail request (article cards) also writes a
+  copy scaled down to cover the requested size, `<hash>-<w>x<h>.<ext>`
+  next to the full image, once.
+- Only article URLs on `https://www.leagueoflegends.com/` are opened. Every
+  article page names Riot Games as the source and links to the original.
+- Nothing from these sources is committed. The parser tests in
+  `crates/engine/tests/content.rs` use synthetic inputs; the ignored live
+  test `crates/engine/tests/content_live.rs` hits every source.
+
+Failures: each request answers with an `Err(String)` message. The page shows
+it with a Retry button. When the augment tier request fails, the augments
+still show, without tiers. Riot's news feed has no champion guides, so the
+Guides filter shows its empty state with real data.
+
+## Links opened in the browser
+
+Riftlight opens these with the system browser; the app itself sends no
+request and no user data:
+
+- Feedback dialog: `https://github.com/hideoneric/blitzgg-rust/issues/new`
+  with `title`, `body` and `labels` query parameters filled from the form
+  (and, when the switch is on, the app version, OS and CPU architecture).
+  The user reviews and submits the issue on GitHub.
+- Support page: the project page `https://github.com/hideoneric/blitzgg-rust`.

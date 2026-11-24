@@ -30,7 +30,9 @@ game memory, injects into the game, or automates gameplay.
 | Live Client Data API | `https://127.0.0.1:2999/liveclientdata/allgamedata` | None | In-game scoreboard, events, active player data |
 | Data Dragon | `https://ddragon.leagueoflegends.com` | None | Champions, items, runes, summoner spells, images |
 | Riot Web API | `https://<platform or region>.api.riotgames.com` | `X-Riot-Token` (user supplied key) | Summoner search, match-v5 crawling for local build and tier list statistics |
-| Blitz.gg website data API | `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol` (editable in Settings) | None | Champion builds, tier lists, champion stats and strong / weak matchups (default build source) |
+| Blitz.gg website data API | `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol` (editable in Settings) | None | Champion builds, tier lists, champion stats and strong / weak matchups (default build source), augment tiers |
+| CommunityDragon, Blitz.gg static JSON and CDN | `raw.communitydragon.org`, `utils.iesdev.com`, `blitz-cdn-plain.blitz.gg` | None | League Classic champions, masteries and runes; augment names and icons; the ARAM Mayhem update |
+| Riot's League site | `https://www.leagueoflegends.com/<locale>/news/` | None | Articles |
 
 Builds have three sources, chosen with the `build_source` setting. A user
 build override in `<config>/builds/` always wins over all of them.
@@ -104,13 +106,29 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
 - The app spawns one gpui task (`EngineBridge::spawn`) that awaits
   `events.recv()`, drains up to 64 queued events, applies them to the
   `Entity<AppState>` in one update and lets gpui re-render. A second gpui
-  task ticks once a second for countdowns and toast expiry.
+  task ticks once a second to expire toasts; it notifies only when a toast
+  goes away. Nothing counts down from the wall clock: live game times come
+  from the engine's snapshot every second.
+- Every event notifies the state's observers except `CrawlerProgress`,
+  which only the settings dialog shows. It emits `CrawlerUpdated` instead,
+  so the page and the overlay windows do not redraw while the crawler runs.
+- The root view draws the page area (`PageHost` in `app_view.rs`: the
+  scroll container and the current page) as a cached view. Frames that only
+  change the title bar, nav row, menus, dialogs or toasts reuse the page's
+  last layout and paint. The champion stats table builds only the rows near
+  the window and puts spacers of the same height in place of the others.
+- Each page draws its images through its own gpui image cache
+  (`image_cache(retain_all(..))` keyed by the page, in `PageHost`), and each
+  overlay window through one of its own. gpui's default cache keeps every
+  decoded image for the life of the app; a page's cache is dropped, with
+  its images in RAM and on the GPU, when another page is shown. Menus and
+  tooltips still use the default cache.
 - UI code never calls `block_on`, never touches tokio and never reads files
   during render.
 - `EngineHandle::shutdown` sends `Command::Shutdown` and joins the thread
   (about one second at most). The app calls it on quit.
 
-In demo mode (`RIFTLIGHT_DEMO=1`) the engine does not start. `demo.rs`
+In demo mode (`RIFTLIGHT_DEMO=1`) the engine does not start. `demo/mod.rs`
 starts a stand-in backend on its own thread (`riftlight-demo`, a
 current-thread tokio runtime) that speaks the same `Command` and
 `EngineEvent` channels.
@@ -129,7 +147,8 @@ every caller and this document.
   `name:pid:port:password:protocol`.
 - `parse_process_args(args: &[String]) -> Option<Credentials>`: reads
   `--app-port=` and `--remoting-auth-token=` (values may be quoted).
-- `discover() -> Option<Credentials>`: blocking. Scans processes named
+- `discover() -> Option<Credentials>`: blocking. Scans processes (not
+  their threads, which makes the scan about four times cheaper) named
   `LeagueClientUx`/`LeagueClientUx.exe` (works for Wine on Linux, because the
   Windows command line shows up in `/proc/<pid>/cmdline`), then falls back to
   lockfiles in `--install-directory`, default install paths, and common Wine
@@ -152,7 +171,14 @@ every caller and this document.
   limits), `item_sets(summoner_id)`, `put_item_sets(summoner_id, sets)`,
   `current_ranked_stats`, `ranked_stats(puuid)`,
   `match_history(puuid, beg, end)`, `current_match_history(beg, end)`,
-  `eog_stats_block`, `lobby`.
+  `game(game_id)` (one game with every player),
+  `game_timeline(game_id)` (frames and events), `eog_stats_block`,
+  `lobby`, `champion_masteries(summoner_id)`. Champ select actions, each sent only after
+  a user click: `pickable_champion_ids`,
+  `hover_champ_select_action(action_id, champion_id)`,
+  `complete_champ_select_action(action_id)`, `bench_swap(champion_id)`,
+  `request_trade(trade_id)`, `chat_conversations`,
+  `send_chat_message(conversation_id, body)`.
 - `LcuEvents::connect(creds) -> Result<impl Stream<Item = LcuEvent>>`: WSS to
   `wss://127.0.0.1:<port>/`, sends `[5, "OnJsonApiEvent"]`, parses
   `[8, "OnJsonApiEvent", {uri, eventType, data}]` into
@@ -165,6 +191,10 @@ every caller and this document.
   ReadyCheck, ChampSelect, GameStart, FailedToLaunch, InProgress, Reconnect,
   WaitingForStats, PreEndOfGame, EndOfGame, TerminatedInError`, plus
   `Unknown(String)` for forward compatibility.
+- `GameflowGameData::players() -> (Vec<GameflowPlayer>, Vec<GameflowPlayer>)`:
+  both teams of the gameflow session (`puuid`, `summoner_id`,
+  `champion_id`, `selected_position`, `team_participant_id` for premades).
+  Entries that do not parse are skipped.
 
 ### rl-ddragon
 
@@ -186,9 +216,16 @@ every caller and this document.
 - `image_cache(images_dir, version) -> ImageCache`.
   `ImageCache::ensure(kind, name) -> Result<PathBuf>` downloads once and
   returns the local path; `cached(kind, name)` never downloads. `ImageKind`:
-  `ChampionSquare`, `Item`, `Spell`, `Passive`, `ProfileIcon`, `Rune` (path
-  from `runesReforged.json`, served from `/cdn/img/`). Names with `..`,
-  absolute paths or backslashes are rejected.
+  `ChampionSquare`, `ChampionLoading` (unversioned
+  `/cdn/img/champion/loading/<Id>_0.jpg`), `ChampionSplash` (unversioned
+  `/cdn/img/champion/splash/<Id>_0.jpg`), `Item`, `Spell`, `Passive`, `ProfileIcon`, `Rune` (path
+  from `runesReforged.json`, served from `/cdn/img/`), `CommunityDragon`
+  (a path under CommunityDragon's `latest/game/`, used for augment icons;
+  an ARAM Mayhem icon missing from the `kiwi` folder is fetched from the
+  Arena `cherry` folder), `ClientAsset` (a path under CommunityDragon's
+  `latest/plugins/`, the League client's UI files: position icons, ranked
+  crests, game mode icons, objective icons, the League emblem). Names with
+  `..`, absolute paths or backslashes are rejected.
 - `patch_of(version: &str) -> String`: `"14.23.1"` becomes `"14.23"`.
 
 ### rl-riot-api
@@ -211,7 +248,8 @@ every caller and this document.
   `match_ids_by_puuid(puuid, MatchQuery { queue, start, count, start_time, .. })`,
   `match_by_id`, `timeline_by_id`, `active_game_by_puuid`,
   `top_masteries_by_puuid(puuid, count)`. `account_by_puuid`,
-  `league_entries` and `active_game_by_puuid` have no caller yet.
+  `league_entries`, `active_game_by_puuid` and `top_masteries_by_puuid`
+  have no caller yet.
 - `dto` module: match-v5 `MatchDto`, `InfoDto`, `ParticipantDto` (including
   `perks`, `item0..6`, `summoner1Id/2Id`, `teamPosition`), `TimelineDto` with
   `ITEM_PURCHASED`, `ITEM_UNDO`, `ITEM_SOLD`, `SKILL_LEVEL_UP` events.
@@ -277,7 +315,10 @@ every caller and this document.
   `build_variants(BuildKey, refs) -> Vec<BlitzBuild>` (every playstyle
   variant, in the website's "Best" order), `raw_builds(key)`,
   `champion_stats(queue)`, `champion_role_stats(champion, queue)`,
-  `most_popular_role(champion)`.
+  `most_popular_role(champion)`, `champion_damage(queue) ->
+  Arc<Vec<ChampionDamage>>` (games, win rate, previous patch win rate and
+  `DamageShare` per champion and role, plus the `ALL` row; same cache and
+  backoff as the stats).
 - `BuildKey::new(champion_id, Option<Role>, Queue, BuildTier)`. `Queue` is
   `RankedSolo`, `Aram` or `Urf`; `Queue::from_riot_queue_id` maps normals
   (400, 430, 490) and flex (440) to ranked solo data. `BuildTier` is
@@ -298,6 +339,50 @@ every caller and this document.
 - `ChampionRoleStats`: games, win, pick and ban rate, tier 1 to 5, role
   share, `is_most_popular_role` and `strong_against` / `weak_against`
   champion ids, per champion and role (Emerald+ for ranked, region WORLD).
+- `meta_stats(MetaQuery) -> Arc<MetaStats>`: one stats table or tier list,
+  cached for 2 hours per query. `MetaQuery::new(table, rank, region)` resets
+  the filters the table does not take (`MetaTable::has_rank`,
+  `has_region`). `MetaTable` is `Ranked`, `Aram`, `Urf`, `Mastery`,
+  `Synergies { role, ally }`, `Arena`, `ArenaTrios`, `AramMayhem` or
+  `Classic`. `RankFilter` (default `EmeraldPlus`) and `StatsRegion` (default
+  `World`) hold the API values and labels. `MetaStats { patch, rows }`, where
+  `rows` is `MetaRows::Champions` (`ChampionMeta`: role, tier, win, previous
+  patch win, ban, pick and lane win rates, games), `Mastery`
+  (`MasteryMeta`: win rate at mastery 1, 5, 20, 50 and 100), `Synergies`
+  (`SynergyMeta`), `Arena` (`ArenaMeta`: tier, average placement, top 1, 2
+  and 4 rates, pick rate, games, one or three champion ids) or `Tiers`
+  (`TierMeta`: tier and optional role only).
+- Champion page queries (`pages` module), all cached for 2 hours by URL:
+  `page_stats(champion, queue) -> Vec<PageStats>` (role stats plus lane win
+  rate, previous patch and `DamageSplit` totals), `matchups(champion, role) ->
+  Vec<MatchupStats>` (`pp()` is the win rate minus the champion's),
+  `synergies(champion, role, ally_role)`, `otp_players(champion, role)`,
+  `item_stats(champion, role) -> Vec<ItemStat>` (`impact()` is win rate
+  minus pre-buy win rate), `pro_matches(champion, Option<Role>)` (games over
+  20 minutes, newest first), `arena_champion(champion)`,
+  `mayhem_champion(champion)`, `augments(AugmentMode, patch)`,
+  `champion_insights(champion)`, `classic_builds(champion)`,
+  `classic_masteries(url)`, `classic_runes(url)`, and
+  `page_builds(BuildKey, BuildFilter { otp, vs }, refs) -> Vec<PageBuild>`
+  (each variant with `BuildOptions`: keystone options with their own rune
+  pages, spell pairs, skill order sample, core paths and items after the
+  core, plus the one-trick players for `otp`).
+- `build_options(raw, refs, ranking)`: decodes the option lists of one raw
+  build.
+- `DEFAULT_PRO_URL` (`https://lol.v2.iesdev.com`) and `DEFAULT_STATIC_URL`
+  (`https://utils.iesdev.com/static/json`); `with_single_host(url)` points
+  all three hosts at one test server.
+- `champion_benchmarks(queue, tier) -> Vec<Benchmark>` (`postmatch`
+  module): per champion and role averages (CS, gold and XP per minute, KDA,
+  kill participation) from the summed `postmatch_stats` column, for the
+  benchmarking overlay. `damage_by_champion(&[ChampionDamage])` turns
+  `champion_damage` rows into one `DamageShare` per champion (the `ALL`
+  row, else the role rows weighted by games).
+- `champion_benchmark(champion_id, queue, role, tier) -> Result<Option<ChampionBenchmark>>`:
+  totals over every game of a champion in one role and rank group, from
+  the `postmatch_stats` field of `champion_postmatch_stats`. Divided by
+  the games they give the averages of the match details analysis. Only
+  averages exist, no percentiles. Not cached.
 - Every error is an `Error` value; callers treat it as "no Blitz.gg data".
 
 ### rl-engine
@@ -319,17 +404,36 @@ every caller and this document.
   | `platform` | NA1 | Riot platform for search and the crawler |
   | `riot_api_key` | none | Riot API key; `RIOT_API_KEY` in the environment wins and is never saved |
   | `locale` | "en_US" | Data Dragon locale |
-  | `overlay.enabled` / `.objective_timers` / `.camp_timers` | false / true / true | Overlay window and its sections |
+  | `overlay.enabled` | false | Show the in-game overlay windows |
+  | `overlay.objective_timers` / `.camp_timers` | true / true | Objective notifications and minimap timers (the timer panel and the objective alert) |
+  | `overlay.ultimate_timers` | true | Ally ultimate ranks (cooldowns need game memory) |
+  | `overlay.arena_items` | true | Tier boxes under Arena item offers |
+  | `overlay.ui_scale_pct` | 100 | Overlay size, 50 to 200 |
+  | `overlay.bg_transparency_pct` | 30 | Panel background transparency |
   | `crawler_enabled` | false | Crawl at startup when a key is set |
   | `build_source` | Blitz | `Blitz`, `LocalStats` or `OverridesOnly` |
   | `blitz_base_url` | the default endpoint | Blank means the default |
   | `blitz_build_tier` | Standard | `Standard` (Platinum+) or `Pro` (Master+) |
+  | `overlays.*` | every overlay on | Per-overlay switches and options from the Overlays list (`OverlayOptions`): `objective_notifications` (`size`, `duration_secs`, `reminders_secs`), `aram_health_timers`, `augment_stats`, `benchmarking` (`enabled`, `display_mode`, `division`, whose `blitz_tier()` is the `tier` of the benchmark targets, `always_visible`, `kda`, `cs_per_minute`, `gold_per_minute`, `kill_participation`, `champion_level`), `jungle_pathing`, `jungle_pathing_mode`, `item_value_difference`, `loading_screen`, `minimap_timers_always_visible`, `skill_order`, `skill_order_mode`, `trinket_reminder`. Objective notifications and minimap timers switch with `overlay.objective_timers` and `overlay.camp_timers` |
+  | `seen_accounts` | empty | League accounts that logged in on this computer, newest first, at most 12 (`SeenAccount`: PUUID, Riot ID, icon, level, last login). The engine adds the logged-in account on every summoner change (`Settings::remember_account`, which skips saving when only the time changed); the Account tab can remove one |
+  | `champ_select.focus_window` | false | Bring the window to the front when champ select starts |
+  | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
 
   `ApiKey`'s `Debug` prints `<redacted>`.
+- `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,
+  `my_action`, `completed_actions` and `add_favorite` (favorites are
+  recorded from completed actions), `records_from_history`, `SelectMeta`,
+  `team_damage`, `damage_percents`, `damage_message`, and the suggestion
+  score: `SuggestionWeights` (meta, counter, team fit and comfort always
+  total 100; locked parts keep their value; seven presets), `pick_score`,
+  `ban_score` and `rank_candidates`.
 - `builds` module: `SourcedBuild { build, late_items, origin, label, patch,
-  name_tags, fallback }` is the build view model for champ select and the
-  Champions page. `BuildOrigin` is `Override`, `Blitz` or `LocalStats`.
-  `SourcedBuild::from_blitz`, `from_local` and `from_override` convert;
+  name_tags, fallback, options }` is the build view model for champ select
+  and the Champions page. `options` holds a Blitz.gg variant's
+  `BuildOptions` (keystone, spell pair and skill order samples) and is
+  `None` for other sources. `BuildOrigin` is `Override`, `Blitz` or
+  `LocalStats`. `SourcedBuild::from_page` (a Blitz.gg `PageBuild` with its
+  options), `from_blitz`, `from_local` and `from_override` convert;
   `static_refs` builds `StaticRefs` from `StaticData`;
   `blitz_queue(queue_id, map_id)` picks the Blitz.gg queue for a champ select
   (Arena and other unknown queues get none); `source_order` and
@@ -366,6 +470,24 @@ every caller and this document.
   page instead. Riftlight never deletes a rune page, so a write the client
   rejects leaves the old page as it was. The page is then selected if it
   was not already.
+- `profile` module: `ProfileView` (ranks, recent `MatchView`s with every
+  player, LP snapshots, source), `MatchView`, `PlayerStats`, `TeamStats`,
+  `QueueRank` and `MatchDetailView` (a game with its timeline and the
+  players' ranks). The logged-in player's games come from the LCU (match
+  history, then `game(id)` per entry), a looked-up player's from match-v5.
+  Both convert to the same view models.
+- `lp_history` module: `LpSnapshot` and the store in
+  `<config>/lp_history.json` (`Paths::lp_history_file`). No API reports LP
+  history, so the engine saves a snapshot whenever a player's ranked
+  standing differs from the last one (at most `MAX_SNAPSHOTS` per player
+  and queue). `assign_lp_changes` gives a game its LP change when two
+  snapshots are one game apart.
+- `match_analysis` module, pure and unit tested: performance score and
+  ranks (MVP), badges, win probability, team gold lead, farming and combat
+  analysis against a Blitz.gg benchmark, play sessions, per-champion totals
+  and recent teammates. Riot reports no score and no win probability, so
+  these are estimates; the formulas are in the module docs and the UI
+  labels them as estimates.
 - `Engine::start(settings, paths) -> Result<EngineHandle>`. The crate
   re-exports the library crates (`rl_engine::blitz`, `lcu`, `ddragon`,
   `riot_api`, `live_client`, `stats`) so the app depends on `rl-engine`
@@ -396,18 +518,51 @@ every caller and this document.
   generation are dropped.
 - `Command` (UI to engine):
   - `Refresh`: fetch summoner, ranked stats, gameflow and champ select
-    again, reload match history and build overrides.
+    again, reload match history and build overrides, and reload the live
+    game roster.
   - `ImportNow`: import the build for the current pick, even when it is
     only hovered or auto-import is off.
   - `UpdateSettings(Box<Settings>)`: replace and save the settings.
   - `LookupSummoner { riot_id }`: Riot API lookup of `Name#TAG`.
+  - `LoadMatch { platform, game_id, puuid }`: one game's details, the
+    timeline and every player's rank. The LCU answers for the logged-in
+    player, the Riot API for others.
+  - `LoadBenchmark(BenchmarkKey)`: Blitz.gg averages for a champion, role,
+    queue and rank group.
   - `LoadChampionBuild { champion_id, role }`: Champions page data;
     `role: None` uses the most popular or most played role.
+  - `LoadChampionPart(PartRequest)`: one block of the champion page.
+    `PartRequest { champion_id, role, key: PartKey }`; `PartKey` is
+    `Stats(Queue)`, `Builds { queue, filter }`, `ItemStats`, `Insights`,
+    `Matchups`, `Synergies(Role)`, `OneTricks`, `ProMatches`, `Arena`,
+    `Mayhem` or `Classic`. `normalized()` drops the role for parts without
+    one. Answered with an error unless the build source is Blitz.gg.
+  - `LoadChampionDetail(champion_id)`: a champion's Data Dragon detail
+    (spells, passive), for the ability icons on the champ select and live
+    game build cards. `AppState::ability_icons` sends it once per champion.
   - `LoadTierList { role }`.
+  - `LoadMetaStats(MetaQuery)`: one Blitz.gg stats table or tier list for
+    the Champions stats and Tier List pages. Always answered.
   - `StartCrawler`, `StopCrawler`.
   - `StartCampTimer(CampKind)`, `ResetCampTimer(CampKind)`.
   - `SetOverlay(bool)`: saved in settings.
+  - `ChampSelectAction { champion_id, complete }`: hover the champion in the
+    local player's ban or pick action, and lock it when `complete` (only
+    while the action is in progress; a ban is refused before the turn).
+  - `BenchSwap(champion_id)`: ARAM bench swap.
+  - `RequestTrade(cell_id)`: ask a teammate to trade, when the trade is
+    `AVAILABLE`.
+  - `SendLobbyChat(String)`: post to the champ select chat room.
+  - `ImportBuild(Box<SourcedBuild>)`: import a build variant the user
+    clicked, with the enabled auto-import parts (all parts when none is
+    enabled).
   - `FetchImage { kind, name }`: download a Data Dragon image.
+  - `LoadContent(ContentRequest)`: League Classic champions, masteries or
+    runes, an augment tier list (`AugmentMode::AramMayhem` or `Arena`),
+    the ARAM Mayhem update, the article list, one article by URL, a
+    content image by URL, or a thumbnail of one (`Thumbnail { url, width,
+    height }`: scaled down once on disk to cover that size; article cards
+    ask for twice their drawn size).
   - `Shutdown`.
 - `EngineEvent` (engine to UI):
   - `Connection(ConnectionState)`: `Disconnected` or `Connected { port }`.
@@ -415,23 +570,55 @@ every caller and this document.
     `GameflowPhase(GameflowPhase)`.
   - `ChampSelect(Option<Box<ChampSelectView>>)`: both teams
     (`ChampSelectMember` with champion, lock state, position, name, PUUID,
-    solo rank, spells, local flag), bans, phase and timer, queue id, my pick,
-    role and `SourcedBuild`. `None` when champ select ends.
+    solo rank, spells, local flag, mastery level, recent record on the
+    champion and most played champions), bans, phase and timer, queue id,
+    my pick, role and `SourcedBuild`, plus `my_variants`, `mode`
+    (`SelectMode`: Classic, Aram, AramMayhem, Arena), `my_action`, ARAM
+    `bench`, `pickable`, `rerolls_remaining` and `trades`, `meta`
+    (`SelectMeta`: damage split and win rate change from Blitz.gg),
+    `local_insight` (recent games and masteries), and `synergies` and
+    `arena`, which stay empty because no source exists yet. `None` when
+    champ select ends. `received_at` changes only when the timer's phase or
+    time left changes, so the countdown does not restart on other updates.
+    A view equal to the last one sent is not sent again.
   - `ImportResult(ImportReport)`: which parts were written and the problems.
-  - `MatchHistory(MatchHistory)`: the last 20 games from the LCU.
+  - `Profile(Box<ProfileView>)`: the logged-in player's ranks, last 20
+    games with every player, and LP history. Sent after the match history
+    loads and when the ranked standing changes.
   - `EndOfGame(Box<EogStatsBlock>)`.
   - `LiveGame(Option<LiveGameSnapshot>)`: game data, objective timers and
-    camp timers; `None` when the game ends.
+    camp timers; `None` when the game ends. A poll that returns the same
+    data as the last one (a paused game) sends nothing.
+  - `LiveRoster(Option<Result<Arc<LiveRoster>, String>>)`: the players of
+    the current game with rank, mastery, recent record on their champion and
+    premade groups, plus Blitz.gg damage splits and benchmark targets.
+    Loaded once per game id when the gameflow session reports a game;
+    `None` when the game ends.
   - `StaticDataReady(Arc<StaticData>)`,
     `ImageReady { kind, name, path }`.
   - `CrawlerProgress(CrawlProgress)`.
-  - `SummonerLookup(Result<Box<SummonerProfile>, String>)`: account,
-    summoner, league entries, up to 10 matches, top 10 masteries. The answer
-    does not say which Riot ID it belongs to.
+  - `Content(ContentResponse)`: the answer to `LoadContent`, one variant per
+    request kind, each holding `Result<Arc<T>, String>` (images and
+    thumbnails hold `Option<PathBuf>`). See `rl_engine::content`.
+  - `SummonerLookup(Result<Box<ProfileView>, String>)`: the looked-up
+    player's profile with up to 10 matches. The answer does not say which
+    Riot ID it belongs to.
+  - `MatchDetail { game_id, result }`: answer to `LoadMatch`.
+  - `Benchmark { key, result }`: answer to `LoadBenchmark`; `Ok(None)`
+    when Blitz.gg has no games for the champion.
   - `ChampionBuild(Box<ChampionBuildView>)`: champion, role, patch, build,
     Blitz.gg variants and roles, Blitz.gg stats or error, local aggregate
     and matchups, Data Dragon detail.
+  - `ChampionPart { request, result: Result<Arc<ChampionPart>, String> }`:
+    the answer to `LoadChampionPart`, echoing the normalized request.
+    `ChampionPart` has one variant per `PartKey` (see
+    `rl_engine::champion_page`, which also has `item_builder_choices`).
+  - `ChampionDetail { champion_id, detail: Option<Arc<ChampionDetail>> }`:
+    the answer to `LoadChampionDetail`; `None` when Data Dragon failed.
   - `TierList { role, patch, entries, source, counters, note }`.
+  - `MetaStats { query, result: Result<Arc<MetaStats>, String> }`: the
+    answer to `LoadMetaStats`, keyed by the normalized query, so answers can
+    arrive in any order.
   - `Settings(Box<Settings>)`: at start and after every change.
   - `Notification(Notification)`: Info, Warning or Error text for a toast.
 
@@ -440,26 +627,68 @@ every caller and this document.
 - Sidebar navigation: Home (profile, ranks, champion performance, recent
   matches, end of game summary), Champion Select (build and ban suggestion
   tabs), Champions (tier list, champion page with build, counters and
-  abilities tabs), Live Game (scoreboard and players tabs, objective and camp
-  timers, events), Summoner Search, Settings. The top bar search finds
+  abilities tabs), Live Game (team damage, player cards with rank,
+  mastery and champion record, the build panel; Arena item tiers), Summoner Search, Settings. The top bar search finds
   champions by name and players by Riot ID (Ctrl K).
-- Optional always-on-top overlay window (300x380, app id
-  `riftlight-overlay`) with objective and camp timers. It opens when
-  `overlay.enabled` is on and a game runs.
+- Settings open as a dialog (`Modal::Settings(SettingsTab)`, frame in
+  `views/dialogs.rs`, tabs in `views/settings/`): App, League of Legends
+  Settings, Overlays (with Customize per overlay) and Account. The title bar
+  opens the language dialog (writes `locale`), the feedback dialog (opens a
+  prefilled GitHub issue in the browser) and the changelog (a static list
+  in `views/changelog.rs`). `Page::Support` links to both.
+- In-game overlay windows (app id `riftlight-overlay`), one small window
+  per widget, placed like the reference screenshots: loading screen,
+  benchmark box and its settings panel, objective alert, item difference,
+  skill order, trinket reminder, ultimate ranks, ARAM relic timers, augment
+  and Arena item tiers, and the objective and camp timer panel.
+  `overlay::sync` opens and closes them on every state change while
+  `overlay.enabled` is on (`views/overlay_widgets.rs` decides what shows).
+- Profile page (`Page::Profile(ProfileTab)`: Overview, Champion Pool, LP
+  History) shows the logged-in player or a looked-up player with one
+  layout. Clicking a match card opens Match Details
+  (`Page::MatchDetail(MatchTab)`: Overview, Stats, Timeline, Graphs, Win
+  Probability; Arena and ARAM Mayhem have Overview and Stats only). The
+  page requests the game with `LoadMatch` and the analysis benchmark with
+  `LoadBenchmark`; answers for another game or key are dropped.
 - One `AppState` entity fed by the engine bridge. Views read it and send
   `Command`s through `Commands` or the `AppState` helpers
-  (`open_champion`, `lookup_summoner`, `load_tier_list`, `update_settings`,
-  `notify_user`). Champion page answers that do not match the current
+  (`open_champion`, `lookup_summoner`, `load_tier_list`, `load_meta_stats`,
+  `set_meta_filters`, `update_settings`, `notify_user`). `AppState.meta_stats`
+  maps each `MetaQuery` to `MetaState` (`Loading`, `Ready` with the fetch
+  time, or `Failed`); `meta_rank` and `meta_region` are the shared rank and
+  region filters of the stats and tier list pages. `views/champion_stats.rs`
+  (route `Page::ChampionStats`) and `views/tier_list.rs` (route
+  `Page::TierList`) share filters, dropdowns and states from
+  `views/stats_common.rs`. Champion page answers that do not match the current
   selection are dropped. Summoner lookups are sent one at a time, and an
   answer is shown only if it matches the current search and platform.
 - `AppState::image` and its helpers return a cached path or request the
   download once; the view re-renders on `ImageReady`.
-- Environment variables (read in `main.rs` and `demo.rs`):
-  `RIFTLIGHT_DEMO=1` (demo mode), `RIFTLIGHT_PAGE=<page>` (start page: `home`,
-  `champ_select`, `champions`, `champion_detail`, `live_game`, `search`,
-  `settings`, `overlay`), `RIFTLIGHT_WINDOW_TITLE=<title>` (main window
-  title; the overlay becomes "<title> Overlay"), `RUST_LOG` (log filter,
-  default `info,naga=warn,blade_graphics=warn`).
+- `AppState::content` (`content.rs`) holds what the League Classic, augment
+  and article pages loaded, one `Slot` (loading, ready or failed) per
+  request. Pages call its helpers from `render`; each request is sent once,
+  and a failed one again after Retry.
+- `RIFTLIGHT_DEMO_STATE=item-tooltip` (demo mode only) pins the hover card of
+  the first League Classic item, for screenshots.
+- Environment variables (read in `main.rs` and the `demo/` files):
+  `RIFTLIGHT_DEMO=1` (demo mode); `RIFTLIGHT_PAGE=<page>` (start page or
+  dialog; `StartPage::from_env` in `demo/mod.rs` lists every name, such as
+  `home`, `search`, `champ_select`, `live_game`, `champion_build_ranked`,
+  `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`
+  and `overlay_scene_<widget>`); `RIFTLIGHT_DEMO_MATCH` (demo game for the
+  `match_detail*` pages: `victory`, `defeat`, `arena`, `aram_mayhem`);
+  `RIFTLIGHT_DEMO_STATE` (demo only, comma-separated view states for
+  screenshots: open nav menus `menu-<entry>` and `profiles` in
+  `app_view.rs`, `combat`, `rank-menu`, `graph-gold` and others in
+  `demo/profile.rs`, `rank-menu` or `region-menu` on the stats and tier
+  list pages, champ select stages in `demo/champ_select.rs`,
+  `item-tooltip` on League Classic items, `missions` on the ARAM Mayhem
+  update page); `RIFTLIGHT_DEMO_SCROLL=<px>` (demo only, shows a page or
+  the settings dialog scrolled down); `RIFTLIGHT_DEMO_PARTS` (demo only,
+  `loading`, `error` or `empty` champion page parts);
+  `RIFTLIGHT_WINDOW_TITLE=<title>` (main window title; the overlay becomes
+  "<title> Overlay" and the overlay scene "<title> Scene"); `RUST_LOG`
+  (log filter, default `info,naga=warn,blade_graphics=warn`).
 
 ## Color palette
 
@@ -510,7 +739,8 @@ Rune tree colors: Precision `#D9B66F`, Domination `#D94444`, Sorcery
 
 `directories::ProjectDirs::from("gg", "riftlight", "Riftlight")`. On Linux:
 
-- config, `~/.config/riftlight`: `settings.toml`, `builds/`
+- config, `~/.config/riftlight`: `settings.toml`, `lp_history.json`,
+  `builds/`
 - data, `~/.local/share/riftlight`: `stats.sqlite`
 - cache, `~/.cache/riftlight`: `ddragon/`, `images/`
 

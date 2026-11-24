@@ -104,6 +104,9 @@ pub struct TextInput {
     /// Bounds of the text line, shifted left by the horizontal scroll.
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
+    /// No fill, border, padding or text color (for inputs inside a styled
+    /// container, which sets the text color).
+    borderless: bool,
 }
 
 impl EventEmitter<TextInputEvent> for TextInput {}
@@ -130,7 +133,15 @@ impl TextInput {
             last_layout: None,
             last_bounds: None,
             is_selecting: false,
+            borderless: false,
         }
+    }
+
+    /// Draws the input without its own fill, border and padding, for use
+    /// inside a container that provides them (the search dialog).
+    pub fn borderless(mut self) -> Self {
+        self.borderless = true;
+        self
     }
 
     /// The current text.
@@ -788,16 +799,18 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
             .h(theme::CONTROL_HEIGHT)
-            .px(theme::SPACE_3)
-            .bg(theme::RAISED)
-            .rounded(theme::RADIUS_SMALL)
-            .border_1()
-            .border_color(if focused {
-                theme::PRIMARY
-            } else {
-                theme::BORDER
+            .when(!self.borderless, |d| {
+                d.px(theme::SPACE_3)
+                    .bg(theme::RAISED)
+                    .rounded(theme::RADIUS_SMALL)
+                    .border_1()
+                    .border_color(if focused {
+                        theme::PRIMARY
+                    } else {
+                        theme::BORDER
+                    })
+                    .text_color(theme::TEXT)
             })
-            .text_color(theme::TEXT)
             .text_size(theme::BODY)
             .line_height(px(20.))
             .gap(theme::SPACE_2)

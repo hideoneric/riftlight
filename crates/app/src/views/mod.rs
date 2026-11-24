@@ -31,7 +31,8 @@
 //!    and read its public fields (`summoner`, `solo_rank`, `champ_select`,
 //!    `live_game`, `static_data`, `tier_lists`, ...). Never cache engine
 //!    data in the page; the observe subscription re-renders the page when
-//!    the state changes.
+//!    the state changes. The one exception is `crawler`: a page that shows
+//!    it also subscribes to [`CrawlerUpdated`](crate::state::CrawlerUpdated).
 //!
 //! 3. **Sending commands.** Engine work goes through
 //!    [`Commands`](crate::state::Commands), a cheap
@@ -63,11 +64,11 @@
 //!    spacing (they equal the palette in docs/ARCHITECTURE.md and the
 //!    tokens in docs/UI_REFERENCE.md; a test checks both), and
 //!    [`crate::components`] for the shared pieces of UI_REFERENCE:
-//!    - page structure: `PageHeader` (breadcrumb, 64px portrait, two-tone
+//!    - page structure: `PageHeader` (breadcrumb, portrait, two-tone
 //!      title, description, updated line, right-hand actions) and
-//!      `tab_bar` (accent bar under the selected tab). The top bar shows
-//!      no page title, so every page starts with a `PageHeader` or its own
-//!      header row.
+//!      `tab_bar` (accent bar under the selected tab). The title bar and
+//!      nav row show no page title, so every page starts with a
+//!      `PageHeader` or its own header row.
 //!    - filters: `segmented` (`SegmentStyle::Group` for filter rows,
 //!      `SegmentStyle::Pill` for the build list sort), `role_segmented` /
 //!      `icon_segmented` (45x36 icon groups), `dropdown_button` (36px
@@ -87,131 +88,331 @@
 //!
 //!    The build card is [`build_widget::build_card_with_list`] (pass a
 //!    `build_list` of `build_list_row`s for variants, or `None`); the
-//!    match card is [`match_row::match_row`], stacked with
+//!    match card is [`match_row::match_card`], stacked with
 //!    `theme::MATCH_CARD_GAP`. Add a component to `components.rs` (not in
 //!    the page) only when two pages need it. The shell already wraps the
-//!    page in a vertical scroll area with a 1280px maximum width and 24px
-//!    padding, so a page renders a plain `div().flex().flex_col()`.
+//!    page in a vertical scroll area, centered at `theme::PAGE_MAX_WIDTH`
+//!    with `theme::PAGE_PADDING` on top, so a page renders a plain
+//!    `div().flex().flex_col()`.
 //!
 //! 7. **Element ids.** Ids must be unique within a page. Prefix them with
 //!    the page name (`"home-refresh"`, `("champ-row", index)`).
 //!
-//! 8. **Timers.** The state notifies once per second while champ select or
-//!    a live game is active, so countdowns computed from `Instant::now()` or
-//!    the game clock stay current without a page-level timer.
+//! 8. **Timers.** The state does not notify on a clock. During a game the
+//!    engine sends a live game snapshot every second, so anything computed
+//!    from the game clock stays current. A countdown computed from
+//!    `Instant::now()` needs its own timer in the page that shows it.
+//!
+//! 9. **Routes.** A [`Page`] variant may carry a small `Copy` sub-route
+//!    (a tab or mode). Every value of one variant maps to the same page
+//!    entity, which reads the sub-route from `state.page` in `render`.
+//!    Switching tabs therefore goes through `state.navigate`, so back and
+//!    forward work for tabs too.
 
+pub mod articles;
+pub mod augments;
 pub mod build_widget;
 pub mod champ_select;
-pub mod champions;
-pub mod home;
+pub mod champion;
+pub mod champion_stats;
+pub mod changelog;
+pub mod charts;
+pub mod classic;
+pub mod content_ui;
+pub mod dialogs;
+pub mod feedback;
+pub mod language;
 pub mod live_game;
+pub mod match_detail;
 pub mod match_row;
 pub mod overlay;
-pub mod search;
+pub mod overlay_widgets;
+pub mod profile;
 pub mod settings;
+pub mod stats_common;
+pub mod support;
+pub mod tier_list;
 
 use gpui::{AnyView, App, AppContext, Entity};
 
-use crate::assets::icons;
 use crate::state::AppState;
+
+/// Tabs of a player profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ProfileTab {
+    /// Ranks, champion performance and the match list.
+    Overview,
+    /// Champions grouped by role.
+    ChampionPool,
+    /// LP over time.
+    LpHistory,
+}
+
+/// Tabs of the match details page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MatchTab {
+    /// Both teams' scoreboards.
+    Overview,
+    /// Per-player stat table.
+    Stats,
+    /// Event timeline.
+    Timeline,
+    /// Gold, CS, level and damage graphs.
+    Graphs,
+    /// Win probability over time.
+    WinProbability,
+}
+
+/// Game modes that have their own tier list, stats and champion builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GameMode {
+    /// Ranked solo/duo on Summoner's Rift.
+    Ranked,
+    /// ARAM Mayhem (ARAM with augments).
+    AramMayhem,
+    /// League Classic (the classic-rules rotating mode).
+    LeagueClassic,
+    /// ARAM.
+    Aram,
+    /// Ultra Rapid Fire.
+    Urf,
+    /// Arena (2v2v2v2).
+    Arena,
+    /// Arena 3v3.
+    Arena3v3,
+}
+
+impl GameMode {
+    /// Short name ("Ranked Solo Duo", "ARAM Mayhem", ...).
+    pub fn name(self) -> &'static str {
+        match self {
+            GameMode::Ranked => "Ranked Solo Duo",
+            GameMode::AramMayhem => "ARAM Mayhem",
+            GameMode::LeagueClassic => "League Classic",
+            GameMode::Aram => "ARAM",
+            GameMode::Urf => "URF",
+            GameMode::Arena => "Arena",
+            GameMode::Arena3v3 => "Arena 3v3",
+        }
+    }
+}
+
+/// Tabs of the champion stats tables (the Champions menu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatsTab {
+    /// Stats of one game mode.
+    Mode(GameMode),
+    /// Mastery leaderboard stats.
+    Mastery,
+    /// Duo synergies.
+    Synergies,
+}
+
+/// Tabs of a champion's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChampionTab {
+    /// Build for a game mode (Ranked is the "Build" tab).
+    Build(GameMode),
+    /// Builds of professional players.
+    ProBuilds,
+    /// Builds of one-trick players.
+    OneTricks,
+    /// Strong and weak matchups.
+    Counters,
+    /// Best duo partners.
+    Synergies,
+    /// Abilities and skill order.
+    Abilities,
+    /// Custom item set builder.
+    ItemBuilder,
+}
+
+/// League Classic data pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClassicTab {
+    /// Champion grid.
+    Champions,
+    /// Item list.
+    Items,
+    /// Mastery trees.
+    Masteries,
+    /// Rune list.
+    Runes,
+}
+
+/// Augment pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AugmentsTab {
+    /// ARAM Mayhem augment tier list.
+    AramMayhem,
+    /// ARAM Mayhem augment patch changes.
+    AramMayhemUpdate,
+    /// Arena augment tier list.
+    Arena,
+}
+
+/// Article list filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArticleFilter {
+    /// Every article.
+    All,
+    /// News only.
+    News,
+    /// Guides only.
+    Guides,
+}
 
 /// A page of the main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
-    /// Profile, ranks and recent matches of the logged-in player.
-    Home,
+    /// A player profile: the logged-in player, or the last looked-up one
+    /// (`AppState::profile_subject`).
+    Profile(ProfileTab),
+    /// Details of the selected match.
+    MatchDetail(MatchTab),
+    /// Champion stats tables (Champions menu).
+    ChampionStats(StatsTab),
+    /// Tier list of a game mode.
+    TierList(GameMode),
+    /// The selected champion's page.
+    Champion(ChampionTab),
+    /// League Classic data pages.
+    Classic(ClassicTab),
+    /// Augment tier lists.
+    Augments(AugmentsTab),
+    /// Article list.
+    Articles(ArticleFilter),
+    /// One article, by index into the article list.
+    Article(usize),
     /// Live champion select.
     ChampSelect,
-    /// Tier list and champion builds.
-    Champions,
     /// Live game scoreboard and timers.
     LiveGame,
-    /// Summoner search by Riot ID.
-    Search,
-    /// App settings.
-    Settings,
+    /// Help and contact.
+    Support,
 }
 
 impl Page {
-    /// Pages in the sidebar's top group, in order. Settings sits at the
-    /// bottom of the sidebar on its own.
-    pub const MAIN: [Page; 5] = [
-        Page::Home,
-        Page::ChampSelect,
-        Page::Champions,
-        Page::LiveGame,
-        Page::Search,
-    ];
-
-    /// Title shown in the top bar and the sidebar tooltip.
-    pub fn title(self) -> &'static str {
-        match self {
-            Page::Home => "Home",
-            Page::ChampSelect => "Champion Select",
-            Page::Champions => "Champions",
-            Page::LiveGame => "Live Game",
-            Page::Search => "Summoner Search",
-            Page::Settings => "Settings",
-        }
-    }
-
-    /// Sidebar icon.
-    pub fn icon(self) -> &'static str {
-        match self {
-            Page::Home => icons::HOME,
-            Page::ChampSelect => icons::SWORDS,
-            Page::Champions => icons::GRID,
-            Page::LiveGame => icons::RADAR,
-            Page::Search => icons::SEARCH,
-            Page::Settings => icons::GEAR,
-        }
-    }
-
-    /// Stable element id for this page's sidebar item.
-    pub fn id(self) -> &'static str {
-        match self {
-            Page::Home => "nav-home",
-            Page::ChampSelect => "nav-champ-select",
-            Page::Champions => "nav-champions",
-            Page::LiveGame => "nav-live-game",
-            Page::Search => "nav-search",
-            Page::Settings => "nav-settings",
-        }
-    }
+    /// The start page.
+    pub const HOME: Page = Page::Profile(ProfileTab::Overview);
 }
 
-/// One entity per page, created once by the root view.
+/// One entity per page, created once by the root view. Cloning copies the
+/// handles, not the pages.
+#[derive(Clone)]
 pub struct Pages {
-    home: Entity<home::HomePage>,
+    profile: Entity<profile::ProfilePage>,
+    match_detail: Entity<match_detail::MatchDetailPage>,
     champ_select: Entity<champ_select::ChampSelectPage>,
-    champions: Entity<champions::ChampionsPage>,
+    champion: Entity<champion::ChampionPage>,
+    champion_stats: Entity<champion_stats::ChampionStatsPage>,
+    tier_list: Entity<tier_list::TierListPage>,
     live_game: Entity<live_game::LiveGamePage>,
-    search: Entity<search::SearchPage>,
     settings: Entity<settings::SettingsPage>,
+    support: Entity<support::SupportPage>,
+    changelog: Entity<changelog::ChangelogDialog>,
+    feedback: Entity<feedback::FeedbackDialog>,
+    classic: Entity<classic::ClassicPage>,
+    augments: Entity<augments::AugmentsPage>,
+    articles: Entity<articles::ArticlesPage>,
 }
 
 impl Pages {
     /// Creates every page.
     pub fn new(state: &Entity<AppState>, cx: &mut App) -> Self {
         Pages {
-            home: cx.new(|cx| home::HomePage::new(state.clone(), cx)),
+            profile: cx.new(|cx| profile::ProfilePage::new(state.clone(), cx)),
+            match_detail: cx.new(|cx| match_detail::MatchDetailPage::new(state.clone(), cx)),
             champ_select: cx.new(|cx| champ_select::ChampSelectPage::new(state.clone(), cx)),
-            champions: cx.new(|cx| champions::ChampionsPage::new(state.clone(), cx)),
+            champion: cx.new(|cx| champion::ChampionPage::new(state.clone(), cx)),
+            champion_stats: cx.new(|cx| champion_stats::ChampionStatsPage::new(state.clone(), cx)),
+            tier_list: cx.new(|cx| tier_list::TierListPage::new(state.clone(), cx)),
             live_game: cx.new(|cx| live_game::LiveGamePage::new(state.clone(), cx)),
-            search: cx.new(|cx| search::SearchPage::new(state.clone(), cx)),
             settings: cx.new(|cx| settings::SettingsPage::new(state.clone(), cx)),
+            support: cx.new(|cx| support::SupportPage::new(state.clone(), cx)),
+            changelog: cx.new(|cx| changelog::ChangelogDialog::new(state.clone(), cx)),
+            feedback: cx.new(|cx| feedback::FeedbackDialog::new(state.clone(), cx)),
+            classic: cx.new(|cx| classic::ClassicPage::new(state.clone(), cx)),
+            augments: cx.new(|cx| augments::AugmentsPage::new(state.clone(), cx)),
+            articles: cx.new(|cx| articles::ArticlesPage::new(state.clone(), cx)),
         }
+    }
+
+    /// The settings view, drawn inside the settings dialog.
+    pub fn settings(&self) -> AnyView {
+        self.settings.clone().into()
+    }
+
+    /// The changelog dialog content.
+    pub fn changelog(&self) -> AnyView {
+        self.changelog.clone().into()
+    }
+
+    /// The feedback dialog content.
+    pub fn feedback(&self) -> AnyView {
+        self.feedback.clone().into()
     }
 
     /// The view to render for `page`.
     pub fn view(&self, page: Page) -> AnyView {
         match page {
-            Page::Home => self.home.clone().into(),
+            Page::Profile(_) => self.profile.clone().into(),
+            Page::MatchDetail(_) => self.match_detail.clone().into(),
+            Page::ChampionStats(_) => self.champion_stats.clone().into(),
+            Page::TierList(_) => self.tier_list.clone().into(),
+            Page::Champion(_) => self.champion.clone().into(),
             Page::ChampSelect => self.champ_select.clone().into(),
-            Page::Champions => self.champions.clone().into(),
             Page::LiveGame => self.live_game.clone().into(),
-            Page::Search => self.search.clone().into(),
-            Page::Settings => self.settings.clone().into(),
+            Page::Classic(_) => self.classic.clone().into(),
+            Page::Augments(_) => self.augments.clone().into(),
+            Page::Articles(_) | Page::Article(_) => self.articles.clone().into(),
+            Page::Support => self.support.clone().into(),
         }
     }
+}
+
+/// Overlays that have a Customize page in settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OverlayKind {
+    /// CS, gold and KDA benchmarks.
+    Benchmarking,
+    /// Jungle clear route.
+    JunglePathing,
+    /// Camp and inhibitor timers on the minimap.
+    MinimapTimers,
+    /// Objective spawn alerts.
+    ObjectiveNotifications,
+    /// Skill order reminder.
+    SkillOrder,
+}
+
+/// Sections of the settings dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SettingsTab {
+    /// App-wide settings.
+    App,
+    /// League of Legends settings (imports, champ select, API key).
+    League,
+    /// The overlay list.
+    Overlays,
+    /// One overlay's options.
+    Overlay(OverlayKind),
+    /// Accounts seen on this computer and app data.
+    Account,
+}
+
+/// Dialogs drawn over the page. They are not part of back and forward
+/// history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Modal {
+    /// The settings dialog.
+    Settings(SettingsTab),
+    /// Full search (Ctrl K).
+    Search,
+    /// What changed in each version.
+    Changelog,
+    /// Feedback and bug report form.
+    Feedback,
+    /// Language picker.
+    Language,
 }

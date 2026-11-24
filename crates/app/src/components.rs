@@ -219,7 +219,7 @@ pub fn two_tone(primary: impl Into<SharedString>, secondary: impl Into<SharedStr
         .gap(px(6.))
         .child(div().text_color(theme::TEXT).child(primary.into()))
         .when(!secondary.is_empty(), |d| {
-            d.child(div().text_color(theme::TEXT_SECONDARY).child(secondary))
+            d.child(div().text_color(theme::TEXT_LABEL).child(secondary))
         })
 }
 
@@ -350,15 +350,17 @@ impl RenderOnce for PageHeader {
             .when_some(self.breadcrumb, |d, b| {
                 d.child(
                     div()
-                        .text_size(theme::CAPTION)
+                        .text_size(theme::META)
                         .text_color(theme::TEXT_SECONDARY)
                         .child(b),
                 )
             })
             .child(
+                // 22px bold, a step above `title`, as in the references.
                 two_tone(self.title, self.title_rest.unwrap_or_default())
-                    .text_size(theme::TITLE)
-                    .font_weight(theme::SEMIBOLD),
+                    .text_size(px(22.))
+                    .line_height(px(28.))
+                    .font_weight(theme::BOLD),
             )
             .when_some(self.description, |d, t| {
                 d.child(
@@ -371,7 +373,8 @@ impl RenderOnce for PageHeader {
             .when_some(self.updated, |d, t| {
                 d.child(
                     div()
-                        .text_size(theme::META)
+                        .text_size(theme::BODY)
+                        .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_SECONDARY)
                         .child(t),
                 )
@@ -380,7 +383,7 @@ impl RenderOnce for PageHeader {
             .flex()
             .items_center()
             .gap(theme::SPACE_3)
-            .min_h(px(64.))
+            .min_h(px(56.))
             .children(self.portrait)
             .child(text)
             .children(self.actions)
@@ -388,7 +391,7 @@ impl RenderOnce for PageHeader {
 }
 
 /// A row of text tabs on a 1px bottom divider. The selected tab is primary
-/// text with a 24x3 accent bar centered under it; the others are secondary
+/// text with a 22x3 gold accent bar centered under it; the others are secondary
 /// and brighten on hover. `on_select` gets the clicked index.
 pub fn tab_bar(
     id: impl Into<SharedString>,
@@ -403,7 +406,7 @@ pub fn tab_bar(
         .flex_wrap()
         .h(px(40.))
         .border_b_1()
-        .border_color(theme::BORDER)
+        .border_color(theme::SHADE6)
         .children(labels.into_iter().enumerate().map(|(i, label)| {
             let on_select = on_select.clone();
             let active = i == selected;
@@ -415,7 +418,11 @@ pub fn tab_bar(
                 .items_center()
                 .px(theme::SPACE_3)
                 .text_size(theme::TAB)
-                .font_weight(theme::MEDIUM)
+                .font_weight(if active {
+                    theme::SEMIBOLD
+                } else {
+                    theme::MEDIUM
+                })
                 .text_color(if active {
                     theme::TEXT
                 } else {
@@ -434,13 +441,7 @@ pub fn tab_bar(
                             .bottom(px(-1.))
                             .flex()
                             .justify_center()
-                            .child(
-                                div()
-                                    .w(px(24.))
-                                    .h(px(3.))
-                                    .rounded(px(2.))
-                                    .bg(theme::PRIMARY),
-                            ),
+                            .child(div().w(px(22.)).h(px(3.)).rounded(px(2.)).bg(theme::ACCENT)),
                     )
                 })
         }))
@@ -467,7 +468,7 @@ pub fn stat_strip(cells: impl IntoIterator<Item = AnyElement>) -> Div {
     row
 }
 
-/// A stat strip cell: `caption` secondary label over a value, centered.
+/// A stat strip cell: `body` label over a value, centered.
 /// Use [`stat_value`] for a plain value or pass a badge.
 pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> AnyElement {
     div()
@@ -479,19 +480,19 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
+                .text_size(theme::BODY)
+                .text_color(theme::STATS_LABEL)
                 .child(label.into()),
         )
         .child(value)
         .into_any_element()
 }
 
-/// A stat strip value: `title` semibold in `color`, tabular figures.
+/// A stat strip value: 24px bold in `color`, tabular figures.
 pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
     tabular(div())
-        .text_size(theme::TITLE)
-        .font_weight(theme::SEMIBOLD)
+        .text_size(px(24.))
+        .font_weight(theme::BOLD)
         .text_color(color)
         .child(text.into())
 }
@@ -552,6 +553,9 @@ pub struct TableColumn {
     pub width: Option<Pixels>,
     /// Center the header and cells (numbers); otherwise left-aligned.
     pub centered: bool,
+    /// Show an info circle after the header text (the column needs an
+    /// explanation, like WRI).
+    pub info: bool,
 }
 
 impl TableColumn {
@@ -561,6 +565,7 @@ impl TableColumn {
             label: label.into(),
             width: None,
             centered: false,
+            info: false,
         }
     }
 
@@ -570,7 +575,16 @@ impl TableColumn {
             label: label.into(),
             width: Some(width),
             centered: true,
+            info: false,
         }
+    }
+}
+
+impl TableColumn {
+    /// Adds the info circle after the header text.
+    pub fn with_info(mut self) -> Self {
+        self.info = true;
+        self
     }
 }
 
@@ -610,7 +624,7 @@ pub fn table_header(
             let label = micro_text(column.label.clone())
                 .when(sort.is_some(), |d| d.text_color(theme::TEXT));
             let caret = sort.map(|desc| {
-                icon(icons::CARET_DOWN, px(12.), theme::TEXT).when(!desc, |s| {
+                icon(icons::CARET_DOWN, px(16.), theme::TEXT).when(!desc, |s| {
                     s.with_transformation(Transformation::rotate(radians(std::f32::consts::PI)))
                 })
             });
@@ -618,6 +632,9 @@ pub fn table_header(
                 .id(ElementId::named_usize(id.clone(), i))
                 .gap(px(2.))
                 .child(label)
+                .when(column.info, |c| {
+                    c.child(icon(icons::INFO, px(16.), theme::alpha(theme::SHADE2, 0.9)).ml(px(3.)))
+                })
                 .children(caret);
             match on_sort.clone() {
                 Some(handler) => cell
@@ -720,11 +737,97 @@ pub fn rank_label(rank: Option<&RankView>) -> Div {
         .child(text)
 }
 
-/// Tier emblem: a rounded badge tinted with the tier fill color, showing
-/// the tier's initials. Riftlight has no tier artwork of its own. An empty
-/// or unknown tier shows "--".
+/// Riot's small crest of `tier` in its own colors. Until the file is
+/// downloaded, or for an unknown tier, Riftlight's drawn crest tinted
+/// `color` stands in.
+pub fn rank_crest(
+    tier: &str,
+    size: impl Into<gpui::Length> + Clone,
+    color: impl Into<Hsla>,
+) -> AnyElement {
+    match crate::game_art::mini_crest(tier) {
+        Some(path) => img(path).size(size).flex_none().into_any_element(),
+        None => svg()
+            .path(icons::RANK_CREST)
+            .size(size)
+            .flex_none()
+            .text_color(color.into())
+            .into_any_element(),
+    }
+}
+
+/// A map objective, for [`objective_icon`]. The order is the frame order
+/// of Riot's sprite ([`crate::game_art::OBJECTIVES`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Objective {
+    /// Turret.
+    Tower,
+    /// Inhibitor.
+    Inhibitor,
+    /// Baron Nashor.
+    Baron,
+    /// Elemental dragon.
+    Dragon,
+    /// Rift Herald.
+    Herald,
+}
+
+/// Riot's gray icon of a map objective in a `size` square, dimmed to the
+/// reference's `#898c94`. Until the sprite is downloaded, Riftlight's drawn
+/// glyph tinted `theme::TEXT_LABEL` stands in.
+pub fn objective_icon(objective: Objective, size: Pixels) -> AnyElement {
+    let Some(sprite) = crate::game_art::file(crate::game_art::OBJECTIVES) else {
+        let glyph = match objective {
+            Objective::Tower => icons::TOWER,
+            Objective::Inhibitor => icons::INHIBITOR,
+            Objective::Baron => icons::BARON,
+            Objective::Dragon => icons::DRAGON,
+            Objective::Herald => icons::OBJECTIVE,
+        };
+        return icon(glyph, size, theme::TEXT_LABEL).into_any_element();
+    };
+    // Show one 80px frame of the 80x560 sprite.
+    div()
+        .relative()
+        .size(size)
+        .flex_none()
+        .overflow_hidden()
+        .child(
+            img(sprite)
+                .absolute()
+                .left_0()
+                .top(-size * objective as usize as f32)
+                .w(size)
+                .h(size * 7.)
+                .grayscale(true)
+                .opacity(0.85),
+        )
+        .into_any_element()
+}
+
+/// Tier emblem: Riot's ranked crest of `tier`, the detailed one above 28px
+/// and the small one below. Until the files are downloaded, and for an
+/// empty or unknown tier, it is a rounded badge with the tier's initials
+/// ("--").
 pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
     let colors = theme::rank_colors(tier);
+    let frame = || {
+        div()
+            .size(size)
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+    };
+    if size > px(28.) {
+        if let Some(path) = crate::game_art::crest(tier) {
+            // Riot's crest has wide transparent margins; the reference
+            // draws it about 20% larger than its box.
+            return frame().child(img(path).flex_none().size(size * 1.2));
+        }
+    } else if crate::game_art::mini_crest(tier).is_some() {
+        return frame().child(rank_crest(tier, size, colors.fill));
+    }
     let initials = match tier.to_ascii_uppercase().as_str() {
         "IRON" => "I",
         "BRONZE" => "B",
@@ -752,6 +855,32 @@ pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
         .font_weight(theme::BOLD)
         .text_color(colors.text)
         .child(initials)
+}
+
+/// [`rank_emblem`] of a rank filter. A filter for a tier and above
+/// (`label` ends in "+", like "Emerald+") gets a small plus over the
+/// crest's bottom right corner.
+pub fn rank_filter_emblem(tier: &str, label: &str, size: Pixels) -> Div {
+    let emblem = rank_emblem(tier, size);
+    if !label.ends_with('+') {
+        return emblem;
+    }
+    // The reference's plus is 9px wide with 3px arms in a 20px emblem.
+    let arm = size * 0.45;
+    let width = size * 0.15;
+    let bar = |w: Pixels, h: Pixels| div().absolute().w(w).h(h).bg(theme::TEXT);
+    emblem.relative().child(
+        div()
+            .absolute()
+            .right(size * 0.075)
+            .bottom(size * 0.125)
+            .size(arm)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(bar(arm, width))
+            .child(bar(width, arm)),
+    )
 }
 
 // ---------------------------------------------------------------- images
@@ -866,8 +995,18 @@ fn empty_rune(size: Pixels) -> Div {
         .bg(theme::RAISED)
 }
 
-/// Icon path of a role glyph; `None` is "all roles".
+/// `svg()` path of the League of Legends emblem: Riot's once downloaded,
+/// Riftlight's drawn one before that.
+pub fn league_icon() -> &'static str {
+    crate::game_art::league_logo().unwrap_or(icons::GAME_LEAGUE)
+}
+
+/// Icon path of a role glyph; `None` is "all roles". Riot's position
+/// icon once it is downloaded, Riftlight's drawn glyph before that.
 pub fn role_icon_path(role: Option<Role>) -> &'static str {
+    if let Some(path) = role.and_then(crate::game_art::position) {
+        return path;
+    }
     match role {
         Some(Role::Top) => icons::ROLE_TOP,
         Some(Role::Jungle) => icons::ROLE_JUNGLE,
@@ -964,35 +1103,36 @@ pub fn icon_button(
         .child(icon(icon_path, size * 0.55, theme::TEXT_LABEL))
 }
 
-/// An on/off switch. `on_change` receives the new value.
+/// A 42x22 on/off switch: green track and knob when on, gray when off.
+/// `on_change` receives the new value.
 pub fn toggle(
     id: impl Into<ElementId>,
     on: bool,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let (track, knob_left) = if on {
-        (theme::PRIMARY, px(18.))
+    let (track, knob, knob_left) = if on {
+        (theme::TOGGLE_ON, theme::ONLINE, px(23.))
     } else {
-        (theme::SHADE4, px(2.))
+        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, px(3.))
     };
     div()
         .id(id)
         .relative()
         .flex_none()
-        .w(px(36.))
-        .h(px(20.))
-        .rounded(px(10.))
+        .w(px(42.))
+        .h(px(22.))
+        .rounded(px(11.))
         .bg(track)
         .cursor_pointer()
         .on_click(move |_, window, cx| on_change(!on, window, cx))
         .child(
             div()
                 .absolute()
-                .top(px(2.))
+                .top(px(3.))
                 .left(knob_left)
                 .size(px(16.))
                 .rounded(px(8.))
-                .bg(theme::SHADE0),
+                .bg(knob),
         )
 }
 
@@ -1057,15 +1197,9 @@ pub fn icon_segmented(
             .w(px(45.))
             .tooltip(tooltip(tip))
             .on_click(move |_, window, cx| on_select(i, window, cx))
-            .child(icon(
-                path,
-                px(18.),
-                if active {
-                    theme::TEXT
-                } else {
-                    theme::TEXT_LABEL
-                },
-            ))
+            // Riot's position icons are white in every state; the
+            // active segment shows only by its background.
+            .child(icon(path, px(19.), theme::TEXT))
         },
     ))
 }
@@ -1162,7 +1296,7 @@ pub fn dropdown_button(
         .hover(|s| s.bg(theme::SHADE5))
         .children(leading)
         .child(div().flex_1().child(label.into()))
-        .child(icon(icons::CARET_DOWN, px(16.), theme::TEXT_LABEL))
+        .child(icon(icons::CARET_DOWN, px(16.), theme::TEXT))
 }
 
 // ---------------------------------------------------------------- toasts

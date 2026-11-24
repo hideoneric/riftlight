@@ -10,13 +10,16 @@
 use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::{Stream, StreamExt};
-use rl_blitz::{BlitzClient, BuildKey, BuildTier, ChampionRoleStats, Queue, StaticRefs};
+use rl_blitz::{
+    BlitzClient, BuildFilter, BuildKey, BuildTier, ChampionRoleStats, MetaQuery, Queue, StaticRefs,
+};
 use rl_ddragon::{DataDragon, ImageCache, StaticData, patch_of};
 use rl_lcu::models::{
-    ChampSelectSession, EogStatsBlock, GameflowSession, PerkPage, RankedStats, ReadyCheck, Summoner,
+    ChampSelectSession, ChampSelectTimer, ChatConversation, EogStatsBlock, GameflowSession,
+    PerkPage, RankedStats, ReadyCheck, Summoner,
 };
 use rl_lcu::{Credentials, EventKind, GameflowPhase, LcuClient, LcuEvent, LcuEvents};
 use rl_live_client::{AllGameData, CampKind, CampTimer, LiveClient, ObjectiveTracker};
@@ -33,15 +36,26 @@ use crate::builds::{
     BuildOrigin, SourcedBuild, blitz_queue, blitz_role, blitz_roles, blitz_tier_list, first_build,
     source_order, static_refs, stats_role,
 };
+use crate::champ_select::{
+    PlayerInsight, SelectMeta, SelectMode, TurnKind, add_favorite, completed_actions,
+    records_from_history,
+};
+use crate::champion_page::PartRequest;
 use crate::error::{Error, Result};
 use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
-    LiveGameSnapshot, PlayerCache, RankView, SummonerProfile, riot_id,
+    LiveGameSnapshot, PlayerCache, RankView, riot_id,
 };
+use crate::live_game::{LiveMode, LiveRoster, RosterRequest, load_roster};
+use crate::lp_history::{LpHistory, assign_lp_changes};
 use crate::paths::Paths;
 use crate::planner::{
     ImportDeduper, ImportKey, ImportParts, PlanInput, merge_item_sets, my_pick, plan_import,
     resolve_role, validate_rune_page,
+};
+use crate::profile::{
+    Benchmark, BenchmarkKey, MatchDetailView, MatchTimeline, MatchView, ProfileSource, ProfileView,
+    QueueRank, match_from_lcu, match_from_v5,
 };
 use crate::settings::{BuildSource, Settings};
 
@@ -56,10 +70,7 @@ pub const LIVE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 pub const LIVE_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Matches loaded for a summoner lookup.
-pub const LOOKUP_MATCHES: u32 = 10;
-
-/// Mastery entries loaded for a summoner lookup.
-pub const LOOKUP_MASTERIES: u32 = 10;
+pub const LOOKUP_MATCHES: u32 = 20;
 
 /// Games shown in the local match history.
 const HISTORY_GAMES: u32 = 20;
@@ -270,6 +281,26 @@ fn phase_in_game(phase: &GameflowPhase) -> bool {
     )
 }
 
+/// When the countdown of a champ select session starts: `now` when its
+/// timer's phase or time left differs from the previous session's, else
+/// the previous start. Updates that change only players or picks keep the
+/// countdown where it is.
+pub(crate) fn timer_received_at(
+    previous: Option<(&ChampSelectTimer, Instant)>,
+    timer: &ChampSelectTimer,
+    now: Instant,
+) -> Instant {
+    match previous {
+        Some((old, at))
+            if old.phase == timer.phase
+                && old.adjusted_time_left_in_phase == timer.adjusted_time_left_in_phase =>
+        {
+            at
+        }
+        _ => now,
+    }
+}
+
 async fn live_poller(
     client: LiveClient,
     mut mode: watch::Receiver<PollMode>,
@@ -312,6 +343,9 @@ pub(crate) struct ResolvedBuild {
     pub assigned: Option<Role>,
     pub role: Option<Role>,
     pub build: Option<SourcedBuild>,
+    /// Every valid Blitz.gg variant, best first, when `build` came from
+    /// Blitz.gg.
+    pub variants: Vec<SourcedBuild>,
     /// [`Actor::build_generation`] when the lookup started. Results from
     /// before a settings or data change are dropped.
     pub generation: u64,
@@ -458,12 +492,12 @@ impl BuildRequest {
     /// planner's validation. An error when every variant fails.
     fn valid_variants(
         &self,
-        variants: Vec<rl_blitz::BlitzBuild>,
+        variants: Vec<rl_blitz::PageBuild>,
     ) -> std::result::Result<Vec<SourcedBuild>, String> {
         let total = variants.len();
         let valid: Vec<SourcedBuild> = variants
             .iter()
-            .map(SourcedBuild::from_blitz)
+            .map(SourcedBuild::from_page)
             .filter(
                 |b| match validate_rune_page(&b.build.runes, self.static_data.as_deref()) {
                     Ok(()) => true,
@@ -518,22 +552,44 @@ async fn resolve_pick_build(
             (req.role, None)
         }
     };
+    let variants = match &build {
+        Some(b) if b.origin == BuildOrigin::Blitz => blitz_pick_variants(&req, queue)
+            .await
+            .ok()
+            .flatten()
+            .map(|(_, variants)| variants)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
     ResolvedBuild {
         champion_id: req.champion_id,
         assigned: req.role,
         role,
         build,
+        variants,
         generation,
     }
 }
 
-/// The first valid Blitz.gg variant for a champ select pick. Without an
-/// assigned role the champion's most popular role is used; queues without
-/// roles (ARAM, URF) ignore it.
+/// The first valid Blitz.gg variant for a champ select pick (see
+/// [`blitz_pick_variants`]).
 async fn blitz_pick_build(
     req: &BuildRequest,
     queue: Option<Queue>,
 ) -> std::result::Result<Option<(Option<Role>, SourcedBuild)>, String> {
+    Ok(blitz_pick_variants(req, queue)
+        .await?
+        .and_then(|(role, variants)| variants.into_iter().next().map(|b| (role, b))))
+}
+
+/// Every valid Blitz.gg variant for a champ select pick, best first. Without
+/// an assigned role the champion's most popular role is used; queues
+/// without roles (ARAM, URF) ignore it. The client caches the request, so a
+/// second call costs nothing.
+async fn blitz_pick_variants(
+    req: &BuildRequest,
+    queue: Option<Queue>,
+) -> std::result::Result<Option<(Option<Role>, Vec<SourcedBuild>)>, String> {
     let Some(queue) = queue else {
         return Ok(None);
     };
@@ -555,11 +611,11 @@ async fn blitz_pick_build(
     };
     let key = BuildKey::new(req.champion_id, role, queue, req.tier);
     let variants = client
-        .build_variants(key, &refs)
+        .page_builds(key, BuildFilter::default(), &refs)
         .await
         .map_err(blitz_reason)?;
-    let first = req.valid_variants(variants)?.into_iter().next();
-    Ok(first.map(|b| (role.map(stats_role), b)))
+    let valid = req.valid_variants(variants)?;
+    Ok((!valid.is_empty()).then(|| (role.map(stats_role), valid)))
 }
 
 /// Blitz.gg data for the Champions page.
@@ -601,7 +657,7 @@ async fn blitz_champion(req: &BuildRequest) -> std::result::Result<BlitzChampion
         (Some(_), None) => (Vec::new(), Some("Game data is still loading.".to_owned())),
         (Some(role), Some(refs)) => {
             let key = BuildKey::new(req.champion_id, Some(role), Queue::RankedSolo, req.tier);
-            match client.build_variants(key, refs).await {
+            match client.page_builds(key, BuildFilter::default(), refs).await {
                 Ok(variants) => match req.valid_variants(variants) {
                     Ok(v) if v.is_empty() => {
                         (v, Some("Blitz.gg has no build for this role.".to_owned()))
@@ -979,7 +1035,7 @@ async fn lookup_summoner(
     api: RiotApi,
     name: String,
     tag: String,
-) -> std::result::Result<SummonerProfile, String> {
+) -> std::result::Result<ProfileView, String> {
     let platform = api.platform();
     let account = api
         .account_by_riot_id(&name, &tag)
@@ -1001,17 +1057,12 @@ async fn lookup_summoner(
         count: Some(LOOKUP_MATCHES),
         ..MatchQuery::default()
     };
-    let (entries, ids, masteries) = tokio::join!(
+    let (entries, ids) = tokio::join!(
         api.league_entries_by_puuid(&account.puuid),
         api.match_ids_by_puuid(&account.puuid, query),
-        api.top_masteries_by_puuid(&account.puuid, LOOKUP_MASTERIES),
     );
     let league_entries = entries.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "lookup: league entries failed");
-        Vec::new()
-    });
-    let masteries = masteries.unwrap_or_else(|e| {
-        tracing::warn!(error = %e, "lookup: masteries failed");
         Vec::new()
     });
     let ids = ids.unwrap_or_else(|e| {
@@ -1029,14 +1080,175 @@ async fn lookup_summoner(
         r.map_err(|e| tracing::warn!(error = %e, "lookup: match failed"))
             .ok()
     })
+    .map(|m| match_from_v5(&m))
     .collect();
-    Ok(SummonerProfile {
-        account,
-        summoner,
-        league_entries,
+    Ok(ProfileView {
+        puuid: account.puuid.clone(),
+        game_name: account.game_name.clone().unwrap_or(name),
+        tag_line: account.tag_line.clone().unwrap_or(tag),
+        profile_icon_id: summoner.profile_icon_id,
+        level: summoner.summoner_level,
+        platform: platform.to_string(),
+        ranks: QueueRank::from_entries(&league_entries),
         matches,
-        masteries,
+        lp_history: Vec::new(),
+        source: ProfileSource::RiotApi,
     })
+}
+
+/// The logged-in player's recent games with every participant: the match
+/// history, then each game in full (the history lists only the player).
+/// A game whose full version fails keeps the history entry.
+async fn load_own_games(client: LcuClient) -> std::result::Result<Vec<MatchView>, String> {
+    let history = match client.current_match_history(0, HISTORY_GAMES - 1).await {
+        Ok(history) => history,
+        Err(e) if e.is_not_found() => return Ok(Vec::new()),
+        Err(e) => return Err(format!("Could not load match history: {e}")),
+    };
+    let mut entries = history.games.games;
+    entries.sort_by_key(|g| std::cmp::Reverse(g.game_creation));
+    let full = futures::future::join_all(entries.iter().map(|g| client.game(g.game_id))).await;
+    Ok(entries
+        .iter()
+        .zip(full)
+        .map(|(entry, full)| match full {
+            Ok(game) if game.participants.len() > 1 => {
+                let mut game = game;
+                if game.platform_id.is_empty() {
+                    game.platform_id = entry.platform_id.clone();
+                }
+                match_from_lcu(&game)
+            }
+            Ok(_) => match_from_lcu(entry),
+            Err(e) => {
+                tracing::debug!(error = %e, game = entry.game_id, "full game failed");
+                match_from_lcu(entry)
+            }
+        })
+        .collect())
+}
+
+/// Match details from the League client: the full game, its timeline and
+/// each player's ranked stats.
+async fn match_from_client(
+    client: LcuClient,
+    game_id: u64,
+    puuid: String,
+) -> std::result::Result<MatchDetailView, String> {
+    let game = client
+        .game(game_id)
+        .await
+        .map_err(|e| format!("Could not load the game: {e}"))?;
+    let game = match_from_lcu(&game);
+    let timeline = client.game_timeline(game_id).await;
+    let ranks = futures::future::join_all(game.players.iter().filter(|p| !p.puuid.is_empty()).map(
+        |p| {
+            let client = client.clone();
+            let puuid = p.puuid.clone();
+            async move {
+                let stats = client.ranked_stats(&puuid).await.ok()?;
+                let solo = QueueRank::from_lcu(&stats)
+                    .into_iter()
+                    .find(|r| r.queue == "RANKED_SOLO_5x5")?;
+                Some((puuid, solo))
+            }
+        },
+    ))
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
+    let players = game.players.len();
+    let (timeline, timeline_error) = match timeline {
+        Ok(t) => (Some(MatchTimeline::from_lcu(&t, players)), None),
+        Err(e) => (None, Some(format!("Could not load the timeline: {e}"))),
+    };
+    Ok(MatchDetailView {
+        game,
+        puuid,
+        timeline,
+        timeline_error,
+        ranks,
+    })
+}
+
+/// Match details from the Riot API: match-v5, its timeline and each
+/// player's league entries.
+async fn match_from_riot(
+    api: RiotApi,
+    match_id: String,
+    puuid: String,
+) -> std::result::Result<MatchDetailView, String> {
+    let (game, timeline) = tokio::join!(api.match_by_id(&match_id), api.timeline_by_id(&match_id));
+    let game = match_from_v5(&game.map_err(|e| format!("Could not load the game: {e}"))?);
+    let ranks = futures::future::join_all(game.players.iter().filter(|p| !p.puuid.is_empty()).map(
+        |p| {
+            let api = api.clone();
+            let puuid = p.puuid.clone();
+            async move {
+                let entries = api.league_entries_by_puuid(&puuid).await.ok()?;
+                let solo = QueueRank::from_entries(&entries)
+                    .into_iter()
+                    .find(|r| r.queue == "RANKED_SOLO_5x5")?;
+                Some((puuid, solo))
+            }
+        },
+    ))
+    .await
+    .into_iter()
+    .flatten()
+    .collect();
+    let players = game.players.len();
+    let (timeline, timeline_error) = match timeline {
+        Ok(t) => (Some(MatchTimeline::from_match_v5(&t, players)), None),
+        Err(e) => (None, Some(format!("Could not load the timeline: {e}"))),
+    };
+    Ok(MatchDetailView {
+        game,
+        puuid,
+        timeline,
+        timeline_error,
+        ranks,
+    })
+}
+
+/// Milliseconds since the Unix epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// Per-game averages from Blitz.gg totals.
+async fn load_benchmark(
+    client: BlitzClient,
+    key: BenchmarkKey,
+) -> std::result::Result<Option<Benchmark>, String> {
+    let queue = if key.aram {
+        Queue::Aram
+    } else {
+        Queue::RankedSolo
+    };
+    let role = key.role.filter(|_| !key.aram).map(blitz_role);
+    let totals = client
+        .champion_benchmark(key.champion_id, queue, role, key.tier.api_value())
+        .await
+        .map_err(|e| format!("Blitz.gg benchmarks are unavailable: {e}"))?;
+    Ok(totals.filter(|t| t.games > 0 && t.seconds > 0.0).map(|t| {
+        let games = t.games as f64;
+        let minutes = t.seconds / 60.0;
+        Benchmark {
+            games: t.games,
+            minutes: minutes / games,
+            deaths: t.deaths / games,
+            damage: t.damage_to_champions / games,
+            cs_per_minute: t.minions / minutes,
+            ability_uses: t.ability_uses / games,
+            gold_per_minute: t.gold_earned / minutes,
+            vision_score: t.vision_score / games,
+            takedowns: (t.kills + t.assists) / games,
+        }
+    }))
 }
 
 // ---------------------------------------------------------------- actor
@@ -1054,8 +1266,18 @@ enum Internal {
         name: Option<String>,
         rank: Option<Option<RankView>>,
     },
+    Insight {
+        puuid: String,
+        insight: Box<PlayerInsight>,
+    },
+    Meta(Queue, Arc<SelectMeta>),
+    Pickable(Vec<i64>),
     Live(Option<Box<AllGameData>>),
+    /// Roster of the game with this id.
+    Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
+    OwnGames(std::result::Result<Vec<MatchView>, String>),
+    LookedUp(std::result::Result<Box<ProfileView>, String>),
 }
 
 struct Actor {
@@ -1070,8 +1292,24 @@ struct Actor {
     map_id: i64,
     game_mode: String,
     session: Option<ChampSelectSession>,
+    /// When the session's timer (phase and time left) last changed. The
+    /// UI counts down from here.
+    timer_received_at: Instant,
+    /// The last champ select view sent to the UI, to skip unchanged ones.
+    sent_champ_select: Option<ChampSelectView>,
     players: PlayerCache,
     looked_up: HashSet<String>,
+    /// PUUIDs whose recent games and masteries were requested.
+    insight_requested: HashSet<String>,
+    /// Blitz.gg damage and win rate changes for the session's queue.
+    select_meta: Option<(Queue, Arc<SelectMeta>)>,
+    /// The queue whose meta is being fetched.
+    meta_pending: Option<Queue>,
+    /// ARAM choices and the session state they were fetched for.
+    pickable: Vec<i64>,
+    pickable_key: Option<(i64, u64, usize)>,
+    /// Local actions already recorded as favorites.
+    recorded_actions: HashSet<i64>,
     build: Option<ResolvedBuild>,
     build_pending: Option<(i64, Option<Role>)>,
     /// Bumped whenever builds must be looked up again; older results are
@@ -1090,15 +1328,26 @@ struct Actor {
     /// URL changes.
     blitz: Option<(String, BlitzClient)>,
     images: Option<ImageCache>,
+    /// Client for the content pages, created on first use.
+    content: Option<crate::content::ContentClient>,
     stats: Option<Arc<StatsDb>>,
     overrides: Arc<Overrides>,
     riot: Option<(String, Platform, RiotApi)>,
     crawler: Option<CancellationToken>,
     auto_crawl_done: bool,
 
+    /// Recorded ranked standings by PUUID.
+    lp_history: LpHistory,
+    /// The logged-in summoner's ranks, from the last ranked stats.
+    own_ranks: Vec<QueueRank>,
+    /// The logged-in summoner's recent games, once loaded.
+    own_games: Option<Vec<MatchView>>,
+
     poll_mode: watch::Sender<PollMode>,
     live: Option<Arc<AllGameData>>,
     camps: Vec<CampTimer>,
+    /// Game id whose roster was requested, while in game.
+    roster_game: Option<u64>,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -1123,8 +1372,16 @@ impl Actor {
             map_id: 0,
             game_mode: String::new(),
             session: None,
+            timer_received_at: Instant::now(),
+            sent_champ_select: None,
             players: PlayerCache::default(),
             looked_up: HashSet::new(),
+            insight_requested: HashSet::new(),
+            select_meta: None,
+            meta_pending: None,
+            pickable: Vec::new(),
+            pickable_key: None,
+            recorded_actions: HashSet::new(),
             build: None,
             build_pending: None,
             build_generation: 0,
@@ -1137,14 +1394,19 @@ impl Actor {
             blitz_refs: None,
             blitz: None,
             images: None,
+            content: None,
             stats: None,
             overrides: Arc::new(Overrides::default()),
             riot: None,
             crawler: None,
             auto_crawl_done: false,
+            lp_history: LpHistory::default(),
+            own_ranks: Vec::new(),
+            own_games: None,
             poll_mode,
             live: None,
             camps: Vec::new(),
+            roster_game: None,
             tasks: Vec::new(),
         };
         actor.start(connector_tx);
@@ -1198,6 +1460,11 @@ impl Actor {
         self.load_static_data();
         self.open_stats();
         self.load_overrides();
+        // Small file, read once at start.
+        match LpHistory::load(&self.paths.lp_history_file()) {
+            Ok(history) => self.lp_history = history,
+            Err(e) => tracing::warn!(error = %e, "could not read the LP history, starting empty"),
+        }
     }
 
     fn stop(&mut self) {
@@ -1228,6 +1495,8 @@ impl Actor {
     fn handle_command(&mut self, command: Command) {
         match command {
             Command::Refresh => {
+                // Load the live game roster again when the session replays.
+                self.roster_game = None;
                 self.replay(&[
                     uri::SUMMONER,
                     uri::RANKED,
@@ -1244,7 +1513,10 @@ impl Actor {
             Command::LoadChampionBuild { champion_id, role } => {
                 self.load_champion_build(champion_id, role)
             }
+            Command::LoadChampionPart(request) => self.load_champion_part(request),
+            Command::LoadChampionDetail(champion_id) => self.load_champion_detail(champion_id),
             Command::LoadTierList { role } => self.load_tier_list(role),
+            Command::LoadMetaStats(query) => self.load_meta_stats(query),
             Command::StartCrawler => self.start_crawler(true),
             // The token stays until the crawl task reports back, so a new
             // crawl cannot start while the old one is still winding down.
@@ -1265,6 +1537,21 @@ impl Actor {
                 self.update_settings(settings);
             }
             Command::FetchImage { kind, name } => self.fetch_image(kind, name),
+            Command::ChampSelectAction {
+                champion_id,
+                complete,
+            } => self.champ_select_action(champion_id, complete),
+            Command::BenchSwap(champion_id) => self.bench_swap(champion_id),
+            Command::RequestTrade(cell_id) => self.request_trade(cell_id),
+            Command::SendLobbyChat(text) => self.send_lobby_chat(text),
+            Command::ImportBuild(build) => self.import_build(*build),
+            Command::LoadMatch {
+                platform,
+                game_id,
+                puuid,
+            } => self.load_match(platform, game_id, puuid),
+            Command::LoadBenchmark(key) => self.load_benchmark(key),
+            Command::LoadContent(request) => self.load_content(request),
             Command::Shutdown => {}
         }
     }
@@ -1315,6 +1602,34 @@ impl Actor {
         self.emit_live();
     }
 
+    fn load_content(&mut self, request: crate::content::ContentRequest) {
+        let blitz_url = self.settings.blitz_url().to_owned();
+        if self
+            .content
+            .as_ref()
+            .is_none_or(|c| c.blitz_api() != blitz_url.trim_end_matches('/'))
+        {
+            match crate::content::ContentClient::new(self.paths.images_dir(), &blitz_url) {
+                Ok(client) => self.content = Some(client),
+                Err(e) => {
+                    tracing::warn!(error = %e, "content client failed");
+                    self.events.send(EngineEvent::Content(
+                        crate::content::ContentResponse::failed(request, e),
+                    ));
+                    return;
+                }
+            }
+        }
+        let Some(client) = self.content.clone() else {
+            return;
+        };
+        let locale = self.settings.locale.clone();
+        let events = self.events.clone();
+        self.spawn(async move {
+            events.send(EngineEvent::Content(client.load(request, &locale).await));
+        });
+    }
+
     fn fetch_image(&self, kind: rl_ddragon::ImageKind, name: String) {
         let Some(images) = self.images.clone() else {
             tracing::debug!(%name, "image requested before static data loaded");
@@ -1352,6 +1667,8 @@ impl Actor {
             ConnectorMsg::Disconnected => {
                 self.lcu = None;
                 self.summoner = None;
+                self.own_games = None;
+                self.own_ranks.clear();
                 self.on_champ_select(None);
                 if let Some(task) = self.accept_task.take() {
                     task.abort();
@@ -1428,10 +1745,11 @@ impl Actor {
                     session.game_data.queue.map_id
                 };
                 self.game_mode = if session.map.game_mode.is_empty() {
-                    session.game_data.queue.game_mode
+                    session.game_data.queue.game_mode.clone()
                 } else {
-                    session.map.game_mode
+                    session.map.game_mode.clone()
                 };
+                self.maybe_load_roster(&session);
             }
             uri::CHAMP_SELECT => {
                 if deleted {
@@ -1468,7 +1786,7 @@ impl Actor {
                 Err(e) => tracing::debug!(error = %e, "bad summoner"),
             },
             uri::RANKED if !deleted => match event.data_as::<RankedStats>() {
-                Ok(stats) => self.events.send(EngineEvent::Ranked(stats)),
+                Ok(stats) => self.on_ranked(stats),
                 Err(e) => tracing::debug!(error = %e, "bad ranked stats"),
             },
             _ => {}
@@ -1480,6 +1798,7 @@ impl Actor {
             return;
         }
         let changed = self.summoner.as_ref().map(|s| &s.puuid) != Some(&summoner.puuid);
+        self.remember_account(&summoner);
         self.summoner = Some(summoner.clone());
         self.events.send(EngineEvent::Summoner(summoner));
         if changed {
@@ -1487,19 +1806,146 @@ impl Actor {
         }
     }
 
+    /// Adds the logged-in account to `Settings::seen_accounts` (the
+    /// Account page's list) and saves when it changed.
+    fn remember_account(&mut self, summoner: &Summoner) {
+        let last_seen = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut settings = self.settings.clone();
+        let account = crate::settings::SeenAccount {
+            puuid: summoner.puuid.clone(),
+            game_name: summoner.game_name.clone(),
+            tag_line: summoner.tag_line.clone(),
+            profile_icon_id: summoner.profile_icon_id,
+            summoner_level: summoner.summoner_level,
+            last_seen,
+        };
+        if settings.remember_account(account) {
+            self.update_settings(settings);
+        }
+    }
+
     fn refresh_history(&self) {
         let Some(client) = self.lcu.clone() else {
             return;
         };
+        let tx = self.internal.clone();
+        self.spawn(async move {
+            let games = load_own_games(client).await;
+            Self::send_internal(&tx, Internal::OwnGames(games));
+        });
+    }
+
+    fn on_ranked(&mut self, stats: RankedStats) {
+        self.own_ranks = QueueRank::from_lcu(&stats);
+        self.events.send(EngineEvent::Ranked(stats));
+        if let Some(puuid) = self.summoner.as_ref().map(|s| s.puuid.clone()) {
+            self.record_lp(&puuid, &self.own_ranks.clone());
+        }
+        self.emit_profile();
+    }
+
+    /// Records a standing and saves the LP history when it changed.
+    fn record_lp(&mut self, puuid: &str, ranks: &[QueueRank]) {
+        if !self.lp_history.record(puuid, ranks, now_ms()) {
+            return;
+        }
+        let history = self.lp_history.clone();
+        let path = self.paths.lp_history_file();
+        self.spawn(async move {
+            let saved = tokio::task::spawn_blocking(move || history.save(&path)).await;
+            if let Ok(Err(e)) = saved {
+                tracing::warn!(error = %e, "could not save the LP history");
+            }
+        });
+    }
+
+    /// Sends the logged-in player's profile once summoner and games are
+    /// known.
+    fn emit_profile(&self) {
+        let (Some(summoner), Some(games)) = (&self.summoner, &self.own_games) else {
+            return;
+        };
+        let lp_history = self.lp_history.of(&summoner.puuid);
+        let mut matches = games.clone();
+        assign_lp_changes(&mut matches, &lp_history);
+        let platform = matches
+            .first()
+            .map(|m| m.platform.clone())
+            .unwrap_or_default();
+        let game_name = if summoner.game_name.is_empty() {
+            summoner.display_name.clone()
+        } else {
+            summoner.game_name.clone()
+        };
+        self.events.send(EngineEvent::Profile(Box::new(ProfileView {
+            puuid: summoner.puuid.clone(),
+            game_name,
+            tag_line: summoner.tag_line.clone(),
+            profile_icon_id: summoner.profile_icon_id,
+            level: i64::try_from(summoner.summoner_level).unwrap_or(0),
+            platform,
+            ranks: self.own_ranks.clone(),
+            matches,
+            lp_history,
+            source: ProfileSource::Client,
+        })));
+    }
+
+    fn load_match(&mut self, platform: String, game_id: u64, puuid: String) {
+        let own = self.summoner.as_ref().is_some_and(|s| s.puuid == puuid);
+        let client = self.lcu.clone();
+        let api = self.riot_api().ok();
         let events = self.events.clone();
         self.spawn(async move {
-            match client.current_match_history(0, HISTORY_GAMES - 1).await {
-                Ok(history) => events.send(EngineEvent::MatchHistory(history)),
-                Err(e) if e.is_not_found() => {}
-                Err(e) => events.send(EngineEvent::warning(format!(
-                    "Could not load match history: {e}"
-                ))),
-            }
+            let match_id = format!("{platform}_{game_id}");
+            let result = match (own, client, api) {
+                (true, Some(client), api) => {
+                    match match_from_client(client, game_id, puuid.clone()).await {
+                        Ok(view) => Ok(view),
+                        Err(e) => match api {
+                            Some(api) => match_from_riot(api, match_id, puuid).await,
+                            None => Err(e),
+                        },
+                    }
+                }
+                (_, client, Some(api)) => {
+                    match match_from_riot(api, match_id, puuid.clone()).await {
+                        Ok(view) => Ok(view),
+                        Err(e) => match client {
+                            Some(client) => match_from_client(client, game_id, puuid)
+                                .await
+                                .map_err(|_| e),
+                            None => Err(e),
+                        },
+                    }
+                }
+                (_, Some(client), None) => match_from_client(client, game_id, puuid).await,
+                (_, None, None) => Err(
+                    "Match details need the League client or a Riot API key in settings."
+                        .to_owned(),
+                ),
+            };
+            events.send(EngineEvent::MatchDetail {
+                game_id,
+                result: result.map(Box::new),
+            });
+        });
+    }
+
+    fn load_benchmark(&mut self, key: BenchmarkKey) {
+        let Some(client) = self.blitz_client() else {
+            return self.events.send(EngineEvent::Benchmark {
+                key,
+                result: Err("The Blitz.gg client could not start.".to_owned()),
+            });
+        };
+        let events = self.events.clone();
+        self.spawn(async move {
+            let result = load_benchmark(client, key).await;
+            events.send(EngineEvent::Benchmark { key, result });
         });
     }
 
@@ -1513,6 +1959,9 @@ impl Actor {
 
         if phase != GameflowPhase::ChampSelect {
             self.on_champ_select(None);
+        }
+        if !phase_in_game(&phase) && self.roster_game.take().is_some() {
+            self.events.send(EngineEvent::LiveRoster(None));
         }
         match phase {
             GameflowPhase::ChampSelect => self.replay(&[uri::GAMEFLOW_SESSION, uri::CHAMP_SELECT]),
@@ -1600,12 +2049,29 @@ impl Actor {
                     self.build_pending = None;
                     self.looked_up.clear();
                     self.players.ranks.clear();
+                    self.insight_requested.clear();
+                    self.players.insights.clear();
+                    self.pickable.clear();
+                    self.pickable_key = None;
+                    self.recorded_actions.clear();
+                    self.sent_champ_select = None;
                     self.events.send(EngineEvent::ChampSelect(None));
                 }
             }
             Some(session) => {
+                self.timer_received_at = timer_received_at(
+                    self.session
+                        .as_ref()
+                        .map(|old| (&old.timer, self.timer_received_at)),
+                    &session.timer,
+                    Instant::now(),
+                );
                 self.session = Some(session);
                 self.request_player_info();
+                self.request_insights();
+                self.ensure_meta();
+                self.refresh_pickable();
+                self.record_favorites();
                 self.ensure_build();
                 self.emit_champ_select();
                 self.maybe_auto_import();
@@ -1620,13 +2086,16 @@ impl Actor {
             .filter(|b| b.key() == (pick.champion_id, pick.assigned_role))
     }
 
-    fn emit_champ_select(&self) {
+    /// Sends the champ select view, unless it equals the last one sent.
+    /// The client resends the session for changes the view does not show,
+    /// and every event redraws the page.
+    fn emit_champ_select(&mut self) {
         let Some(session) = &self.session else {
             return;
         };
         let pick = my_pick(session);
         let resolved = self.current_pick_build();
-        let view = ChampSelectView::new(
+        let mut view = ChampSelectView::new(
             session,
             &self.players,
             pick,
@@ -1635,6 +2104,16 @@ impl Actor {
                 .or(pick.and_then(|p| p.assigned_role)),
             resolved.and_then(|b| b.build.clone()),
         );
+        view.my_variants = resolved.map(|b| b.variants.clone()).unwrap_or_default();
+        view.pickable = self.pickable.clone();
+        if let Some((_, meta)) = &self.select_meta {
+            view.meta = Arc::clone(meta);
+        }
+        view.received_at = self.timer_received_at;
+        if self.sent_champ_select.as_ref() == Some(&view) {
+            return;
+        }
+        self.sent_champ_select = Some(view.clone());
         self.events
             .send(EngineEvent::ChampSelect(Some(Box::new(view))));
     }
@@ -1685,6 +2164,283 @@ impl Actor {
                 Self::send_internal(&tx, Internal::Player { puuid, name, rank });
             });
         }
+    }
+
+    /// Fetches recent games (LCU match history) and, with a Riot API key,
+    /// champion masteries of every visible player once per champ select.
+    fn request_insights(&mut self) {
+        let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
+            return;
+        };
+        let puuids: Vec<String> = session
+            .my_team
+            .iter()
+            .chain(&session.their_team)
+            .map(|p| p.puuid.clone())
+            .filter(|p| !p.is_empty() && !self.insight_requested.contains(p))
+            .collect();
+        if puuids.is_empty() {
+            return;
+        }
+        let client = client.clone();
+        let riot = self.riot_api().ok();
+        for puuid in puuids {
+            self.insight_requested.insert(puuid.clone());
+            let client = client.clone();
+            let riot = riot.clone();
+            let tx = self.internal.clone();
+            tokio::spawn(async move {
+                let recent = match client.match_history(&puuid, 0, 19).await {
+                    Ok(history) => records_from_history(&history, &puuid),
+                    Err(e) => {
+                        tracing::debug!(error = %e, "champ select match history failed");
+                        Vec::new()
+                    }
+                };
+                let masteries = match &riot {
+                    Some(api) => match api.top_masteries_by_puuid(&puuid, 200).await {
+                        Ok(list) => list
+                            .into_iter()
+                            .map(|m| (m.champion_id, i64::from(m.champion_level)))
+                            .collect(),
+                        Err(e) => {
+                            tracing::debug!(error = %e, "champ select masteries failed");
+                            Default::default()
+                        }
+                    },
+                    None => Default::default(),
+                };
+                let insight = Box::new(PlayerInsight { recent, masteries });
+                Self::send_internal(&tx, Internal::Insight { puuid, insight });
+            });
+        }
+    }
+
+    /// Fetches the Blitz.gg damage split and win rate changes for the
+    /// session's queue once.
+    fn ensure_meta(&mut self) {
+        let queue_id = self.session.as_ref().and_then(|s| s.queue_id);
+        let Some(queue) = blitz_queue(queue_id, self.map_id) else {
+            return;
+        };
+        if self.select_meta.as_ref().is_some_and(|(q, _)| *q == queue)
+            || self.meta_pending == Some(queue)
+            || self.settings.build_source != BuildSource::Blitz
+        {
+            return;
+        }
+        let Some(client) = self.blitz_client() else {
+            return;
+        };
+        self.meta_pending = Some(queue);
+        let tx = self.internal.clone();
+        self.spawn(async move {
+            let meta = match client.champion_damage(queue).await {
+                Ok(rows) => SelectMeta::from_rows(&rows),
+                Err(e) => {
+                    tracing::debug!(error = %e, "Blitz.gg champion meta failed");
+                    SelectMeta::default()
+                }
+            };
+            Self::send_internal(&tx, Internal::Meta(queue, Arc::new(meta)));
+        });
+    }
+
+    /// In ARAM, asks the client which champions the local player can pick
+    /// whenever their champion, rerolls or the bench change.
+    fn refresh_pickable(&mut self) {
+        let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
+            return;
+        };
+        if !SelectMode::from_queue(session.queue_id, session.bench_enabled).is_aram() {
+            return;
+        }
+        let champion = session.local_player().map_or(0, |p| p.champion_id);
+        let bench = session
+            .bench_champion_ids
+            .len()
+            .max(session.bench_champions.len());
+        let key = (champion, session.rerolls_remaining, bench);
+        if self.pickable_key == Some(key) {
+            return;
+        }
+        self.pickable_key = Some(key);
+        let client = client.clone();
+        let tx = self.internal.clone();
+        tokio::spawn(async move {
+            match client.pickable_champion_ids().await {
+                Ok(ids) => Self::send_internal(&tx, Internal::Pickable(ids)),
+                Err(e) => tracing::debug!(error = %e, "pickable champions failed"),
+            }
+        });
+    }
+
+    /// Remembers the local player's completed bans and picks as favorites.
+    fn record_favorites(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let arena =
+            SelectMode::from_queue(session.queue_id, session.bench_enabled) == SelectMode::Arena;
+        let done = completed_actions(session, &self.recorded_actions);
+        if done.is_empty() {
+            return;
+        }
+        let mut settings = self.settings.clone();
+        let mut changed = false;
+        for (action_id, kind, champion_id) in done {
+            self.recorded_actions.insert(action_id);
+            let list = match (kind, arena) {
+                (TurnKind::Ban, _) => &mut settings.champ_select.favorite_bans,
+                (TurnKind::Pick, false) => &mut settings.champ_select.favorite_picks,
+                (TurnKind::Pick, true) => &mut settings.champ_select.favorite_arena,
+            };
+            changed |= add_favorite(list, champion_id);
+        }
+        if changed {
+            self.update_settings(settings);
+        }
+    }
+
+    /// Hovers (and with `complete`, locks in) a champion in the local
+    /// player's current action. Before the player's turn only a pick can
+    /// be hovered, as an intent.
+    fn champ_select_action(&self, champion_id: i64, complete: bool) {
+        let Some(client) = self.lcu.clone() else {
+            return self
+                .events
+                .send(EngineEvent::info("The League client is not connected."));
+        };
+        let Some(action) = self
+            .session
+            .as_ref()
+            .and_then(crate::champ_select::my_action)
+        else {
+            return self.events.send(EngineEvent::info(
+                "You have no ban or pick left in this draft.",
+            ));
+        };
+        if !action.in_progress && action.kind == TurnKind::Ban {
+            return self.events.send(EngineEvent::info(
+                "Wait for your ban turn to ban a champion.",
+            ));
+        }
+        let complete = complete && action.in_progress;
+        let name = self.champion_name(champion_id);
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let result: rl_lcu::Result<()> = async {
+                client
+                    .hover_champ_select_action(action.action_id, champion_id)
+                    .await?;
+                if complete {
+                    client
+                        .complete_champ_select_action(action.action_id)
+                        .await?;
+                }
+                Ok(())
+            }
+            .await;
+            if let Err(e) = result {
+                let verb = match (action.kind, complete) {
+                    (TurnKind::Ban, true) => "ban",
+                    (TurnKind::Pick, true) => "lock in",
+                    _ => "hover",
+                };
+                events.send(EngineEvent::warning(format!(
+                    "Could not {verb} {name}: {e}"
+                )));
+            }
+        });
+    }
+
+    fn bench_swap(&self, champion_id: i64) {
+        let Some(client) = self.lcu.clone() else {
+            return;
+        };
+        let name = self.champion_name(champion_id);
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            if let Err(e) = client.bench_swap(champion_id).await {
+                events.send(EngineEvent::warning(format!(
+                    "Could not take {name} from the bench: {e}"
+                )));
+            }
+        });
+    }
+
+    fn request_trade(&self, cell_id: i64) {
+        let (Some(client), Some(session)) = (self.lcu.clone(), &self.session) else {
+            return;
+        };
+        let Some(trade) = session
+            .trades
+            .iter()
+            .find(|t| t.cell_id == cell_id && t.state == "AVAILABLE")
+        else {
+            return self
+                .events
+                .send(EngineEvent::info("This teammate cannot trade right now."));
+        };
+        let trade_id = trade.id;
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            match client.request_trade(trade_id).await {
+                Ok(()) => events.send(EngineEvent::info("Trade request sent.")),
+                Err(e) => events.send(EngineEvent::warning(format!(
+                    "Could not request the trade: {e}"
+                ))),
+            }
+        });
+    }
+
+    fn send_lobby_chat(&self, text: String) {
+        let Some(client) = self.lcu.clone() else {
+            return self
+                .events
+                .send(EngineEvent::info("The League client is not connected."));
+        };
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let result: rl_lcu::Result<bool> = async {
+                let rooms = client.chat_conversations().await?;
+                let Some(room) = rooms
+                    .into_iter()
+                    .find(|c| c.kind == ChatConversation::CHAMP_SELECT)
+                else {
+                    return Ok(false);
+                };
+                client.send_chat_message(&room.id, &text).await?;
+                Ok(true)
+            }
+            .await;
+            match result {
+                Ok(true) => events.send(EngineEvent::info("Sent to the lobby chat.")),
+                Ok(false) => {
+                    events.send(EngineEvent::info("The champ select chat is not open yet."))
+                }
+                Err(e) => events.send(EngineEvent::warning(format!(
+                    "Could not send to the lobby chat: {e}"
+                ))),
+            }
+        });
+    }
+
+    /// Imports a build variant the user chose for the current pick.
+    fn import_build(&mut self, build: SourcedBuild) {
+        let Some(mut resolved) = self.current_pick_build().cloned() else {
+            return self.events.send(EngineEvent::info(
+                "Pick or hover a champion in champ select to import a build.",
+            ));
+        };
+        resolved.build = Some(build);
+        let parts = ImportParts::from_settings(&self.settings);
+        let parts = if parts.is_empty() {
+            ImportParts::ALL
+        } else {
+            parts
+        };
+        self.start_import(parts, resolved);
     }
 
     fn champion_key(&self, champion_id: i64) -> Option<String> {
@@ -1975,6 +2731,18 @@ impl Actor {
                     self.maybe_auto_import();
                 }
             }
+            Internal::OwnGames(Ok(games)) => {
+                self.own_games = Some(games);
+                self.emit_profile();
+            }
+            Internal::OwnGames(Err(e)) => self.events.send(EngineEvent::warning(e)),
+            Internal::LookedUp(Ok(mut profile)) => {
+                self.record_lp(&profile.puuid, &profile.ranks);
+                profile.lp_history = self.lp_history.of(&profile.puuid);
+                assign_lp_changes(&mut profile.matches, &profile.lp_history);
+                self.events.send(EngineEvent::SummonerLookup(Ok(profile)));
+            }
+            Internal::LookedUp(Err(e)) => self.events.send(EngineEvent::SummonerLookup(Err(e))),
             Internal::Player { puuid, name, rank } => {
                 if let Some(name) = name {
                     self.players.names.insert(puuid.clone(), name);
@@ -1984,7 +2752,28 @@ impl Actor {
                 }
                 self.emit_champ_select();
             }
+            Internal::Insight { puuid, insight } => {
+                self.players.insights.insert(puuid, Arc::new(*insight));
+                self.emit_champ_select();
+            }
+            Internal::Meta(queue, meta) => {
+                if self.meta_pending == Some(queue) {
+                    self.meta_pending = None;
+                }
+                self.select_meta = Some((queue, meta));
+                self.emit_champ_select();
+            }
+            Internal::Pickable(ids) => {
+                if ids != self.pickable {
+                    self.pickable = ids;
+                    self.emit_champ_select();
+                }
+            }
             Internal::Live(Some(data)) => {
+                // A paused game returns the same data every second.
+                if self.live.as_deref() == Some(&*data) {
+                    return;
+                }
                 self.live = Some(Arc::new(*data));
                 self.emit_live();
             }
@@ -1992,6 +2781,14 @@ impl Actor {
                 if self.live.take().is_some() || !self.camps.is_empty() {
                     self.camps.clear();
                     self.events.send(EngineEvent::LiveGame(None));
+                }
+            }
+            Internal::Roster(game_id, result) => {
+                if self.roster_game == Some(game_id) {
+                    if let Err(e) = &result {
+                        tracing::debug!(error = %e, "no live game roster");
+                    }
+                    self.events.send(EngineEvent::LiveRoster(Some(result)));
                 }
             }
             Internal::CrawlerDone(result) => {
@@ -2011,6 +2808,51 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// Loads the roster of the running game once per game id.
+    fn maybe_load_roster(&mut self, session: &GameflowSession) {
+        if !phase_in_game(&self.phase) {
+            return;
+        }
+        let game_id = session.game_data.game_id;
+        if self.roster_game == Some(game_id) {
+            return;
+        }
+        let (team_one, team_two) = session.game_data.players();
+        if game_id == 0 && team_one.is_empty() && team_two.is_empty() {
+            return;
+        }
+        self.roster_game = Some(game_id);
+        let request = RosterRequest {
+            game_id,
+            queue_id: session.game_data.queue.id,
+            mode: LiveMode::detect(&self.game_mode, self.map_id),
+            my_puuid: self
+                .summoner
+                .as_ref()
+                .map(|s| s.puuid.clone())
+                .unwrap_or_default(),
+            team_one,
+            team_two,
+            lcu: self.lcu.clone(),
+            riot: self.riot_api().ok(),
+            blitz: (self.settings.build_source == BuildSource::Blitz)
+                .then(|| self.blitz_client())
+                .flatten(),
+            benchmark_tier: self
+                .settings
+                .overlays
+                .benchmarking
+                .division
+                .blitz_tier()
+                .to_owned(),
+        };
+        let tx = self.internal.clone();
+        self.spawn(async move {
+            let result = load_roster(request).await.map(Arc::new);
+            Self::send_internal(&tx, Internal::Roster(game_id, result));
+        });
     }
 
     fn emit_live(&self) {
@@ -2054,10 +2896,10 @@ impl Actor {
             Ok(api) => api,
             Err(e) => return self.events.send(EngineEvent::SummonerLookup(Err(e))),
         };
-        let events = self.events.clone();
+        let tx = self.internal.clone();
         self.spawn(async move {
             let result = lookup_summoner(api, name, tag).await.map(Box::new);
-            events.send(EngineEvent::SummonerLookup(result));
+            Self::send_internal(&tx, Internal::LookedUp(result));
         });
     }
 
@@ -2144,6 +2986,79 @@ impl Actor {
         });
     }
 
+    fn load_champion_detail(&mut self, champion_id: i64) {
+        let source = match (&self.ddragon, &self.static_data) {
+            (Some(dd), Some(data)) => data
+                .champion(champion_id)
+                .map(|c| (dd.clone(), data.version.clone(), c.id.clone())),
+            _ => None,
+        };
+        let events = self.events.clone();
+        self.spawn(async move {
+            let detail = match source {
+                Some((dd, version, key)) => match dd.champion_detail(&version, &key).await {
+                    Ok(detail) => Some(Arc::new(detail)),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "champion detail failed");
+                        None
+                    }
+                },
+                None => None,
+            };
+            events.send(EngineEvent::ChampionDetail {
+                champion_id,
+                detail,
+            });
+        });
+    }
+
+    /// Loads a Blitz.gg stats table or tier list. These exist only on
+    /// Blitz.gg, so the build source setting does not apply.
+    fn load_meta_stats(&mut self, query: MetaQuery) {
+        let query = MetaQuery::new(query.table, query.rank, query.region);
+        let blitz = self.blitz_client();
+        let events = self.events.clone();
+        self.spawn(async move {
+            let result = match blitz {
+                Some(client) => client.meta_stats(query).await.map_err(blitz_reason),
+                None => Err("its client could not be created".to_owned()),
+            };
+            if let Err(e) = &result {
+                tracing::warn!(?query, error = %e, "Blitz.gg stats table unavailable");
+            }
+            events.send(EngineEvent::MetaStats { query, result });
+        });
+    }
+
+    fn load_champion_part(&mut self, request: PartRequest) {
+        let events = self.events.clone();
+        if self.settings.build_source != BuildSource::Blitz {
+            events.send(EngineEvent::ChampionPart {
+                request,
+                result: Err(
+                    "This data comes from Blitz.gg. Choose Blitz.gg as the build source in \
+                     Settings to see it."
+                        .to_owned(),
+                ),
+            });
+            return;
+        }
+        let Some(client) = self.blitz_client() else {
+            events.send(EngineEvent::ChampionPart {
+                request,
+                result: Err("The Blitz.gg client could not be created.".to_owned()),
+            });
+            return;
+        };
+        let refs = self.blitz_refs.clone();
+        let tier = self.settings.blitz_build_tier.build_tier();
+        let patch = self.static_patch();
+        self.spawn(async move {
+            let result = crate::champion_page::load_part(client, refs, tier, patch, request).await;
+            events.send(EngineEvent::ChampionPart { request, result });
+        });
+    }
+
     fn load_tier_list(&mut self, role: Role) {
         let source = self.settings.build_source;
         let blitz = (source == BuildSource::Blitz)
@@ -2163,6 +3078,34 @@ mod tests {
     use super::*;
     use std::collections::VecDeque;
     use std::sync::Mutex;
+
+    #[test]
+    fn champ_select_countdown_restarts_only_when_the_timer_changes() {
+        let timer = |phase: &str, left: i64| ChampSelectTimer {
+            phase: phase.to_owned(),
+            adjusted_time_left_in_phase: left,
+            ..ChampSelectTimer::default()
+        };
+        let start = Instant::now();
+        let later = start + Duration::from_secs(5);
+        let picks = timer("BAN_PICK", 30_000);
+
+        assert_eq!(timer_received_at(None, &picks, start), start);
+        // Same timer, other changes (a hover, a name): keep counting.
+        assert_eq!(
+            timer_received_at(Some((&picks, start)), &picks.clone(), later),
+            start
+        );
+        // New time left or a new phase: count from now.
+        assert_eq!(
+            timer_received_at(Some((&picks, start)), &timer("BAN_PICK", 25_000), later),
+            later
+        );
+        assert_eq!(
+            timer_received_at(Some((&picks, start)), &timer("FINALIZATION", 30_000), later),
+            later
+        );
+    }
 
     #[test]
     fn riot_ids_parse() {
