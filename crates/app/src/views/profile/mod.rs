@@ -1,6 +1,5 @@
 //! The player profile: the logged-in player (from the League client) or the
-//! last looked-up player (Riot API), with one layout for both
-//! (`AppState::profile_subject`).
+//! last looked-up player (Riot API), with one layout for both.
 //!
 //! - Header: 64px round profile icon with the level under it, `Name #TAG`,
 //!   a copy button on the right. Tabs Overview, Champion Pool, LP History
@@ -87,7 +86,7 @@ impl Render for ProfilePage {
         };
 
         let profile = match (state.profile_looked_up, &state.lookup) {
-            (true, LookupState::Found(profile, _)) => profile.as_ref(),
+            (true, LookupState::Found(profile)) => profile.as_ref(),
             (true, LookupState::Loading(riot_id)) => return loading_view(Some(riot_id)),
             (true, LookupState::Failed(error)) => return lookup_failed(error, &entity),
             (true, LookupState::Idle) => {

@@ -660,7 +660,7 @@ fn champion_popup(
 
 // ---------------------------------------------------------------- synergies
 
-/// "<Champion> Synergies (N)": champions that pair with an ally's pick.
+/// "`<Champion> Synergies (N)`": champions that pair with an ally's pick.
 fn synergy_list(
     page: &ChampSelectPage,
     state: &AppState,

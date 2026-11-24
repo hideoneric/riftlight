@@ -7,18 +7,17 @@
 //! the `AppState` image helpers and draw a placeholder for `None`.
 //!
 //! What is here, by section:
-//! - basics: [`icon`], [`tooltip`], [`card`], [`section_header`],
+//! - basics: [`icon`], [`tooltip`], [`card`],
 //!   [`divider`], [`vertical_divider`], [`two_tone`], [`micro_text`],
 //!   [`count_label`], [`empty_state`], [`error_state`], [`skeleton`],
 //!   [`scroll_container`], [`truncate_chars`].
 //! - page structure: [`PageHeader`], [`tab_bar`].
 //! - numbers: [`tabular`] (tabular figures for number cells).
-//! - stats: [`stat_strip`], [`stat_cell`], [`stat_pill`], [`wr_chip`],
+//! - stats: [`stat_strip`], [`stat_cell`], [`wr_chip`],
 //!   [`progress_bar`], [`dashed_bar`].
-//! - tables: [`TableColumn`], [`table_header`], [`table_row`],
-//!   [`selected_row`].
-//! - badges: [`tier_badge`], [`rank_label`], [`rank_emblem`].
-//! - images: [`champion_icon`], [`avatar`], [`item_icon`], [`item_row`],
+//! - tables: [`TableColumn`], [`table_header`], [`table_row`].
+//! - badges: [`rank_emblem`].
+//! - images: [`champion_icon`], [`avatar`], [`item_icon`],
 //!   [`rune_icon`], [`role_icon`].
 //! - controls: [`button`], [`icon_button`], [`toggle`], [`segmented`],
 //!   [`icon_segmented`], [`role_segmented`], [`dropdown_button`],
@@ -33,11 +32,10 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, AnyView, App, AppContext, ClickEvent, Context, Div, ElementId, Entity, Hsla,
     IntoElement, ParentElement, Pixels, Render, RenderOnce, Rgba, SharedString, Stateful, Styled,
-    Svg, Transformation, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px,
-    radians, relative, svg,
+    Svg, Transformation, Window, div, img, prelude::*, px, radians, relative, svg,
 };
-use rl_engine::stats::{Role, TierGrade};
-use rl_engine::{NotificationLevel, RankView};
+use rl_engine::NotificationLevel;
+use rl_engine::stats::Role;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::assets::icons;
@@ -101,49 +99,6 @@ pub fn card() -> Div {
         .border_1()
         .border_color(theme::BORDER)
         .rounded(theme::RADIUS_CARD)
-}
-
-/// A card title row: the title on the left; add controls with `.child(..)`
-/// and they sit on the right.
-pub fn section_header(title: impl Into<SharedString>) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(theme::SPACE_2)
-        .child(
-            div()
-                .text_size(theme::SECTION)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT)
-                .child(title.into()),
-        )
-}
-
-/// A label over a value, for stat strips and summaries.
-pub fn stat_pill(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(2.))
-        .px(theme::SPACE_3)
-        .py(theme::SPACE_2)
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
-        .child(
-            div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(label.into()),
-        )
-        .child(
-            div()
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT)
-                .child(value.into()),
-        )
 }
 
 /// A centered secondary line for a card with no data. Keep the card's
@@ -329,12 +284,6 @@ impl PageHeader {
     /// "Data updated 3 minutes ago" line in `meta` text.
     pub fn updated(mut self, text: impl Into<SharedString>) -> Self {
         self.updated = Some(text.into());
-        self
-    }
-
-    /// An element pinned to the right edge (icon button, button).
-    pub fn action(mut self, action: impl IntoElement) -> Self {
-        self.actions.push(action.into_any_element());
         self
     }
 }
@@ -669,73 +618,7 @@ pub fn table_row(
         )
 }
 
-/// Marks a list row as selected: a 3px accent bar on its left edge and a
-/// faint accent gradient across it. The row must be `relative()` (or gets
-/// it here) and should not clip its children.
-pub fn selected_row<E: Styled + ParentElement>(row: E, selected: bool) -> E {
-    if !selected {
-        return row;
-    }
-    row.relative()
-        .bg(linear_gradient(
-            90.,
-            linear_color_stop(theme::alpha(theme::PRIMARY, 0.16), 0.),
-            linear_color_stop(theme::alpha(theme::PRIMARY, 0.), 1.),
-        ))
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .w(px(3.))
-                .bg(theme::PRIMARY),
-        )
-}
-
 // ---------------------------------------------------------------- badges
-
-/// Tier list grade badge ("S+", "A", ...) as a square in the tier color.
-pub fn tier_badge(grade: TierGrade, size: Pixels) -> Div {
-    div()
-        .size(size)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SMALL)
-        .bg(theme::tier_color(grade))
-        .text_color(theme::SHADE10)
-        .text_size(size * 0.5)
-        .font_weight(theme::BOLD)
-        .child(grade.as_str())
-}
-
-/// Ranked standing in the tier's text color: "Gold II 45 LP", or
-/// "Unranked" in the hint color.
-pub fn rank_label(rank: Option<&RankView>) -> Div {
-    let Some(rank) = rank else {
-        return div()
-            .text_size(theme::BODY)
-            .text_color(theme::TEXT_HINT)
-            .child("Unranked");
-    };
-    let colors = theme::rank_colors(&rank.tier);
-    let mut tier = rank.tier.to_lowercase();
-    if let Some(first) = tier.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    let text = if rank.division.is_empty() {
-        format!("{tier} {} LP", rank.league_points)
-    } else {
-        format!("{tier} {} {} LP", rank.division, rank.league_points)
-    };
-    div()
-        .text_size(theme::BODY)
-        .font_weight(theme::SEMIBOLD)
-        .text_color(colors.text)
-        .child(text)
-}
 
 /// Riot's small crest of `tier` in its own colors. Until the file is
 /// downloaded, or for an unknown tier, Riftlight's drawn crest tinted
@@ -966,14 +849,6 @@ fn empty_slot(size: Pixels) -> Div {
         .bg(theme::SHADE10)
 }
 
-/// A row of item icons with 2px gaps.
-pub fn item_row(paths: impl IntoIterator<Item = Option<PathBuf>>, size: Pixels) -> Div {
-    div()
-        .flex()
-        .gap(px(2.))
-        .children(paths.into_iter().map(|p| item_icon(p, size)))
-}
-
 /// Round rune or summoner spell icon.
 pub fn rune_icon(path: Option<PathBuf>, size: Pixels) -> AnyElement {
     match path {
@@ -1136,45 +1011,28 @@ pub fn toggle(
         )
 }
 
-/// Look of a [`segmented`] control.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SegmentStyle {
-    /// 36px buttons in a bordered group with 1px dividers; the selected
-    /// segment gets the raised fill. Filter rows use this.
-    Group,
-    /// 32px pills without a frame; the selected one is light with dark
-    /// text. The build list sort (Best / Win Rate / Common) uses this.
-    Pill,
-}
-
 /// A segmented control of text labels. `on_select` gets the clicked index.
 pub fn segmented(
     id: impl Into<SharedString>,
     labels: impl IntoIterator<Item = impl Into<SharedString>>,
     selected: usize,
-    style: SegmentStyle,
     on_select: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
-    let group = segment_group(style);
+    let group = segment_group();
     group.children(labels.into_iter().enumerate().map(|(i, label)| {
         let on_select = on_select.clone();
-        segment(
-            ElementId::named_usize(id.clone(), i),
-            i,
-            i == selected,
-            style,
-        )
-        .px(theme::SPACE_4)
-        .text_size(theme::BODY)
-        .font_weight(theme::SEMIBOLD)
-        .on_click(move |_, window, cx| on_select(i, window, cx))
-        .child(label.into())
+        segment(ElementId::named_usize(id.clone(), i), i, i == selected)
+            .px(theme::SPACE_4)
+            .text_size(theme::BODY)
+            .font_weight(theme::SEMIBOLD)
+            .on_click(move |_, window, cx| on_select(i, window, cx))
+            .child(label.into())
     }))
 }
 
-/// A [`SegmentStyle::Group`] of 45x36 icon buttons with tooltips: `items`
+/// A segmented group of 45x36 icon buttons with tooltips: `items`
 /// are (icon path, tooltip). `on_select` gets the clicked index.
 pub fn icon_segmented(
     id: impl Into<SharedString>,
@@ -1184,24 +1042,17 @@ pub fn icon_segmented(
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
-    segment_group(SegmentStyle::Group).children(items.into_iter().enumerate().map(
-        |(i, (path, tip))| {
-            let on_select = on_select.clone();
-            let active = i == selected;
-            segment(
-                ElementId::named_usize(id.clone(), i),
-                i,
-                active,
-                SegmentStyle::Group,
-            )
+    segment_group().children(items.into_iter().enumerate().map(|(i, (path, tip))| {
+        let on_select = on_select.clone();
+        let active = i == selected;
+        segment(ElementId::named_usize(id.clone(), i), i, active)
             .w(px(45.))
             .tooltip(tooltip(tip))
             .on_click(move |_, window, cx| on_select(i, window, cx))
             // Riot's position icons are white in every state; the
             // active segment shows only by its background.
             .child(icon(path, px(19.), theme::TEXT))
-        },
-    ))
+    }))
 }
 
 /// The role filter: an [`icon_segmented`] group of `roles` (`None` is
@@ -1228,45 +1079,34 @@ pub fn role_segmented(
     })
 }
 
-fn segment_group(style: SegmentStyle) -> Div {
-    let group = div().flex().flex_none().items_center();
-    match style {
-        SegmentStyle::Group => group
-            .h(theme::CONTROL_HEIGHT)
-            .border_1()
-            .border_color(theme::BORDER)
-            .rounded(theme::RADIUS_SMALL)
-            .overflow_hidden(),
-        SegmentStyle::Pill => group.h(theme::CONTROL_HEIGHT_SMALL).gap(theme::SPACE_1),
-    }
+fn segment_group() -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .h(theme::CONTROL_HEIGHT)
+        .border_1()
+        .border_color(theme::BORDER)
+        .rounded(theme::RADIUS_SMALL)
+        .overflow_hidden()
 }
 
-fn segment(id: ElementId, index: usize, active: bool, style: SegmentStyle) -> Stateful<Div> {
-    let base = div()
+fn segment(id: ElementId, index: usize, active: bool) -> Stateful<Div> {
+    div()
         .id(id)
         .h_full()
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer();
-    match style {
-        SegmentStyle::Group => base
-            .when(index > 0, |d| d.border_l_1().border_color(theme::BORDER))
-            .text_color(if active {
-                theme::TEXT
-            } else {
-                theme::TEXT_SECONDARY
-            })
-            .when(active, |d| d.bg(theme::SHADE5))
-            .when(!active, |d| d.hover(|s| s.bg(theme::SHADE6))),
-        SegmentStyle::Pill => base
-            .rounded(theme::RADIUS_SMALL)
-            .when(active, |d| d.bg(theme::SHADE0).text_color(theme::SHADE9))
-            .when(!active, |d| {
-                d.text_color(theme::TEXT_SECONDARY)
-                    .hover(|s| s.bg(theme::SHADE6).text_color(theme::TEXT))
-            }),
-    }
+        .cursor_pointer()
+        .when(index > 0, |d| d.border_l_1().border_color(theme::BORDER))
+        .text_color(if active {
+            theme::TEXT
+        } else {
+            theme::TEXT_SECONDARY
+        })
+        .when(active, |d| d.bg(theme::SHADE5))
+        .when(!active, |d| d.hover(|s| s.bg(theme::SHADE6)))
 }
 
 /// A 36px dropdown trigger: optional leading element (20px portrait or

@@ -127,7 +127,7 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
 }
 
 /// Opens the demo scene window (`RIFTLIGHT_PAGE=overlay_scene_<name>`),
-/// titled "<title> Scene", at 2000x1125.
+/// titled "`<title> Scene`", at 2000x1125.
 pub fn open_scene(scene: &str, state: &Entity<AppState>, cx: &mut App) {
     let bounds = Bounds {
         origin: point(px(0.), px(0.)),
@@ -156,7 +156,7 @@ fn main_title() -> String {
         .unwrap_or_else(|| "Riftlight".to_owned())
 }
 
-/// "Riftlight Overlay", or "<title> Overlay" when `RIFTLIGHT_WINDOW_TITLE`
+/// "Riftlight Overlay", or "`<title> Overlay`" when `RIFTLIGHT_WINDOW_TITLE`
 /// renames the main window.
 fn overlay_title() -> String {
     format!("{} Overlay", main_title())

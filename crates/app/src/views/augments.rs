@@ -13,9 +13,7 @@ use rl_engine::content::{
 };
 
 use crate::assets::icons;
-use crate::components::{
-    SegmentStyle, TextInput, TextInputEvent, champion_icon, empty_state, icon, segmented,
-};
+use crate::components::{TextInput, TextInputEvent, champion_icon, empty_state, icon, segmented};
 use crate::content::Slot;
 use crate::state::AppState;
 use crate::theme;
@@ -248,7 +246,6 @@ impl AugmentsPage {
                     "augments-rarity",
                     ["All Augments", "Prismatic", "Gold", "Silver"],
                     selected,
-                    SegmentStyle::Group,
                     move |i, _, cx| {
                         entity.update(cx, |this, cx| {
                             this.rarity = i

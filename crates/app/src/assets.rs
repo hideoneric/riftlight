@@ -13,9 +13,7 @@ use gpui::{AssetSource, Result, SharedString};
 /// Declares the icon constants and the embedded file table in one list.
 macro_rules! icons {
     ($($(#[$doc:meta])* $name:ident => $file:literal,)*) => {
-        /// Paths of the embedded icons, for `svg().path(..)`. Not every
-        /// icon is in use at all times.
-        #[allow(dead_code)]
+        /// Paths of the embedded icons, for `svg().path(..)`.
         pub mod icons {
             $($(#[$doc])* pub const $name: &str = concat!("icons/", $file);)*
         }
@@ -27,14 +25,10 @@ macro_rules! icons {
 }
 
 icons! {
-    /// Home (profile).
-    HOME => "home.svg",
     /// Champion select.
     SWORDS => "swords.svg",
     /// Champions and tier list.
     GRID => "grid.svg",
-    /// Live game.
-    RADAR => "radar.svg",
     /// Search.
     SEARCH => "search.svg",
     /// Settings.
@@ -135,12 +129,10 @@ icons! {
     CS_RING => "cs-ring.svg",
     CS_MOUSE_LEFT => "cs-mouse-left.svg",
     CS_MOUSE_RIGHT => "cs-mouse-right.svg",
-    CS_MOUSE => "cs-mouse.svg",
     CS_LOCK => "cs-lock.svg",
     CS_HOURGLASS => "cs-hourglass.svg",
     CS_STAR => "cs-star.svg",
     CS_TREND => "cs-trend.svg",
-    CS_SHIELD => "cs-shield.svg",
     CS_USERS => "cs-users.svg",
     CS_CLIMB => "cs-climb.svg",
     CS_HELMET => "cs-helmet.svg",
@@ -148,40 +140,25 @@ icons! {
     CS_BADGE => "cs-badge.svg",
     CS_PLUS => "cs-plus.svg",
     CS_SWAP => "cs-swap.svg",
-    CS_BAN => "cs-ban.svg",
     CS_WINGS => "cs-wings.svg",
     /// Rank crest above live game player cards, tinted by tier.
     RANK_CREST => "rank-crest.svg",
     /// Unlocked padlock (overlay position).
     LOCK_OPEN => "lock-open.svg",
-    /// Solid left-pointing triangle (gold lead marker).
-    ARROW_LEFT => "arrow-left.svg",
-    /// Solid right-pointing triangle (gold lead marker).
-    ARROW_RIGHT => "arrow-right.svg",
     /// Builds panel badge.
     BUILDS => "builds.svg",
     /// Epic monster (objective alert).
     OBJECTIVE => "objective.svg",
-    /// Closed padlock (overlay position locked).
-    LOCK => "lock.svg",
-    /// Double chevron (skill order overlay).
-    LEVEL_UP => "level-up.svg",
-    /// Badge: performance rank.
-    MEDAL => "medal.svg",
     /// Badge: most damage.
     FLAME => "flame.svg",
     /// Badge: most gold.
     COIN => "coin.svg",
-    /// Badge: most CS.
-    WHEAT => "wheat.svg",
     /// Badge: deathless or most damage taken; armor stat.
     SHIELD => "shield.svg",
     /// Health stat.
     HEART => "heart.svg",
     /// Combat analysis and damage stat.
     COMBAT => "combat.svg",
-    /// Farming analysis.
-    SPROUT => "sprout.svg",
     /// Warning triangle.
     TRIANGLE => "triangle.svg",
     /// Turrets destroyed.

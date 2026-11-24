@@ -259,7 +259,7 @@ and `lookup_answer` in `state.rs` show the two patterns in use.
 2. If changing it must change engine behavior right away, handle that in
    `Actor::update_settings` (`runtime.rs`).
 3. Add a round-trip or old-file test to `crates/engine/tests/settings.rs`.
-4. Add the control to the right section of `crates/app/src/views/settings.rs`
+4. Add the control to the right section of `crates/app/src/views/settings/`
    and change it through `AppState::update_settings`.
 5. Add it to the settings table in ARCHITECTURE.md.
 

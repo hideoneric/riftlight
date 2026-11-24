@@ -636,7 +636,7 @@ fn top_champions_popup(state: &AppState, m: &ChampSelectMember) -> Div {
         }))
 }
 
-/// [Champion] [Counters] [Synergies] over an enemy card.
+/// `[Champion] [Counters] [Synergies]` over an enemy card.
 fn enemy_menu(
     page: &ChampSelectPage,
     state: &AppState,

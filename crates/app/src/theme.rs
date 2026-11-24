@@ -65,7 +65,8 @@ pub const SHADE8: Rgba = hex(0x15181E);
 pub const SHADE9: Rgba = hex(0x0E1015);
 /// Deepest wells, empty item slots, overlay base.
 pub const SHADE10: Rgba = hex(0x07090E);
-/// Top bar.
+/// Top bar. Documented palette token; nothing draws it yet.
+#[allow(dead_code)]
 pub const NAV_BAR: Rgba = hex(0x101318);
 /// Line under the nav row.
 pub const NAV_BORDER: Rgba = hex(0x1A1D24);
@@ -138,8 +139,6 @@ pub const AD: Rgba = hex(0xFF5757);
 pub const TRUE_DMG: Rgba = SHADE0;
 /// Dashed micro bars under pick rates.
 pub const BAR: Rgba = WIN;
-/// Remake / neutral result.
-pub const NEUTRAL: Rgba = SHADE3;
 
 // ---------------------------------------------------------------- League Classic card
 
@@ -172,7 +171,8 @@ pub const TIER_3: Rgba = hex(0x9DD5D7);
 pub const TIER_4: Rgba = hex(0xC0D4D8);
 /// Tier 5 (D).
 pub const TIER_5: Rgba = hex(0x585C65);
-/// No tier.
+/// No tier. Documented palette token; nothing draws it yet.
+#[allow(dead_code)]
 pub const TIER_NONE: Rgba = hex(0x34363D);
 
 /// Badge color of a tier list grade. S+ and S share tier 1.
@@ -388,7 +388,9 @@ pub const PARCHMENT_EDGE: Rgba = hex(0xA9783A);
 pub const OVERLAY_BG: Rgba = alpha(SHADE10, 0.75);
 /// Overlay panel border: white at 15%.
 pub const OVERLAY_BORDER: Rgba = alpha(hex(0xFFFFFF), 0.15);
-/// Overlay text outline: black at 60%.
+/// Overlay text outline: black at 60%. gpui 0.2.2 has no text shadow,
+/// so it is documented but not drawn.
+#[allow(dead_code)]
 pub const OVERLAY_TEXT_SHADOW: Rgba = alpha(hex(0x000000), 0.6);
 
 // ---------------------------------------------------------------- type scale
@@ -477,8 +479,6 @@ pub const TABLE_ROW_HEIGHT: Pixels = px(59.);
 pub const LIST_ROW_HEIGHT: Pixels = px(50.);
 /// Height of the stat strip card.
 pub const STAT_STRIP_HEIGHT: Pixels = px(82.);
-/// Gap between match cards.
-pub const MATCH_CARD_GAP: Pixels = px(9.);
 
 #[cfg(test)]
 mod tests {

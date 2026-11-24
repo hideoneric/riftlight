@@ -10,21 +10,18 @@ use rl_engine::stats::{Build, RunePage, Skill};
 use rl_engine::{ChampionPart, PartKey, SourcedBuild};
 
 use super::{
-    ChampionPage, Ctx, Menu, Shown, block_skeleton, filter_row, hint_dash, patch_label,
-    queue_strip, ranked_strip, strip_skeleton, time_ago,
+    ChampionPage, Ctx, Menu, Shown, block_skeleton, filter_row, patch_label, queue_strip,
+    ranked_strip, strip_skeleton, time_ago,
 };
 use crate::assets::icons;
 use crate::components::{
-    TableColumn, card, champion_icon, count_label, dashed_bar, empty_state, icon, item_icon,
-    rank_emblem, rune_icon, skeleton, table_header, table_row, tabular, toggle, truncate_chars,
-    wr_chip,
+    TableColumn, card, champion_icon, dashed_bar, empty_state, icon, item_icon, rank_emblem,
+    rune_icon, skeleton, table_header, table_row, tabular, toggle, truncate_chars,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::PartState;
 use crate::theme;
-use crate::views::build_widget::{
-    self, BuildExtras, build_list_row, rich_tooltip, strip_html, wr_color,
-};
+use crate::views::build_widget::{self, BuildExtras, build_list_row, rich_tooltip, strip_html};
 use crate::views::{ChampionTab, GameMode};
 
 /// Variant sort labels.
@@ -1310,22 +1307,6 @@ pub(super) fn similar_champions(ctx: &Ctx) -> Div {
                         )
                 })),
         )
-}
-
-/// Win rate chip and games, as in the build list.
-#[allow(dead_code)]
-fn wr_with_games(win_rate: f64, games: u64) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(theme::SPACE_2)
-        .child(wr_chip(format_percent(win_rate), wr_color(win_rate)))
-        .child(count_label(games))
-}
-
-#[allow(dead_code)]
-fn dash() -> Div {
-    hint_dash()
 }
 
 #[cfg(test)]

@@ -282,7 +282,7 @@ impl SettingsPage {
     }
 
     /// Pills on a `shade6` track, the selected one light with dark text
-    /// (the reference's "[Left] [Right]" control).
+    /// (the reference's "`[Left] [Right]`" control).
     fn pills<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,

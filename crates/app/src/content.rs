@@ -3,7 +3,7 @@
 //!
 //! Pages call the `request_*` helpers from `render`. Each helper sends a
 //! [`Command::LoadContent`] the first time and returns the current
-//! [`Slot`]; the page re-renders when [`EngineEvent::Content`] arrives.
+//! [`Slot`]; the page re-renders when [`rl_engine::EngineEvent::Content`] arrives.
 //! Requests are remembered in a `RefCell` because `render` only has a
 //! shared borrow of the state, like the image helpers in `state.rs`.
 

@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! row, gap 24
-//!   build list      fixed 328px, own inner card (optional, see build_card_with_list)
+//!   build list      fixed 328px, own inner card (optional, see build_card_full)
 //!   column flex 1
 //!     row, gap 24
 //!       runes           flex 1, centered: title, primary and secondary trees
@@ -11,9 +11,8 @@
 //!     footer: Ability Max Order block and the level grid
 //! ```
 //!
-//! [`build_card_with_list`] draws a [`Build`] and its late items, with an
-//! optional left column, usually a [`build_list`] of [`build_list_row`]s
-//! for the build variants. It returns a plain
+//! [`build_card_full`] draws a [`Build`] and its late items, with an
+//! optional left column of [`build_list_row`]s for the build variants. It returns a plain
 //! `Div` without a card frame, so the caller wraps it in
 //! `components::card()` and adds its own header (games, import toggles).
 //! The parts are public too ([`rune_page`], [`summoner_spells`],
@@ -33,7 +32,6 @@ use gpui::{
     ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div, img,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
-use rl_engine::SourcedBuild;
 use rl_engine::blitz::BuildOptions;
 use rl_engine::ddragon::{RuneTree, STAT_SHARD_ROWS};
 use rl_engine::stats::{Build, RunePage, Skill};
@@ -73,31 +71,6 @@ const SIDE_WIDTH: Pixels = px(220.);
 /// Width and height of a skill grid cell.
 const CELL_W: Pixels = px(20.);
 const CELL_H: Pixels = px(18.);
-
-/// Where a build came from ("Blitz.gg · Platinum+ · ..."), and in yellow
-/// why the preferred source was skipped.
-// Champion Select shows the source line; kept public for that page.
-#[allow(dead_code)]
-pub fn build_source(build: &SourcedBuild) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            div()
-                .text_size(theme::META)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(build.label.clone()),
-        )
-        .when_some(build.fallback.clone(), |d, note| {
-            d.child(
-                div()
-                    .text_size(theme::META)
-                    .text_color(theme::YELLOW)
-                    .child(note),
-            )
-        })
-}
 
 /// Click handler that gets an option's index.
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -152,28 +125,9 @@ impl BuildExtras {
 }
 
 /// The full build: runes, spells and items, and the skill order
-/// underneath. `late_items` (Blitz.gg builds) get their own group. `list`
-/// (usually [`build_list`]) becomes a fixed 328px column on the left.
-// The Champion Select build panel uses the plain card.
-#[allow(dead_code)]
-pub fn build_card_with_list(
-    id_prefix: &str,
-    list: Option<AnyElement>,
-    build: &Build,
-    late_items: &[i64],
-    state: &AppState,
-) -> Div {
-    build_card_full(
-        id_prefix,
-        list,
-        build,
-        late_items,
-        BuildExtras::default(),
-        state,
-    )
-}
-
-/// [`build_card_with_list`] with the champion page's [`BuildExtras`].
+/// underneath, with the champion page's [`BuildExtras`]. `late_items`
+/// (Blitz.gg builds) get their own group. `list` becomes a fixed 328px
+/// column on the left.
 pub fn build_card_full(
     id_prefix: &str,
     list: Option<AnyElement>,
@@ -278,39 +232,6 @@ pub fn build_card_full(
             )
         })
         .child(main)
-}
-
-// The pages adopt the build list when they show variants in it; until
-// then it is unused.
-/// The build list column: its own inner card (raised border, 10px radius,
-/// 8px padding) holding `rows`, usually [`build_list_row`]s, under an
-/// optional group label.
-#[allow(dead_code)]
-pub fn build_list(
-    group_label: Option<SharedString>,
-    rows: impl IntoIterator<Item = AnyElement>,
-) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_1)
-        .p(theme::SPACE_2)
-        .bg(theme::SHADE9)
-        .border_1()
-        .border_color(theme::BORDER)
-        .rounded(theme::RADIUS_CARD)
-        .when_some(group_label, |d, label| {
-            d.child(
-                div()
-                    .px(theme::SPACE_2)
-                    .py(theme::SPACE_2)
-                    .text_size(theme::BODY)
-                    .font_weight(theme::SEMIBOLD)
-                    .text_color(theme::WIN)
-                    .child(label),
-            )
-        })
-        .children(rows)
 }
 
 /// One 50px row of the build list: the build name over "N GAMES", then

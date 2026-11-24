@@ -31,7 +31,7 @@ const HEIGHT: f32 = 500.;
 /// An augment as the match views show it.
 #[derive(Clone)]
 pub struct AugmentInfo {
-    /// Name, or "Augment <id>" when the list does not have it.
+    /// Name, or "`Augment <id>`" when the list does not have it.
     pub name: String,
     /// Description markup (empty when unknown).
     pub description: String,

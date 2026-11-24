@@ -69,27 +69,23 @@
 //!      `tab_bar` (accent bar under the selected tab). The title bar and
 //!      nav row show no page title, so every page starts with a
 //!      `PageHeader` or its own header row.
-//!    - filters: `segmented` (`SegmentStyle::Group` for filter rows,
-//!      `SegmentStyle::Pill` for the build list sort), `role_segmented` /
+//!    - filters: `segmented` (text segments), `role_segmented` /
 //!      `icon_segmented` (45x36 icon groups), `dropdown_button` (36px
 //!      trigger with caret), `TextInput`.
 //!    - stats: `stat_strip` + `stat_cell` + `stat_value` (the 82px strip),
 //!      `wr_chip`, `count_label` ("47,363 GAMES"), `progress_bar`,
 //!      `dashed_bar`, and `tabular` for number columns and countdowns.
 //!    - tables: `TableColumn`, `table_header` (34px, sortable),
-//!      `table_row` (59px, divider, hover), `selected_row` (accent bar and
-//!      tint for the selected list row).
-//!    - badges and images: `tier_badge`, `rank_emblem`, `rank_label`,
-//!      `champion_icon`, `avatar`, `item_icon`, `rune_icon`, `role_icon`.
+//!      `table_row` (59px, divider, hover).
+//!    - badges and images: `rank_emblem`, `champion_icon`, `avatar`, `item_icon`, `rune_icon`, `role_icon`.
 //!    - states: `skeleton` (loading), `empty_state`, `error_state` (with
 //!      Retry).
 //!    - text: `two_tone`, `micro_text`, `truncate_chars` (gpui 0.2's
 //!      `truncate()` draws no ellipsis).
 //!
-//!    The build card is [`build_widget::build_card_with_list`] (pass a
-//!    `build_list` of `build_list_row`s for variants, or `None`); the
-//!    match card is [`match_row::match_card`], stacked with
-//!    `theme::MATCH_CARD_GAP`. Add a component to `components.rs` (not in
+//!    The build card is [`build_widget::build_card_full`], and build
+//!    variant rows are `build_widget::build_list_row`; the match card is
+//!    [`match_row::match_card`]. Add a component to `components.rs` (not in
 //!    the page) only when two pages need it. The shell already wraps the
 //!    page in a vertical scroll area, centered at `theme::PAGE_MAX_WIDTH`
 //!    with `theme::PAGE_PADDING` on top, so a page renders a plain
@@ -265,8 +261,7 @@ pub enum ArticleFilter {
 /// A page of the main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Page {
-    /// A player profile: the logged-in player, or the last looked-up one
-    /// (`AppState::profile_subject`).
+    /// A player profile: the logged-in player, or the last looked-up one.
     Profile(ProfileTab),
     /// Details of the selected match.
     MatchDetail(MatchTab),

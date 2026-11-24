@@ -70,7 +70,7 @@ impl Filters {
         }
     }
 
-    /// The search text, normalized for [`matches`].
+    /// The search text, normalized for [`matches()`].
     pub fn needle(&self, cx: &App) -> String {
         normalize(self.search.read(cx).text())
     }

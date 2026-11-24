@@ -21,9 +21,9 @@ use rl_engine::profile::{Benchmark, BenchmarkKey, MatchDetailView, MatchView, Pr
 use rl_engine::riot_api::Platform;
 use rl_engine::stats::{CrawlProgress, Role, TierEntry};
 use rl_engine::{
-    BuildOrigin, ChampSelectView, ChampionBuildView, ChampionPart, Command, ConnectionState,
-    Counters, EngineEvent, ImportReport, LiveGameSnapshot, LiveRoster, Notification,
-    NotificationLevel, PartRequest, RankView, Settings,
+    ChampSelectView, ChampionBuildView, ChampionPart, Command, ConnectionState, Counters,
+    EngineEvent, ImportReport, LiveGameSnapshot, LiveRoster, Notification, NotificationLevel,
+    PartRequest, RankView, Settings,
 };
 
 use crate::views::{ChampionTab, GameMode, Modal, Page};
@@ -93,7 +93,7 @@ pub enum LookupState {
     /// Waiting for the engine; holds the Riot ID searched for.
     Loading(String),
     /// The player was found on the platform.
-    Found(Box<ProfileView>, Platform),
+    Found(Box<ProfileView>),
     /// The lookup failed; holds the error text.
     Failed(String),
 }
@@ -180,8 +180,6 @@ pub struct TierList {
     pub patch: Option<String>,
     /// Entries, best first.
     pub entries: Vec<TierEntry>,
-    /// Blitz.gg or local stats.
-    pub source: BuildOrigin,
     /// Strong and weak matchups by champion key (Blitz.gg only).
     pub counters: HashMap<i64, Counters>,
     /// Why Blitz.gg was not used, when it was the chosen source.
@@ -478,7 +476,7 @@ impl AppState {
                         self.lookup = match result {
                             Ok(profile) => {
                                 self.remember_profile(&profile, platform);
-                                LookupState::Found(profile, platform)
+                                LookupState::Found(profile)
                             }
                             Err(e) => LookupState::Failed(e),
                         };
@@ -508,9 +506,9 @@ impl AppState {
                 role,
                 patch,
                 entries,
-                source,
                 counters,
                 note,
+                ..
             } => {
                 self.tier_lists_loading.remove(&role);
                 self.tier_lists.insert(
@@ -518,7 +516,6 @@ impl AppState {
                     TierList {
                         patch,
                         entries,
-                        source,
                         counters,
                         note,
                     },
@@ -745,19 +742,6 @@ impl AppState {
             self.benchmarks.insert(key, BenchmarkState::Loading);
             self.commands.send(Command::LoadBenchmark(key));
             cx.notify();
-        }
-    }
-
-    /// The profile the profile page shows: the looked-up player's when
-    /// `profile_looked_up`, else the logged-in player's.
-    pub fn profile_subject(&self) -> Option<&ProfileView> {
-        if self.profile_looked_up {
-            match &self.lookup {
-                LookupState::Found(profile, _) => Some(profile),
-                _ => None,
-            }
-        } else {
-            self.profile.as_deref()
         }
     }
 

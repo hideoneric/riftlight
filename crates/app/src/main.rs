@@ -17,22 +17,17 @@
 //!   detail panel of a demo champion), `live_game`, `search`, `settings` or
 //!   `overlay` (Live Game, plus the overlay window; in demo mode only).
 //! - `RIFTLIGHT_WINDOW_TITLE=<title>`: main window title instead of
-//!   "Riftlight". The overlay window is then titled "<title> Overlay".
+//!   "Riftlight". The overlay window is then titled "`<title> Overlay`".
 
 mod app_view;
 mod assets;
-// The toolkit modules offer more than the shell uses; the pages use the
-// rest as they are filled in. Unused items are expected here.
-#[allow(dead_code)]
 mod components;
 mod content;
 mod demo;
 mod format;
 mod game_art;
 mod overlay;
-#[allow(dead_code)]
 mod state;
-#[allow(dead_code)]
 mod theme;
 mod views;
 
