@@ -1,8 +1,12 @@
 //! The Builds tab: the build variants on the left (sorted by Best, Win
 //! Rate or Common), and the chosen build with its auto-import switches.
 
+use std::rc::Rc;
+
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*, px};
+use rl_engine::blitz::KeystoneOption;
 use rl_engine::champ_select::SelectMode;
+use rl_engine::stats::RunePage;
 use rl_engine::{
     BuildOrigin, BuildSource, ChampSelectView, Command, ImportReport, Settings, SourcedBuild,
 };
@@ -10,14 +14,53 @@ use rl_engine::{
 use super::{BuildSort, ChampSelectPage, LEFT_WIDTH, LIST_BG, mini_toggle};
 use crate::assets::icons;
 use crate::components::{ButtonStyle, button, empty_state, icon, role_name, tooltip};
-use crate::state::AppState;
+use crate::state::{AppState, Commands};
 use crate::theme;
 use crate::views::build_widget::{
-    BuildExtras, build_list_row, item_groups, keystone_chips, rune_page, skill_order_with,
-    spell_rows, summoner_spells,
+    BuildExtras, IndexHandler, build_list_row, item_groups, keystone_chips, rune_page,
+    skill_order_with, spell_rows, summoner_spells,
 };
 
 const PREFIX: &str = "cs-build";
+
+/// A keystone or spell pair the user picked from the shown variant's
+/// Blitz.gg options, for one champion and variant.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BuildChoice {
+    champion_id: i64,
+    variant: SharedString,
+    /// Index into the variant's keystone options.
+    keystone: Option<usize>,
+    /// Index into the variant's two-spell pairs.
+    spells: Option<usize>,
+}
+
+/// `sourced` with the picked keystone page and spell pair.
+fn customized(
+    sourced: &SourcedBuild,
+    keystone: Option<usize>,
+    spells: Option<usize>,
+) -> SourcedBuild {
+    let mut out = sourced.clone();
+    let Some(options) = sourced.options.as_deref() else {
+        return out;
+    };
+    if let Some(KeystoneOption { page: Some(p), .. }) =
+        keystone.and_then(|i| options.keystones.get(i))
+    {
+        out.build.runes = RunePage {
+            primary_style: p.primary_style,
+            sub_style: p.sub_style,
+            perks: p.perk_ids,
+        };
+    }
+    if let Some(pair) =
+        spells.and_then(|i| options.spells.iter().filter(|s| s.ids.len() == 2).nth(i))
+    {
+        out.build.spells = [pair.ids[0], pair.ids[1]];
+    }
+    out
+}
 
 /// The variants in the chosen order. Falls back to the single build.
 pub(super) fn variants(view: &ChampSelectView, sort: BuildSort) -> Vec<SourcedBuild> {
@@ -79,7 +122,30 @@ pub(super) fn body(
                 no_build_hint(state)
             ))
         }
-        (Some(_), Some(sourced)) => build_columns(page, view, state, sourced),
+        (Some(pick), Some(sourced)) => {
+            let name = variant_name(view, sourced);
+            let choice = page
+                .build_choice
+                .as_ref()
+                .filter(|c| c.champion_id == pick.champion_id && c.variant == name);
+            let shown = customized(
+                sourced,
+                choice.and_then(|c| c.keystone),
+                choice.and_then(|c| c.spells),
+            );
+            let choose = Chooser {
+                page: cx.entity().downgrade(),
+                commands: state.commands.clone(),
+                sourced: sourced.clone(),
+                choice: choice.cloned().unwrap_or(BuildChoice {
+                    champion_id: pick.champion_id,
+                    variant: name,
+                    keystone: None,
+                    spells: None,
+                }),
+            };
+            build_columns(page, view, state, &shown, &choose)
+        }
     };
     div()
         .flex()
@@ -154,17 +220,25 @@ fn variant_list(
                 }))
                 .child(label)
         }));
-    // Blitz builds are Emerald+ builds: the label takes the Emerald colors.
+    // Blitz.gg ranked builds come from the build tier setting's pool; the
+    // label takes that rank's colors.
+    let tier = state.settings.blitz_build_tier;
+    let pool = match tier {
+        rl_engine::BlitzBuildTier::Standard => "PLATINUM",
+        rl_engine::BlitzBuildTier::Pro => "MASTER",
+    };
+    let ranked_blitz =
+        current.is_some_and(|b| b.origin == BuildOrigin::Blitz) && !view.mode.is_aram();
     let group_color = match current.map(|b| b.origin) {
-        Some(BuildOrigin::Blitz) => theme::rank_colors("EMERALD").text,
+        Some(BuildOrigin::Blitz) => theme::rank_colors(pool).text,
         _ => theme::ONLINE,
     };
-    let group = match current.map(|b| b.origin) {
-        Some(BuildOrigin::Blitz) if view.mode.is_aram() => "Playstyle Builds",
-        Some(BuildOrigin::Blitz) => "Emerald+ Builds",
-        Some(BuildOrigin::LocalStats) => "Local Builds",
-        Some(BuildOrigin::Override) => "Your Builds",
-        None => "Builds",
+    let group: SharedString = match current.map(|b| b.origin) {
+        Some(BuildOrigin::Blitz) if view.mode.is_aram() => "Playstyle Builds".into(),
+        Some(BuildOrigin::Blitz) => format!("{} Builds", tier.label()).into(),
+        Some(BuildOrigin::LocalStats) => "Local Builds".into(),
+        Some(BuildOrigin::Override) => "Your Builds".into(),
+        None => "Builds".into(),
     };
     let selected_name = current.map(|b| variant_name(view, b));
     let rows: Vec<AnyElement> = list
@@ -193,6 +267,7 @@ fn variant_list(
             )))
             .on_click(cx.listener(move |page, _, _, cx| {
                 page.variant = Some(pick.clone());
+                page.build_choice = None;
                 commands.send(Command::ImportBuild(Box::new(import.clone())));
                 cx.notify();
             }))
@@ -232,7 +307,7 @@ fn variant_list(
                             px(18.),
                             theme::alpha(group_color, 0.6),
                         ))
-                        .when(group == "Emerald+ Builds", |d| {
+                        .when(ranked_blitz, |d| {
                             d.child(div().absolute().right(px(-1.)).bottom_0().child(icon(
                                 icons::CS_PLUS,
                                 px(9.),
@@ -340,13 +415,45 @@ pub(super) fn join_words(words: &[&str]) -> String {
     }
 }
 
+/// Applies a keystone or spell pick: remembers it and imports the build
+/// with it.
+struct Chooser {
+    page: gpui::WeakEntity<ChampSelectPage>,
+    commands: Commands,
+    sourced: SourcedBuild,
+    choice: BuildChoice,
+}
+
+impl Chooser {
+    /// A click handler that changes the choice with `set`.
+    fn handler(&self, set: fn(&mut BuildChoice, usize)) -> IndexHandler {
+        let page = self.page.clone();
+        let commands = self.commands.clone();
+        let sourced = self.sourced.clone();
+        let base = self.choice.clone();
+        Rc::new(move |index, _, cx| {
+            let mut choice = base.clone();
+            set(&mut choice, index);
+            let build = customized(&sourced, choice.keystone, choice.spells);
+            commands.send(Command::ImportBuild(Box::new(build)));
+            // Fails only when the page is gone.
+            let _ = page.update(cx, |page, cx| {
+                page.build_choice = Some(choice);
+                cx.notify();
+            });
+        })
+    }
+}
+
 /// Runes | spells and items, then the skill order. ARAM Mayhem has no
 /// rune page in the reference, so it shows items and spells side by side.
+/// Keystone chips and spell pairs switch the shown build and import it.
 fn build_columns(
     page: &ChampSelectPage,
     view: &ChampSelectView,
     state: &AppState,
     sourced: &SourcedBuild,
+    choose: &Chooser,
 ) -> Div {
     let build = &sourced.build;
     let extras = BuildExtras::from_options(sourced.options.as_deref());
@@ -360,7 +467,16 @@ fn build_columns(
         if extras.spells.is_empty() {
             summoner_spells(PREFIX, build.spells, state)
         } else {
-            spell_rows(PREFIX, &extras.spells, state)
+            let selected = extras.spells.iter().position(|(pair, _, _)| {
+                *pair == build.spells || [pair[1], pair[0]] == build.spells
+            });
+            spell_rows(
+                PREFIX,
+                &extras.spells,
+                selected,
+                Some(choose.handler(|c, i| c.spells = Some(i))),
+                state,
+            )
         }
     };
     let settings = &state.settings;
@@ -419,8 +535,15 @@ fn build_columns(
             .iter()
             .position(|k| k.0 == build.runes.perks[0])
             .unwrap_or(0);
-        let chips = (!extras.keystones.is_empty())
-            .then(|| keystone_chips(PREFIX, &extras.keystones, keystone, None, state));
+        let chips = (!extras.keystones.is_empty()).then(|| {
+            keystone_chips(
+                PREFIX,
+                &extras.keystones,
+                keystone,
+                Some(choose.handler(|c, i| c.keystone = Some(i))),
+                state,
+            )
+        });
         let rune_gap = if chips.is_some() { px(12.) } else { px(0.) };
         div()
             .flex()
@@ -436,7 +559,10 @@ fn build_columns(
                     .gap(theme::SPACE_3)
                     .child(runes)
                     .children(chips)
-                    .child(rune_page(PREFIX, &build.runes, state).mt(rune_gap)),
+                    .child(
+                        rune_page(PREFIX, &build.runes, extras.rune_stats.as_ref(), state)
+                            .mt(rune_gap),
+                    ),
             )
             .child(
                 div()

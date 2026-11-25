@@ -1,6 +1,6 @@
 # Handoff
 
-Status as of 2026-11-24.
+Status as of 2026-11-25.
 
 The UI was rebuilt to match the owner's 130 reference screenshots of the
 Blitz.gg app (`/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo).
@@ -13,14 +13,66 @@ dialogs. Each page was compared with its reference at 1:1 pixels in demo
 mode and fixed until the remaining differences were things that must not or
 cannot be copied (see "Known bugs and limitations").
 
-The most important fact for the next person: **nothing has been tested
-against a real League client, a running game, or a real Riot API key.** All
-client and game code is checked only with synthetic fixtures, local test
-servers and the LCU schema. The UI has only been seen in demo mode.
+The most important fact for the next person: **most client and game code
+has been tried only once, by the owner, on 2026-11-25.** That first run with
+a real client and game found the 14 issues listed under "First test run".
+Everything else is checked only with synthetic fixtures, local test servers
+and the LCU schema.
 
-All work since commit `f7e8246` is uncommitted in the working tree. Committing
-and pushing to `origin` (github.com/hideoneric/blitzgg-rust, private) wait for
-the owner.
+## First test run (2026-11-25)
+
+The owner's report and what changed (branch `fix-first-test-run-issues`):
+
+- Names and champion portraits in champ select, the live game and the post
+  game page open the player's profile (when the Riot ID is known) or the
+  champion page.
+- Wheel scrolling animates over 140 ms instead of jumping three lines, and
+  a page change keeps the scroll offset per page in the back and forward
+  history.
+- Champ select: the keystone chips and spell rows of the build card are
+  clickable and import the chosen rune page or spell pair.
+- The nav row shows a green "Live Game", "Champ Select" or "Post Game" entry
+  while one of those is going on, so the page can be reopened.
+- The Riot API key moves to the system keychain (`keychain.rs`, setting
+  `api_key_in_keychain`). The file keeps it only when no keychain works.
+- Tier list and champion stats headers keep their height while loading, so the
+  page no longer jumps when data arrives. Skeletons and image placeholders
+  stay invisible for 150 ms and then fade in, so a cached answer (about 60 ms)
+  no longer flashes gray blocks and initials. A new page renders hidden while
+  the old one stays on screen, and switches once it shows no skeletons or
+  loading images, or after two seconds (a thin accent bar shows the wait after
+  150 ms). Tab switches within a page wait the same way.
+- The own profile no longer loads forever when the match history request
+  fails.
+- Build rows and keystone chips show the secondary tree as a small badge on
+  the keystone (`build_widget::keystone_icon`), and the live game build panel shows
+  the full rune page.
+- Rune tooltips, for every rune and not only the chosen ones, show the
+  rune's icon and name, its full description (with the cooldown), and a
+  box with its win rate, games and pick rate in the build (`RuneStats`,
+  pick rate against `RuneStats::total_games`).
+- The champion page rank menu lists every rank. Stats, matchups, synergies
+  and item stats use it; builds use the nearest pool (Platinum+ or Master+).
+- Mouse back and forward buttons move through the history.
+- The root view holds keyboard focus, so Ctrl+K and other shortcuts work
+  without clicking first.
+- Overlay windows stay above the game on Windows. gpui gives Windows
+  pop-ups no topmost flag, so `overlay::keep_on_top` sets `WS_EX_TOPMOST`
+  and `WS_EX_NOACTIVATE` (a click on a widget leaves focus with the game),
+  and raises the windows again on every live update, in case the game makes
+  its own window topmost. The game must run Borderless or Windowed. In the
+  owner's first run the widgets showed only after tabbing out of the game,
+  in both Fullscreen and Borderless: the missing topmost flag.
+- The end of game stats show a post game summary on the Live Game page,
+  with a Match Details button once the game is in the history.
+
+Riftlight is built for and used on Windows and macOS; Linux is only for
+debugging and rough testing. Checked on Linux with screenshots in demo mode, `cargo clippy`
+for `x86_64-pc-windows-gnu`, and the whole test suite as Windows binaries
+under Wine (427 passed). The app does not start under Wine (Wine's
+DirectWrite lacks functions gpui calls), so nothing has run on Windows
+itself: the overlay on top of the game, the Credential Manager, the click
+handlers, hover tooltips, mouse side buttons and the wheel animation.
 
 ## Checks
 
@@ -121,8 +173,7 @@ Results at the end of this pass:
   counters, synergies, abilities), stats tables, tier lists, League Classic,
   augment tier lists, articles, settings and overlays dialogs, overlay
   widgets, manual camp timers.
-- Partial: see FEATURES.md. Notably the overlay on Wayland (no on-top, no
-  click-through), percentiles in match analysis, and Arena champ select data.
+- Partial: see FEATURES.md. Notably the overlay (no click-through), percentiles in match analysis, and Arena champ select data.
 - Out of scope: everything that needs game memory, and gameplay automation.
 
 ## Review results
@@ -206,8 +257,8 @@ UI:
 
 - gpui 0.2.2's `truncate()` draws no ellipsis. Labels were widened, wrapped
   or cut with `truncate_chars` where someone noticed; others may still clip.
-- Wayland cannot keep the overlay on top, position it, or make it click
-  through. The overlay text outline cannot be drawn (no text shadow in
+- gpui has no click-through windows, so each overlay widget takes the
+  clicks inside its bounds. The overlay text outline cannot be drawn (no text shadow in
   gpui 0.2.2).
 - `TextInput` has a fixed 36px height.
 - Not copied on purpose: Blitz's name, logo and art (splash panels,
@@ -225,14 +276,12 @@ UI:
   ability videos, video thumbnails in articles.
 - The ARAM Mayhem update page's section buttons do not stay pinned or
   follow the scroll. Article table of contents entries do not scroll.
-- Keystone variant pills in champ select show numbers but do not switch the
-  rune page when clicked.
 - The game switcher lists only League of Legends.
 
 Demo mode:
 
-- Demo mode sends no end-of-game data, so the end of game summary on Home is
-  never shown.
+- `RIFTLIGHT_PAGE=post_game` shows the post game summary with synthetic end
+  of game stats.
 - The Champions status line still says "Ranked solo statistics from Blitz.gg"
   for the synthetic data. The build label correctly says "Demo data
   (synthetic)".
@@ -266,8 +315,7 @@ In priority order:
 9. Give the settings tests unique temp folders.
 10. Click through every page in a running app (tabs, sorting, menus,
     hovers, Show More, search) to check the handlers behind the demo
-    states. Add a height option to `TextInput`, and an end of game event
-    in demo mode.
+    states. Add a height option to `TextInput`.
 11. Add CI that runs build, test, clippy and fmt. There is none yet.
 12. Remove the unused `anyhow` workspace dependency.
 

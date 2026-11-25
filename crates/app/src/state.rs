@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Entity, EventEmitter, ScrollHandle};
+use gpui::{App, Context, Entity, EventEmitter, Pixels, Point, ScrollHandle, point, px};
 use rl_engine::blitz::{MetaQuery, MetaStats, RankFilter, StatsRegion};
 use rl_engine::ddragon::{ChampionDetail, ImageKind, StaticData};
 use rl_engine::lcu::GameflowPhase;
@@ -214,14 +214,26 @@ pub struct OverlayUi {
     pub unlocked: bool,
 }
 
+/// How long a requested image counts as still loading (see
+/// [`AppState::image`]).
+const IMAGE_WAIT: Duration = Duration::from_secs(2);
+
 /// Everything the views show. Fields are public for reading; change them
 /// only through the methods so requests and navigation stay consistent.
 pub struct AppState {
     /// Handle for sending commands to the engine.
     pub commands: Commands,
 
-    /// Page shown in the main window.
+    /// The page the user went to. Navigation changes it right away.
     pub page: Page,
+    /// The page on screen. When `page` needs another page view, the root
+    /// view keeps this one on screen and draws `page` hidden until it shows
+    /// no loading placeholders (for at most two seconds), then calls
+    /// [`AppState::show_page`]. Pages read their tab with
+    /// [`AppState::route`].
+    pub shown: Page,
+    /// Scroll offset to apply when `page` goes on screen.
+    next_offset: Option<Point<Pixels>>,
     /// Dialog drawn over the page, if any.
     pub modal: Option<Modal>,
     /// Scroll position of the page area in the main window. Pages that
@@ -234,8 +246,9 @@ pub struct AppState {
     pub recent_profiles: Vec<RecentProfile>,
     /// Champions opened this session, newest first.
     pub recent_champions: Vec<i64>,
-    back: Vec<Page>,
-    forward: Vec<Page>,
+    /// Earlier and later pages with the scroll offset they had.
+    back: Vec<(Page, Point<Pixels>)>,
+    forward: Vec<(Page, Point<Pixels>)>,
 
     /// League Client connection.
     pub connection: ConnectionState,
@@ -316,7 +329,7 @@ pub struct AppState {
     images: HashMap<ImageKey, PathBuf>,
     // Requests already sent. A `RefCell` so the image helpers work from
     // `&self` inside `render`, where views only have a shared borrow.
-    requested_images: RefCell<HashSet<ImageKey>>,
+    requested_images: RefCell<HashMap<ImageKey, Instant>>,
     /// League Classic data, augments and articles.
     pub content: crate::content::ContentStore,
 }
@@ -328,6 +341,8 @@ impl AppState {
         let mut state = AppState {
             commands,
             page: Page::HOME,
+            shown: Page::HOME,
+            next_offset: None,
             modal: None,
             page_scroll: ScrollHandle::new(),
             profile_looked_up: false,
@@ -369,7 +384,7 @@ impl AppState {
             notifications: VecDeque::new(),
             next_toast_id: 0,
             images: HashMap::new(),
-            requested_images: RefCell::new(HashSet::new()),
+            requested_images: RefCell::new(HashMap::new()),
             content: Default::default(),
         };
         for note in startup_notes {
@@ -430,7 +445,11 @@ impl AppState {
                                 cx.activate(true);
                             }
                         }
-                        GameflowPhase::InProgress => self.navigate(Page::LiveGame, cx),
+                        // The Live Game page shows the game, then its
+                        // summary.
+                        GameflowPhase::InProgress | GameflowPhase::EndOfGame => {
+                            self.navigate(Page::LiveGame, cx)
+                        }
                         _ => {}
                     }
                 }
@@ -572,10 +591,62 @@ impl AppState {
         if page == self.page {
             return;
         }
-        self.back.push(self.page);
+        self.back.push((self.page, self.page_offset()));
         self.forward.clear();
-        self.page = page;
+        // Tabs of one page keep the scroll position; a new page starts at
+        // the top.
+        let offset = (!page.same_view(self.page)).then(|| point(px(0.), px(0.)));
+        self.set_page(page, offset);
         cx.notify();
+    }
+
+    /// The route of a page view: `pick` applied to the page on screen,
+    /// else to the page the user went to. Inside the hidden copy of the next
+    /// page (`components::drawing_hidden`) the order is reversed. While the
+    /// next page or tab loads hidden, both are drawn, and each copy finds
+    /// its own tab this way; click handlers see the tab on screen.
+    pub fn route<T>(&self, pick: impl Fn(Page) -> Option<T>) -> Option<T> {
+        let (first, second) = if crate::components::drawing_hidden() {
+            (self.page, self.shown)
+        } else {
+            (self.shown, self.page)
+        };
+        pick(first).or_else(|| pick(second))
+    }
+
+    /// Puts the page the user went to on screen, if it is still `page`.
+    pub fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == page && self.shown != page {
+            self.shown = page;
+            if let Some(offset) = self.next_offset.take() {
+                self.page_scroll.set_offset(offset);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Sets `page`. Unless it is the page on screen, it waits for
+    /// [`AppState::show_page`], also when it is only another tab. `offset`
+    /// is the scroll position to show it at; `None` keeps the current one.
+    fn set_page(&mut self, page: Page, offset: Option<Point<Pixels>>) {
+        self.page = page;
+        if page == self.shown {
+            self.next_offset = None;
+            if let Some(offset) = offset {
+                self.page_scroll.set_offset(offset);
+            }
+        } else {
+            self.next_offset = offset;
+        }
+    }
+
+    /// Scroll offset of `page`: the drawn one, or the one it will show at.
+    fn page_offset(&self) -> Point<Pixels> {
+        if self.page == self.shown {
+            self.page_scroll.offset()
+        } else {
+            self.next_offset.unwrap_or_default()
+        }
     }
 
     /// Opens a dialog over the page, or closes it with `None`.
@@ -616,18 +687,18 @@ impl AppState {
 
     /// Goes to the previous page.
     pub fn go_back(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.back.pop() {
-            self.forward.push(self.page);
-            self.page = page;
+        if let Some((page, offset)) = self.back.pop() {
+            self.forward.push((self.page, self.page_offset()));
+            self.set_page(page, Some(offset));
             cx.notify();
         }
     }
 
     /// Goes to the next page after [`AppState::go_back`].
     pub fn go_forward(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.forward.pop() {
-            self.back.push(self.page);
-            self.page = page;
+        if let Some((page, offset)) = self.forward.pop() {
+            self.back.push((self.page, self.page_offset()));
+            self.set_page(page, Some(offset));
             cx.notify();
         }
     }
@@ -920,9 +991,9 @@ impl AppState {
     }
 
     /// True when the "Live Game" return banner shows: a game runs and the
-    /// Live Game page is not open.
+    /// Live Game page is not on screen.
     pub fn shows_live_banner(&self) -> bool {
-        self.in_game() && self.page != Page::LiveGame
+        self.in_game() && self.shown != Page::LiveGame
     }
 
     /// True when connected to the League Client.
@@ -1000,11 +1071,23 @@ impl AppState {
         if let Some(path) = self.images.get(&key) {
             return Some(path.clone());
         }
-        if self.static_data.is_some() && self.requested_images.borrow_mut().insert(key) {
-            self.commands.send(Command::FetchImage {
-                kind,
-                name: name.to_owned(),
-            });
+        if self.static_data.is_some() {
+            let mut requested = self.requested_images.borrow_mut();
+            match requested.get(&key) {
+                None => {
+                    requested.insert(key, Instant::now());
+                    self.commands.send(Command::FetchImage {
+                        kind,
+                        name: name.to_owned(),
+                    });
+                    crate::components::note_loading();
+                }
+                // A new page waits for its images to arrive. The engine
+                // sends nothing for an image it cannot get, so after two
+                // seconds the image counts as missing.
+                Some(at) if at.elapsed() < IMAGE_WAIT => crate::components::note_loading(),
+                Some(_) => {}
+            }
         }
         None
     }

@@ -11,17 +11,17 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnchoredPositionMode, AnyElement, App, AppContext, Context, Div, ElementId, Entity,
-    IntoElement, MouseButton, ParentElement, Pixels, Rgba, SharedString, Styled, Window, anchored,
-    deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px, svg,
+    AnchoredPositionMode, AnimationElement, AnyElement, App, AppContext, Context, Div, ElementId,
+    Entity, IntoElement, MouseButton, ParentElement, Pixels, Rgba, SharedString, Styled, Window,
+    anchored, deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 use rl_engine::blitz::{MetaQuery, MetaStats, RankFilter, StatsRegion};
 use rl_engine::stats::{Role, TierGrade};
 
 use crate::assets::icons;
 use crate::components::{
-    TextInput, dropdown_button, empty_state, error_state, icon, icon_segmented, rank_filter_emblem,
-    role_icon_path, role_name, skeleton,
+    TextInput, delayed, dropdown_button, empty_state, error_state, icon, icon_segmented,
+    rank_filter_emblem, role_icon_path, role_name, skeleton,
 };
 use crate::game_art;
 use crate::sized_image::sized_img;
@@ -669,10 +669,12 @@ pub fn not_ready(
     meta: &Option<MetaState>,
     query: MetaQuery,
     state: &Entity<AppState>,
-    skeleton_body: impl FnOnce() -> AnyElement,
+    skeleton_body: impl FnOnce() -> Div,
 ) -> Option<AnyElement> {
     match meta {
-        None | Some(MetaState::Loading) => Some(skeleton_body()),
+        None | Some(MetaState::Loading) => {
+            Some(delayed("stats-loading", skeleton_body()).into_any_element())
+        }
         Some(MetaState::Failed(reason)) => {
             let state = state.clone();
             Some(
@@ -709,7 +711,7 @@ pub fn card_box() -> Div {
 }
 
 /// A gray skeleton block.
-pub fn bone(width: f32, height: f32) -> Div {
+pub fn bone(width: f32, height: f32) -> AnimationElement<Div> {
     skeleton(px(width), px(height))
 }
 

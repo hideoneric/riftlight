@@ -4625,11 +4625,13 @@ dependencies = [
  "async-channel 2.5.0",
  "gpui",
  "image",
+ "raw-window-handle",
  "rl-engine",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "unicode-segmentation",
+ "windows 0.61.3",
 ]
 
 [[package]]

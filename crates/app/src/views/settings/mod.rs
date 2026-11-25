@@ -206,10 +206,9 @@ impl SettingsPage {
         let text = self.key_input.read(cx).text().trim().to_owned();
         let key = (!text.is_empty()).then_some(rl_engine::settings::ApiKey(text));
         self.key_dirty = false;
-        self.state.update(cx, |state, cx| {
-            state.update_settings(|s| s.riot_api_key = key, cx)
-        });
-        self.sync_inputs(cx);
+        // The settings change once the keychain answers; the state observer
+        // then syncs the input.
+        crate::keychain::save_key(&self.state, key, cx);
     }
 
     /// Saves the Blitz.gg base URL. A blank input resets it to the default.

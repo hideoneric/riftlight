@@ -10,11 +10,15 @@
 //! Windows are small so the game under them stays clickable: gpui has no
 //! click-through windows, so a window takes every click inside its
 //! bounds. They ask for `WindowKind::PopUp` and a transparent background.
-//! macOS and Windows keep pop-ups above other windows and X11 marks them
-//! as notifications. Wayland has no way for a client to stay on top or
-//! pick its position (a tiling compositor such as niri tiles them like any
-//! window). The windows use the app id `riftlight-overlay`, so users can
-//! add a compositor rule for them.
+//!
+//! On Windows, gpui gives a pop-up only `WS_EX_TOOLWINDOW` (no taskbar
+//! button), which does not keep it above the game. [`keep_on_top`] adds
+//! `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`, so the widgets stay above a
+//! windowed or borderless game and a click on one does not take keyboard
+//! focus from the game. Nothing can draw over exclusive fullscreen, so the
+//! game must run Borderless or Windowed. On macOS gpui already makes a
+//! pop-up a non-activating panel at `NSPopUpWindowLevel` that joins every
+//! Space, including a fullscreen game's, so nothing extra is needed there.
 
 use std::collections::HashMap;
 
@@ -97,6 +101,9 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
             continue;
         }
         if wanted.iter().any(|(w, b, _)| *w == widget && *b == bounds) {
+            // Raise it again: a game that makes its own window topmost
+            // goes above ours whenever it is activated.
+            let _ = handle.update(cx, |_, window, _| keep_on_top(window));
             keep.insert(widget, (handle, bounds));
         } else {
             // Fails only when the window is already gone.
@@ -111,7 +118,17 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
         let opened = cx.open_window(
             options(bounds, display.as_ref().map(|d| d.id())),
             |window, cx| {
-                window.set_window_title(&overlay_title());
+                keep_on_top(window);
+                let title = format!("{} {widget:?}", overlay_title());
+                tracing::debug!(
+                    %title,
+                    x = f32::from(bounds.origin.x),
+                    y = f32::from(bounds.origin.y),
+                    width = f32::from(bounds.size.width),
+                    height = f32::from(bounds.size.height),
+                    "opening an overlay window"
+                );
+                window.set_window_title(&title);
                 window.set_rem_size(px(16.0 * k));
                 cx.new(|cx| OverlayView::new(state, widget, cx))
             },
@@ -161,6 +178,44 @@ fn main_title() -> String {
 fn overlay_title() -> String {
     format!("{} Overlay", main_title())
 }
+
+/// Keeps an overlay window above other windows without taking focus.
+/// `sync` calls it when a window opens and again on every state change
+/// (about once a second during a game, when a live snapshot arrives).
+#[cfg(windows)]
+fn keep_on_top(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+        SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+    };
+
+    let hwnd = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => HWND(h.hwnd.get() as *mut _),
+        _ => {
+            tracing::warn!("no Win32 handle for an overlay window; it may stay behind the game");
+            return;
+        }
+    };
+    // SAFETY: `hwnd` belongs to a live gpui window on this thread.
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let wanted = (WS_EX_TOPMOST | WS_EX_NOACTIVATE).0 as isize;
+        let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        if style & wanted != wanted {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | wanted);
+            flags |= SWP_FRAMECHANGED;
+        }
+        if let Err(e) = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
+            tracing::warn!(error = %e, "could not keep an overlay window on top");
+        }
+    }
+}
+
+/// Other platforms keep `WindowKind::PopUp` windows on top by themselves.
+#[cfg(not(windows))]
+fn keep_on_top(_window: &gpui::Window) {}
 
 /// Closes every overlay window.
 pub fn close(cx: &mut App) {

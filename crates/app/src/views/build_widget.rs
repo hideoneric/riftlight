@@ -24,15 +24,18 @@
 //!
 //! [`strip_html`] turns Data Dragon descriptions into plain text.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext, Context, Div, ElementId, Hsla, IntoElement,
-    ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px,
+    Animation, AnimationExt, AnyElement, AnyView, App, AppContext, Context, Div, ElementId,
+    IntoElement, ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
-use rl_engine::blitz::BuildOptions;
+use rl_engine::blitz::{BuildOptions, RuneStats, Sample};
 use rl_engine::ddragon::{RuneTree, STAT_SHARD_ROWS};
 use rl_engine::stats::{Build, RunePage, Skill};
 
@@ -80,9 +83,10 @@ pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// builds). The default adds nothing, which is the plain card.
 #[derive(Default)]
 pub struct BuildExtras {
-    /// Keystone options as (keystone id, win rate, games). Shown as chips
-    /// above the rune page; the selected one is outlined.
-    pub keystones: Vec<(i64, f64, u64)>,
+    /// Keystone options as (keystone id, secondary tree id or 0, win rate,
+    /// games). Shown as chips above the rune page; the selected one is
+    /// outlined.
+    pub keystones: Vec<(i64, i64, f64, u64)>,
     /// Index of the selected keystone chip.
     pub selected_keystone: usize,
     /// Called with the clicked keystone chip's index.
@@ -97,6 +101,8 @@ pub struct BuildExtras {
     /// Leave the runes out (ARAM Mayhem): items take the wide column and
     /// the spells the side column.
     pub no_runes: bool,
+    /// Win rates of single runes and shards, shown in their tooltips.
+    pub rune_stats: Option<RuneStats>,
 }
 
 impl BuildExtras {
@@ -110,7 +116,15 @@ impl BuildExtras {
             keystones: options
                 .keystones
                 .iter()
-                .map(|k| (k.keystone_id, k.sample.win_rate(), k.sample.games))
+                .map(|k| {
+                    let sub_style = k.page.as_ref().map_or(0, |p| p.sub_style);
+                    (
+                        k.keystone_id,
+                        sub_style,
+                        k.sample.win_rate(),
+                        k.sample.games,
+                    )
+                })
                 .collect(),
             spells: options
                 .spells
@@ -120,6 +134,7 @@ impl BuildExtras {
                 .collect(),
             skill_sample: (options.skill_order.games > 0)
                 .then(|| (options.skill_order.win_rate(), options.skill_order.games)),
+            rune_stats: Some(options.runes.clone()),
             ..Self::default()
         }
     }
@@ -140,7 +155,7 @@ pub fn build_card_full(
     let spells = if extras.spells.is_empty() {
         summoner_spells(id_prefix, build.spells, state)
     } else {
-        spell_rows(id_prefix, &extras.spells, state)
+        spell_rows(id_prefix, &extras.spells, None, None, state)
     };
     let top = if extras.no_runes {
         div()
@@ -189,7 +204,9 @@ pub fn build_card_full(
             .flex()
             .flex_wrap()
             .gap(theme::SPACE_4)
-            .child(runes.child(rune_page(id_prefix, &build.runes, state).mt(px(9.))))
+            .child(runes.child(
+                rune_page(id_prefix, &build.runes, extras.rune_stats.as_ref(), state).mt(px(9.)),
+            ))
             .child(
                 div()
                     .flex()
@@ -275,7 +292,12 @@ pub fn build_list_row(
                 }),
         )
         .when(keystone, |d| {
-            d.child(rune_icon(state.rune_image(build.runes.perks[0]), px(26.)))
+            d.child(keystone_icon(
+                build.runes.perks[0],
+                build.runes.sub_style,
+                px(26.),
+                state,
+            ))
         })
         .children(
             build
@@ -321,11 +343,11 @@ fn title(text: &'static str) -> Div {
         .child(text)
 }
 
-/// Keystone option chips: the keystone (26px), a win rate chip and the
-/// games under it. The selected chip has the raised fill and a border.
+/// Keystone option chips: the keystone with its secondary tree badge
+/// (28px), a win rate chip and the games under it. The selected chip has the raised fill and a border.
 pub fn keystone_chips(
     id_prefix: &str,
-    options: &[(i64, f64, u64)],
+    options: &[(i64, i64, f64, u64)],
     selected: usize,
     on_select: Option<IndexHandler>,
     state: &AppState,
@@ -339,7 +361,7 @@ pub fn keystone_chips(
             options
                 .iter()
                 .enumerate()
-                .map(|(i, &(keystone, win_rate, games))| {
+                .map(|(i, &(keystone, sub_style, win_rate, games))| {
                     let active = i == selected;
                     let name = state
                         .static_data
@@ -370,7 +392,7 @@ pub fn keystone_chips(
                                 .items_center()
                                 .justify_between()
                                 .gap(theme::SPACE_2)
-                                .child(rune_icon(state.rune_image(keystone), px(28.)))
+                                .child(keystone_icon(keystone, sub_style, px(28.), state))
                                 .child(wr_chip(chip_percent(win_rate), wr_color(win_rate))),
                         )
                         .child(count_label(games));
@@ -382,6 +404,33 @@ pub fn keystone_chips(
                     }
                 }),
         )
+}
+
+/// A keystone `size` across with its secondary tree as a small round badge
+/// over the bottom right corner. Without a secondary tree (`sub_style` 0)
+/// only the keystone shows.
+pub fn keystone_icon(keystone: i64, sub_style: i64, size: Pixels, state: &AppState) -> Div {
+    let badge = size * 0.6;
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .child(rune_icon(state.rune_image(keystone), size))
+        .when(sub_style > 0, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(-size * 0.2)
+                    .bottom(-size * 0.1)
+                    .size(badge)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme::SHADE7)
+                    .child(rune_icon(state.rune_image(sub_style), badge * 0.75)),
+            )
+        })
 }
 
 /// A win rate chip's text: a whole percent ("52%").
@@ -413,8 +462,15 @@ pub fn list_wr_chip(win_rate: f64) -> Div {
 }
 
 /// Summoner spell pairs with their win rate chip and games, one 36px
-/// raised row each.
-pub fn spell_rows(id_prefix: &str, rows: &[([i64; 2], f64, u64)], state: &AppState) -> Div {
+/// raised row each. With `on_select`, rows are clickable and the
+/// `selected` one gets a border.
+pub fn spell_rows(
+    id_prefix: &str,
+    rows: &[([i64; 2], f64, u64)],
+    selected: Option<usize>,
+    on_select: Option<IndexHandler>,
+    state: &AppState,
+) -> Div {
     let data = state.static_data.as_deref();
     div()
         .flex()
@@ -426,7 +482,10 @@ pub fn spell_rows(id_prefix: &str, rows: &[([i64; 2], f64, u64)], state: &AppSta
                 .take(2)
                 .enumerate()
                 .map(|(row, &(spells, win_rate, games))| {
+                    let active = selected == Some(row);
+                    let handler = on_select.clone();
                     div()
+                        .id(element_id(id_prefix, "spell-pair", row))
                         .flex()
                         .items_center()
                         .gap(theme::SPACE_2)
@@ -434,6 +493,13 @@ pub fn spell_rows(id_prefix: &str, rows: &[([i64; 2], f64, u64)], state: &AppSta
                         .px(px(5.))
                         .bg(theme::RAISED)
                         .rounded(theme::RADIUS_SMALL)
+                        .border_1()
+                        .border_color(if active { theme::SHADE3 } else { theme::RAISED })
+                        .when_some(handler, |d, handler| {
+                            d.cursor_pointer()
+                                .hover(|s| s.border_color(theme::SHADE4))
+                                .on_click(move |_, window, cx| handler(row, window, cx))
+                        })
                         .children(spells.iter().enumerate().map(|(i, &key)| {
                             let spell = data.and_then(|d| d.summoner_spell(key));
                             let name =
@@ -480,8 +546,14 @@ fn element_id(prefix: &str, part: &str, index: usize) -> ElementId {
 /// secondary column shows its three minor rows and the three stat shard rows
 /// (30px circles). Chosen runes are lit with a ring in the tree color (gold for
 /// shards), the others dimmed. Falls back to a plain row of the nine icons
-/// when static data or a tree is missing.
-pub fn rune_page(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
+/// when static data or a tree is missing. With `stats`, each tooltip
+/// shows the rune's win rate, games and pick rate in this build.
+pub fn rune_page(
+    id_prefix: &str,
+    page: &RunePage,
+    stats: Option<&RuneStats>,
+    state: &AppState,
+) -> Div {
     if page.perks.iter().all(|&perk| perk == 0) {
         return missing("This build has no rune page.");
     }
@@ -495,6 +567,7 @@ pub fn rune_page(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
         return flat_runes(id_prefix, page, state);
     };
     let tree_ids: Vec<i64> = data.rune_trees.iter().map(|t| t.id).collect();
+    let total = stats.map_or(0, |s| s.total_games);
     div()
         .flex()
         .flex_wrap()
@@ -507,13 +580,28 @@ pub fn rune_page(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
                 .items_center()
                 .w(PRIMARY_WIDTH)
                 .child(tree_icons(&tree_ids, primary.id, None, state))
-                .child(keystone_row(id_prefix, primary, page.perks[0], state).my(KEYSTONE_ROW_GAP))
+                .child(
+                    keystone_row(
+                        id_prefix,
+                        primary,
+                        page.perks[0],
+                        stats.map(|s| (&s.primary, total)),
+                        state,
+                    )
+                    .my(KEYSTONE_ROW_GAP),
+                )
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(RUNE_ROW_GAP)
-                        .children(minor_rows(id_prefix, primary, &page.perks[1..4], state)),
+                        .children(minor_rows(
+                            id_prefix,
+                            primary,
+                            &page.perks[1..4],
+                            stats.map(|s| (&s.primary, total)),
+                            state,
+                        )),
                 ),
         )
         .child(
@@ -523,8 +611,22 @@ pub fn rune_page(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
                 .items_center()
                 .gap(RUNE_ROW_GAP)
                 .child(tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.)))
-                .children(minor_rows(id_prefix, secondary, &page.perks[4..6], state))
-                .child(shard_rows(id_prefix, &page.perks[6..9], state).mt(px(2.))),
+                .children(minor_rows(
+                    id_prefix,
+                    secondary,
+                    &page.perks[4..6],
+                    stats.map(|s| (&s.secondary, total)),
+                    state,
+                ))
+                .child(
+                    shard_rows(
+                        id_prefix,
+                        &page.perks[6..9],
+                        stats.map(|s| (&s.shards, total)),
+                        state,
+                    )
+                    .mt(px(2.)),
+                ),
         )
 }
 
@@ -542,7 +644,13 @@ fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState
 }
 
 /// The keystone row: 52px icons, the chosen one lit.
-fn keystone_row(id_prefix: &str, tree: &RuneTree, chosen: i64, state: &AppState) -> Div {
+fn keystone_row(
+    id_prefix: &str,
+    tree: &RuneTree,
+    chosen: i64,
+    stats: Option<(&HashMap<i64, Sample>, u64)>,
+    state: &AppState,
+) -> Div {
     let Some(slot) = tree.slots.first() else {
         return div();
     };
@@ -551,24 +659,30 @@ fn keystone_row(id_prefix: &str, tree: &RuneTree, chosen: i64, state: &AppState)
         .justify_center()
         .gap(KEYSTONE_GAP)
         .children(slot.runes.iter().map(|rune| {
-            div()
-                .id(element_id(id_prefix, "rune", rune_index(rune.id)))
-                .flex_none()
-                .when(rune.id != chosen, |d| d.opacity(0.45))
-                .child(rune_art(
-                    state.rune_image(rune.id),
-                    KEYSTONE_SIZE,
-                    rune.id != chosen,
-                ))
-                .tooltip(rich_tooltip(
+            rune_option(
+                element_id(id_prefix, "rune", rune_index(rune.id)),
+                state.rune_image(rune.id),
+                rune.id == chosen,
+                RuneLook::Keystone,
+                KEYSTONE_SIZE,
+                rune_tooltip(
                     rune.name.clone(),
-                    strip_html(&rune.short_desc),
-                ))
+                    state.rune_image(rune.id),
+                    stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                    rune_text(&rune.long_desc, &rune.short_desc),
+                ),
+            )
         }))
 }
 
 /// Minor rune rows 1 to 3 of `tree` as 46px circles.
-fn minor_rows(id_prefix: &str, tree: &RuneTree, chosen: &[i64], state: &AppState) -> Vec<Div> {
+fn minor_rows(
+    id_prefix: &str,
+    tree: &RuneTree,
+    chosen: &[i64],
+    stats: Option<(&HashMap<i64, Sample>, u64)>,
+    state: &AppState,
+) -> Vec<Div> {
     let color = theme::rune_tree_color(tree.id);
     tree.slots
         .iter()
@@ -580,25 +694,35 @@ fn minor_rows(id_prefix: &str, tree: &RuneTree, chosen: &[i64], state: &AppState
                 .justify_center()
                 .gap(RUNE_ROW_GAP)
                 .children(slot.runes.iter().map(|rune| {
-                    rune_choice(
+                    rune_option(
                         element_id(id_prefix, "rune", rune_index(rune.id)),
                         state.rune_image(rune.id),
                         chosen.contains(&rune.id),
-                        color,
+                        RuneLook::Circle(color),
                         RUNE_SIZE,
+                        rune_tooltip(
+                            rune.name.clone(),
+                            state.rune_image(rune.id),
+                            stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                            rune_text(&rune.long_desc, &rune.short_desc),
+                        ),
                     )
-                    .tooltip(rich_tooltip(
-                        rune.name.clone(),
-                        strip_html(&rune.short_desc),
-                    ))
                 }))
         })
         .collect()
 }
 
+/// Stat shard samples by row and shard id (see `RuneStats::shards`).
+type ShardSamples = HashMap<(usize, i64), Sample>;
+
 /// The three stat shard rows; `chosen` holds the offense, flex and defense
 /// picks in that order.
-fn shard_rows(id_prefix: &str, chosen: &[i64], state: &AppState) -> Div {
+fn shard_rows(
+    id_prefix: &str,
+    chosen: &[i64],
+    stats: Option<(&ShardSamples, u64)>,
+    state: &AppState,
+) -> Div {
     let data = state.static_data.as_deref();
     div()
         .flex()
@@ -613,16 +737,21 @@ fn shard_rows(id_prefix: &str, chosen: &[i64], state: &AppState) -> Div {
                 .children(options.iter().enumerate().map(|(col, &shard)| {
                     let name = data
                         .and_then(|d| d.rune(shard))
-                        .map(|r| (r.name.clone(), strip_html(&r.short_desc)))
+                        .map(|r| (r.name.clone(), rune_text(&r.long_desc, &r.short_desc)))
                         .unwrap_or_else(|| (format!("Stat shard {shard}"), String::new()));
-                    rune_choice(
+                    rune_option(
                         element_id(id_prefix, "shard", row * 3 + col),
                         state.rune_image(shard),
                         shard == pick,
-                        theme::YELLOW,
+                        RuneLook::Circle(theme::YELLOW),
                         SHARD_SIZE,
+                        rune_tooltip(
+                            name.0,
+                            state.rune_image(shard),
+                            stats.map(|(s, total)| (s.get(&(row, shard)).copied(), total)),
+                            name.1,
+                        ),
                     )
-                    .tooltip(rich_tooltip(name.0, name.1))
                 }))
         }))
 }
@@ -633,45 +762,172 @@ fn rune_index(perk_id: i64) -> usize {
     usize::try_from(perk_id).unwrap_or(0)
 }
 
-/// A rune option: a dark circle `size` across with the icon inside; a 2px
-/// ring in `ring` when chosen, dimmed otherwise.
-fn rune_choice(
+/// How a rune option is drawn.
+#[derive(Clone, Copy)]
+enum RuneLook {
+    /// A keystone: the bare icon.
+    Keystone,
+    /// A minor rune or stat shard: a dark circle with the icon at 80% and
+    /// a 2px ring, in this color when chosen or hovered.
+    Circle(Rgba),
+}
+
+/// How long a rune takes to change between its normal and hovered look.
+const RUNE_FADE: Duration = Duration::from_millis(150);
+
+/// A rune option `size` across. One that was not picked is gray and
+/// dimmed. Under the pointer every option grows by 10%, and one that was
+/// not picked gets its color, full opacity and its ring, fading over
+/// [`RUNE_FADE`] like blitz.gg (UI_REFERENCE.md, "Rune hover, tooltip and
+/// keystone badge").
+fn rune_option(
     id: ElementId,
     path: Option<PathBuf>,
     chosen: bool,
-    ring: Rgba,
+    look: RuneLook,
     size: Pixels,
-) -> Stateful<Div> {
-    let border: Hsla = if chosen {
-        ring.into()
-    } else {
-        theme::SHADE4.into()
+    tooltip: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+) -> AnyElement {
+    let fade = rune_fade(&id);
+    let tooltip = Rc::new(tooltip);
+    // The option with `amount` of the hover look, 0 to 1.
+    let build = move |amount: f32| {
+        let dim = match look {
+            _ if chosen => 1.,
+            RuneLook::Keystone => 0.45,
+            RuneLook::Circle(_) => 0.5,
+        };
+        let tooltip = tooltip.clone();
+        let hover_id = id.clone();
+        let option = div()
+            .id(id.clone())
+            .flex_none()
+            // Grows in place: the negative margin keeps the neighbors
+            // still (gpui has no transforms).
+            .size(size * (1. + 0.1 * amount))
+            .m(-size * (0.05 * amount))
+            .opacity(dim + (1. - dim) * amount)
+            // An empty hover style makes gpui redraw the view when the
+            // pointer enters or leaves, which starts the fade.
+            .hover(|s| s)
+            .on_hover(move |hovered, _, _| note_rune_hover(&hover_id, *hovered))
+            .tooltip(move |window, cx| tooltip(window, cx));
+        match look {
+            RuneLook::Keystone => option.child(rune_art(path.clone(), !chosen, 1., amount)),
+            RuneLook::Circle(ring) => {
+                let border = if chosen {
+                    ring
+                } else {
+                    theme::mix(theme::SHADE4, ring, amount)
+                };
+                option
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme::SHADE10)
+                    .border_2()
+                    .border_color(border)
+                    .child(rune_art(path.clone(), !chosen, 0.8, amount))
+            }
+        }
     };
-    div()
-        .id(id)
-        .size(size)
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .bg(theme::SHADE10)
-        .border_2()
-        .border_color(border)
-        .when(!chosen, |d| d.opacity(0.5))
-        .child(rune_art(path, size * 0.8, !chosen))
+    let animation = || Animation::new(RUNE_FADE).with_easing(|t: f32| 1. - (1. - t) * (1. - t));
+    match fade {
+        RuneFade::Still => build(0.).into_any_element(),
+        RuneFade::In(n) => build(0.)
+            .with_animation(("rune-fade", n), animation(), move |_, t| build(t))
+            .into_any_element(),
+        RuneFade::Out(n) => build(1.)
+            .with_animation(("rune-fade", n), animation(), move |_, t| build(1. - t))
+            .into_any_element(),
+    }
 }
 
-/// A rune icon; `gray` draws the runes that were not picked without color.
-fn rune_art(path: Option<PathBuf>, size: Pixels, gray: bool) -> AnyElement {
+/// The last rune the pointer entered and the last one it left, each with a
+/// number that changes on every enter and leave, so a new fade starts a
+/// new animation. `rune_option` writes it from its hover listener and
+/// reads it while rendering; only the UI thread touches it.
+#[derive(Default)]
+struct RuneHover {
+    entered: Option<(ElementId, usize)>,
+    left: Option<(ElementId, usize)>,
+    count: usize,
+}
+
+thread_local! {
+    static RUNE_HOVER: RefCell<RuneHover> = RefCell::default();
+}
+
+/// Where a rune option is in its hover fade.
+enum RuneFade {
+    /// Not hovered and not fading out.
+    Still,
+    /// Hovered: fading in, or done (the animation then stays at its end).
+    In(usize),
+    /// Left last: fading out, or done.
+    Out(usize),
+}
+
+fn note_rune_hover(id: &ElementId, hovered: bool) {
+    RUNE_HOVER.with(|h| {
+        let mut h = h.borrow_mut();
+        h.count += 1;
+        let n = h.count;
+        if hovered {
+            h.entered = Some((id.clone(), n));
+        } else {
+            if h.entered.as_ref().is_some_and(|(e, _)| e == id) {
+                h.entered = None;
+            }
+            h.left = Some((id.clone(), n));
+        }
+    });
+}
+
+fn rune_fade(id: &ElementId) -> RuneFade {
+    RUNE_HOVER.with(|h| {
+        let h = h.borrow();
+        match (&h.entered, &h.left) {
+            (Some((e, n)), _) if e == id => RuneFade::In(*n),
+            (_, Some((l, n))) if l == id => RuneFade::Out(*n),
+            _ => RuneFade::Still,
+        }
+    })
+}
+
+/// A rune icon `fraction` of its parent's size. `gray` draws a rune that
+/// was not picked without color, under the colored icon at `amount`
+/// opacity (the hover fade).
+fn rune_art(path: Option<PathBuf>, gray: bool, fraction: f32, amount: f32) -> Div {
+    let icon = |path: PathBuf, gray: bool| {
+        sized_img(path)
+            .size_full()
+            .rounded_full()
+            .grayscale(gray)
+            .with_fallback(|| {
+                div()
+                    .size_full()
+                    .rounded_full()
+                    .bg(theme::SHADE6)
+                    .into_any_element()
+            })
+    };
+    let art = div().relative().flex_none().size(relative(fraction));
     match path {
-        Some(path) if gray => sized_img(path)
-            .size(size)
-            .flex_none()
-            .rounded(size / 2.)
-            .grayscale(true)
-            .into_any_element(),
-        path => rune_icon(path, size),
+        None => art.rounded_full().bg(theme::SHADE6),
+        Some(path) if gray => art.child(icon(path.clone(), true)).when(amount > 0., |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .opacity(amount)
+                    .child(icon(path, false)),
+            )
+        }),
+        Some(path) => art.child(icon(path, false)),
     }
 }
 
@@ -1024,14 +1280,163 @@ pub fn rich_tooltip(
     move |_, cx| {
         cx.new(|_| RichTooltip {
             title: title.clone(),
+            stat: None,
             body: body.clone(),
         })
         .into()
     }
 }
 
+/// A rune's tooltip: the icon and name, the description, and a box with
+/// the rune's win rate, games and pick rate in the build. `stats` is `None`
+/// without build statistics, and otherwise holds the rune's sample (`None`
+/// when the build has no games with it) and the build's total games.
+pub fn rune_tooltip(
+    title: impl Into<SharedString>,
+    icon: Option<PathBuf>,
+    stats: Option<(Option<Sample>, u64)>,
+    body: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let title = title.into();
+    let body = body.into();
+    let stats = stats.map(|(sample, total)| {
+        sample
+            .filter(|s| s.games > 0)
+            .map(|s| RuneNumbers::new(s, total))
+    });
+    move |_, cx| {
+        cx.new(|_| RuneTooltip {
+            title: title.clone(),
+            icon: icon.clone(),
+            stats: stats.clone(),
+            body: body.clone(),
+        })
+        .into()
+    }
+}
+
+/// The numbers in a rune tooltip's box, formatted.
+#[derive(Clone)]
+struct RuneNumbers {
+    win_rate: SharedString,
+    games: SharedString,
+    /// `None` when the build's total is unknown.
+    pick_rate: Option<SharedString>,
+}
+
+impl RuneNumbers {
+    fn new(sample: Sample, total: u64) -> Self {
+        let pick_rate = (total > 0).then(|| {
+            let rate = (sample.games as f64 / total as f64).min(1.0) * 100.;
+            // Rare runes need two decimals to show anything but 0.0%.
+            let text = if rate < 1.0 {
+                format!("{rate:.2}%")
+            } else {
+                format!("{rate:.1}%")
+            };
+            SharedString::from(text)
+        });
+        RuneNumbers {
+            win_rate: format!("{:.1}%", sample.win_rate() * 100.).into(),
+            games: format_count(sample.games).into(),
+            pick_rate,
+        }
+    }
+}
+
+struct RuneTooltip {
+    title: SharedString,
+    icon: Option<PathBuf>,
+    /// `None`: no statistics; `Some(None)`: no games with this rune.
+    stats: Option<Option<RuneNumbers>>,
+    body: SharedString,
+}
+
+impl Render for RuneTooltip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let number = |label: &'static str, value: SharedString| {
+            div()
+                .flex()
+                .gap(px(4.))
+                .child(div().text_color(theme::TEXT_SECONDARY).child(label))
+                .child(
+                    div()
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child(value),
+                )
+        };
+        div()
+            .font_family(theme::FONT_FAMILY)
+            .w(px(340.))
+            .flex()
+            .flex_col()
+            .gap(theme::SPACE_2)
+            .p(theme::SPACE_3)
+            .bg(theme::SHADE6)
+            .border_1()
+            .border_color(theme::SHADE5)
+            .rounded(theme::RADIUS_SMALL)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(theme::SPACE_2)
+                    .child(rune_icon(self.icon.clone(), px(32.)))
+                    .child(
+                        div()
+                            .text_size(theme::BODY)
+                            .font_weight(theme::SEMIBOLD)
+                            .text_color(theme::TEXT)
+                            .child(self.title.clone()),
+                    ),
+            )
+            .when(!self.body.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(theme::BODY)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(self.body.clone()),
+                )
+            })
+            .when_some(self.stats.clone(), |d, stats| {
+                let row = div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(theme::SPACE_4)
+                    .px(theme::SPACE_3)
+                    .py(theme::SPACE_2)
+                    .bg(theme::SHADE8)
+                    .rounded(theme::RADIUS_SMALL)
+                    .text_size(theme::BODY);
+                d.child(match stats {
+                    Some(n) => row
+                        .child(number("WR:", n.win_rate))
+                        .child(number("Games:", n.games))
+                        .when_some(n.pick_rate, |r, pr| r.child(number("PR:", pr))),
+                    None => row
+                        .text_color(theme::TEXT_HINT)
+                        .child("No games in this build"),
+                })
+            })
+    }
+}
+
+/// A rune's tooltip text: the long description (it has the cooldown) or
+/// the short one, without markup or blank lines.
+fn rune_text(long: &str, short: &str) -> String {
+    let text = strip_html(if long.trim().is_empty() { short } else { long });
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 struct RichTooltip {
     title: SharedString,
+    /// An optional colored line under the title.
+    stat: Option<(SharedString, Rgba)>,
     body: SharedString,
 }
 
@@ -1056,6 +1461,15 @@ impl Render for RichTooltip {
                     .text_color(theme::TEXT)
                     .child(self.title.clone()),
             )
+            .when_some(self.stat.clone(), |d, (text, color)| {
+                d.child(
+                    div()
+                        .text_size(theme::CAPTION)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(color)
+                        .child(text),
+                )
+            })
             .when(!self.body.is_empty(), |d| {
                 d.child(
                     div()

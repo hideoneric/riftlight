@@ -29,7 +29,7 @@ use rl_engine::{Command, NotificationLevel};
 use crate::assets::icons;
 use crate::components::{
     ButtonStyle, avatar, button, card, champion_icon, empty_state, error_state, icon, icon_button,
-    micro_text, skeleton, tab_bar, tabular, tooltip,
+    micro_text, skeleton, skeleton_rounded, tab_bar, tabular, tooltip,
 };
 use crate::state::{AppState, LookupState};
 use crate::theme;
@@ -80,10 +80,12 @@ impl Render for ProfilePage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let entity = self.state.clone();
         let state = self.state.read(cx);
-        let tab = match state.page {
-            Page::Profile(tab) => tab,
-            _ => ProfileTab::Overview,
-        };
+        let tab = state
+            .route(|p| match p {
+                Page::Profile(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(ProfileTab::Overview);
 
         let profile = match (state.profile_looked_up, &state.lookup) {
             (true, LookupState::Found(profile)) => profile.as_ref(),
@@ -486,7 +488,7 @@ fn loading_view(riot_id: Option<&String>) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(16.))
-                .child(skeleton(px(64.), px(64.)).rounded_full())
+                .child(skeleton_rounded(px(64.), px(64.), px(32.)))
                 .child(
                     div()
                         .flex()

@@ -26,6 +26,7 @@ mod arena;
 mod builds;
 mod suggestions;
 mod team;
+pub(crate) use team::{open_champion_on_click, player_name};
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, Entity, IntoElement, MouseButton, Pixels,
@@ -133,6 +134,8 @@ pub struct ChampSelectPage {
     pub(crate) sort: BuildSort,
     /// Label of the build variant the user picked.
     pub(crate) variant: Option<SharedString>,
+    /// Keystone and spell pair the user picked in the shown variant.
+    pub(crate) build_choice: Option<builds::BuildChoice>,
     /// Enemy card with its menu open.
     pub(crate) enemy_menu: Option<usize>,
     /// Demo screenshots keep the preset hover whatever the mouse does.
@@ -164,6 +167,7 @@ impl ChampSelectPage {
             mastery_floor: 0,
             sort: preset.sort.unwrap_or(BuildSort::Best),
             variant: None,
+            build_choice: None,
             enemy_menu: preset.enemy_menu,
             hover_frozen: crate::demo::enabled() && crate::demo::champ_select::hover_frozen(),
             _subscriptions,

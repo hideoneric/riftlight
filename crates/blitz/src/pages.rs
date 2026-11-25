@@ -18,11 +18,9 @@ use serde_json::Value;
 use crate::client::BlitzClient;
 use crate::decode::{Ranking, StaticRefs, decode_build, decode_rune_page};
 use crate::error::{Error, Result};
+use crate::meta::RankFilter;
 use crate::model::{BlitzBuild, BuildKey, ChampionRoleStats, Queue, Role, RunePage};
 use crate::raw::{RawBuild, RawKeystone, RawRoleStats, flex};
-
-/// Rank filter of the website's stats queries.
-const RANK: &str = "EMERALD+";
 
 /// Columns of the full stats query the champion pages send.
 const PAGE_STATS_COLUMNS: &str = "champion_id,individual_position,patch,games,win_rate,pick_rate,\
@@ -376,6 +374,62 @@ pub struct BuildOptions {
     pub core_paths: Vec<IdSet>,
     /// Items bought after a core: (core ids sorted, slot 4.., item set).
     pub after_core: Vec<(Vec<i64>, u8, IdSet)>,
+    /// Samples of single runes and stat shards, for their tooltips.
+    pub runes: RuneStats,
+}
+
+/// Samples of single runes and stat shards in a build variant: the games
+/// and wins of every game that took the rune, whatever the rest of the
+/// page was.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RuneStats {
+    /// Keystones and runes taken in their primary tree, by perk id.
+    pub primary: HashMap<i64, Sample>,
+    /// Runes taken from the secondary tree, by perk id.
+    pub secondary: HashMap<i64, Sample>,
+    /// Stat shards by row (0 offense, 1 flex, 2 defense) and shard id.
+    pub shards: HashMap<(usize, i64), Sample>,
+    /// Games of the variant. Every game has one keystone, so this is the
+    /// sum of the keystone samples. Pick rates divide by it.
+    pub total_games: u64,
+}
+
+impl RuneStats {
+    /// The samples of a variant. Rows 0 to 2 of `runes` are the primary
+    /// tree and rows 3 and 4 the secondary picks; a rune in both secondary
+    /// rows counts once per game in each, so their samples add up.
+    pub(crate) fn from_raw(raw: &RawBuild) -> Self {
+        let mut stats = RuneStats::default();
+        let add = |map: &mut HashMap<i64, Sample>, id: i64, games: f64, wins: f64| {
+            if id <= 0 || games <= 0.0 {
+                return;
+            }
+            let sample = map.entry(id).or_default();
+            sample.games += games.max(0.0) as u64;
+            sample.wins += wins.max(0.0) as u64;
+        };
+        for k in &raw.keystone {
+            add(&mut stats.primary, k.keystone_id, k.games, k.wins);
+            stats.total_games += k.games.max(0.0) as u64;
+        }
+        for r in &raw.runes {
+            let map = if r.index >= 3 {
+                &mut stats.secondary
+            } else {
+                &mut stats.primary
+            };
+            add(map, r.rune_id, r.games, r.wins);
+        }
+        let rows = [&raw.shards.offense, &raw.shards.flex, &raw.shards.defense];
+        for (row, shards) in rows.into_iter().enumerate() {
+            for shard in shards.iter().filter(|s| s.shard_id > 0 && s.games > 0.0) {
+                stats
+                    .shards
+                    .insert((row, shard.shard_id), Sample::new(shard.games, shard.wins));
+            }
+        }
+        stats
+    }
 }
 
 /// A top player of a one-trick build variant.
@@ -942,6 +996,7 @@ pub fn build_options(raw: &RawBuild, refs: &StaticRefs, ranking: Ranking) -> Bui
         skill_order,
         core_paths,
         after_core,
+        runes: RuneStats::from_raw(raw),
     }
 }
 
@@ -1047,14 +1102,19 @@ impl BlitzClient {
 
     /// A champion's stats in every role of `queue`, with lane win rate,
     /// previous patch and damage. Ranked rows are Emerald+, region World.
-    pub async fn page_stats(&self, champion_id: i64, queue: Queue) -> Result<Vec<PageStats>> {
+    pub async fn page_stats(
+        &self,
+        champion_id: i64,
+        queue: Queue,
+        rank: RankFilter,
+    ) -> Result<Vec<PageStats>> {
         let mut params = vec![
             ("queue_id", queue.api_value().to_owned()),
             ("region", "WORLD".to_owned()),
             ("columns", PAGE_STATS_COLUMNS.to_owned()),
         ];
         if queue == Queue::RankedSolo {
-            params.push(("tier", RANK.to_owned()));
+            params.push(("tier", rank.api_value().to_owned()));
         }
         params.push(("champion_id", champion_id.to_string()));
         let value = self.page_rows("champion_postmatch_stats", &params).await?;
@@ -1065,12 +1125,17 @@ impl BlitzClient {
             .collect())
     }
 
-    /// Lane opponents of a champion in a ranked role (Emerald+, World).
-    pub async fn matchups(&self, champion_id: i64, role: Role) -> Result<Vec<MatchupStats>> {
+    /// Lane opponents of a champion in a ranked role (World).
+    pub async fn matchups(
+        &self,
+        champion_id: i64,
+        role: Role,
+        rank: RankFilter,
+    ) -> Result<Vec<MatchupStats>> {
         let params = [
             ("champion_id", champion_id.to_string()),
             ("queue_id", Queue::RankedSolo.api_value().to_owned()),
-            ("tier", RANK.to_owned()),
+            ("tier", rank.api_value().to_owned()),
             ("region", "WORLD".to_owned()),
             ("individual_position", role.api_value().to_owned()),
         ];
@@ -1091,12 +1156,13 @@ impl BlitzClient {
             .collect())
     }
 
-    /// Allies in `ally_role` with a champion in `role` (Emerald+, World).
+    /// Allies in `ally_role` with a champion in `role` (World).
     pub async fn synergies(
         &self,
         champion_id: i64,
         role: Role,
         ally_role: Role,
+        rank: RankFilter,
     ) -> Result<Vec<SynergyStats>> {
         if role == ally_role {
             return Ok(Vec::new());
@@ -1104,7 +1170,7 @@ impl BlitzClient {
         let params = [
             ("champion_id", champion_id.to_string()),
             ("queue_id", Queue::RankedSolo.api_value().to_owned()),
-            ("tier", RANK.to_owned()),
+            ("tier", rank.api_value().to_owned()),
             ("region", "WORLD".to_owned()),
             ("individual_position", role.api_value().to_owned()),
             ("ally_individual_position", ally_role.api_value().to_owned()),
@@ -1157,14 +1223,19 @@ impl BlitzClient {
         Ok(players)
     }
 
-    /// Item results of a champion in a ranked role (Emerald+), most picked
-    /// first. Only the rows over all games (`items=ALL`) are kept.
-    pub async fn item_stats(&self, champion_id: i64, role: Role) -> Result<Vec<ItemStat>> {
+    /// Item results of a champion in a ranked role, most picked first.
+    /// Only the rows over all games (`items=ALL`) are kept.
+    pub async fn item_stats(
+        &self,
+        champion_id: i64,
+        role: Role,
+        rank: RankFilter,
+    ) -> Result<Vec<ItemStat>> {
         let params = [
             ("champion_id", champion_id.to_string()),
             ("individual_position", role.api_value().to_owned()),
             ("queue_id", Queue::RankedSolo.api_value().to_owned()),
-            ("tier", RANK.to_owned()),
+            ("tier", rank.api_value().to_owned()),
         ];
         let value = self.page_rows("champion_item_stats", &params).await?;
         let raw: Vec<RawItemStat> = rows(value.as_array().map_or(&[][..], Vec::as_slice));
@@ -1510,6 +1581,31 @@ fn page_url(base: &str, endpoint: &str, params: &[(&str, String)]) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rune_stats_split_primary_secondary_and_shards() {
+        let raw: RawBuild = serde_json::from_str(
+            r#"{
+                "keystone": [{"keystone_id": 8112, "treeId": 8100, "games": 100, "wins": 55}],
+                "runes": [
+                    {"index": 0, "runeId": 8139, "treeId": 8100, "games": 90, "wins": 50},
+                    {"index": 3, "runeId": 8226, "treeId": 8200, "games": 40, "wins": 22},
+                    {"index": 4, "runeId": 8226, "treeId": 8200, "games": 10, "wins": 4},
+                    {"index": 4, "runeId": 8210, "treeId": 8200, "games": 0, "wins": 0}
+                ],
+                "shards": {"flexShard": [{"shard_id": "5008", "games": 70, "wins": 35}]}
+            }"#,
+        )
+        .unwrap();
+        let stats = RuneStats::from_raw(&raw);
+        let sample = |games, wins| Sample { games, wins };
+        assert_eq!(stats.primary.get(&8112), Some(&sample(100, 55)));
+        assert_eq!(stats.primary.get(&8139), Some(&sample(90, 50)));
+        assert_eq!(stats.secondary.get(&8226), Some(&sample(50, 26)));
+        assert_eq!(stats.secondary.get(&8210), None);
+        assert_eq!(stats.shards.get(&(1, 5008)), Some(&sample(70, 35)));
+        assert_eq!(stats.total_games, 100);
+    }
 
     #[test]
     fn damage_shares_sum_to_one() {

@@ -243,7 +243,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET {base}/arena_trios` | none | Arena 3v3 stats table and tier list; `champion_ids` is a string like `"1:83:427"` |
 | `GET {base}/aram_mayhem_champions` | none | ARAM Mayhem tier list (tier only) |
 | `GET {base}/champion_cms_tierlist` | `queue_id=CLASSIC_5x5` | League Classic tier list; ids are 60000 plus the champion key, with a tier per role and no patch |
-| `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier=EMERALD+`, `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
+| `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier` (the champion page's rank filter, `EMERALD+` by default), `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
 | `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab |
 | `GET {base}/otp_players` | `champion_id`, `individual_position` | One Tricks tab |
 | `GET {base}/champion_item_stats` | `champion_id`, `individual_position`, `queue_id`, `tier` | Item performance table |
@@ -255,6 +255,12 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET https://utils.iesdev.com/static/json/nexus/lol/champion-insights` | none | Key insights, strengths and weaknesses |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json` and `runes.json` | `patch`, `lang=en_US` | League Classic mastery trees and rune stats |
 
+- The champion page sends its rank filter as `tier` to the stats,
+  matchups, synergies and item stats queries. Builds
+  (`champion_builds_tags`) only exist for `build_tier` `Standard`
+  (Platinum+) and `Pro` (Master+); other values return no builds. So the
+  page asks for `Pro` when the filter is Master or above and `Standard`
+  otherwise, and names the pool it shows.
 - Stats table filters: `tier` is one of `IRON`, `BRONZE`, `SILVER`, `GOLD`,
   `PLATINUM`, `PLATINUM+`, `EMERALD`, `EMERALD+`, `DIAMOND`, `DIAMOND+`,
   `MASTER`, `MASTER+`, `GRANDMASTER` or `CHALLENGER` (`GOLD+` and
