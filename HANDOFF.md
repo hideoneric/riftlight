@@ -61,6 +61,14 @@ Results at the end of this pass:
     gpui decoded each file at full size, and the GPU copy counts against
     the process too, so images cost about five times their pixel size: 53
     MB on Live Game, 27 MB on Home.
+  - The decode size comes from the element's laid out bounds, not from a
+    size the caller passes. A first version took the size from the caller,
+    and images drawn even one pixel off that size (gpui rounds layout to
+    whole device pixels) came out visibly blurred: the article banner, the
+    champ select and loading screen cards, rune icons and the rank emblem.
+    A logging pass over all 38 demo pages now finds every image drawn at
+    exactly its decoded size, except files smaller than their box, which
+    the GPU scales up as before.
   - With the real engine and League running: 143 MB before, 109 MB after.
     Demo Live Game 142 to 110 MB, champ select 140 to 111 MB, overlay 156
     to 125 MB, Home 125 to 114 MB. After four rounds through five pages:

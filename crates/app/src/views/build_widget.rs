@@ -665,7 +665,7 @@ fn rune_choice(
 /// A rune icon; `gray` draws the runes that were not picked without color.
 fn rune_art(path: Option<PathBuf>, size: Pixels, gray: bool) -> AnyElement {
     match path {
-        Some(path) if gray => sized_img(path, size, size)
+        Some(path) if gray => sized_img(path)
             .size(size)
             .flex_none()
             .rounded(size / 2.)

@@ -1,7 +1,7 @@
 //! Team damage bars and player cards.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, Rgba, StyledImage, div, linear_color_stop,
+    AnyElement, Context, Div, IntoElement, ObjectFit, Rgba, div, linear_color_stop,
     linear_gradient, point, prelude::*, px, relative,
 };
 use rl_engine::blitz::DamageShare;
@@ -289,8 +289,7 @@ fn player_card(
     if let Some(path) = champion.and_then(|c| state.champion_loading_image(c)) {
         card = card
             .child(
-                // At most a fifth of the page wide (five cards a row).
-                sized_img(path, theme::PAGE_MAX_WIDTH / 5., px(300.))
+                sized_img(path)
                     .absolute()
                     .top(px(-40.))
                     .left_0()

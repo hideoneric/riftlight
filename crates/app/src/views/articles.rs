@@ -8,7 +8,7 @@
 
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, StyledImage, Subscription, Window, div,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
     prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
@@ -191,7 +191,7 @@ impl ArticlesPage {
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .child(match image {
-                        Some(p) => sized_img(p, px(CARD_WIDTH), px(CARD_IMAGE_HEIGHT))
+                        Some(p) => sized_img(p)
                             .size_full()
                             .object_fit(ObjectFit::Cover)
                             .into_any_element(),
@@ -411,11 +411,7 @@ impl ArticlesPage {
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .when_some(banner, |d, p| {
-                        d.child(
-                            sized_img(p, theme::PAGE_MAX_WIDTH, px(528.))
-                                .size_full()
-                                .object_fit(ObjectFit::Cover),
-                        )
+                        d.child(sized_img(p).size_full().object_fit(ObjectFit::Cover))
                     }),
             )
             .child(
@@ -461,7 +457,7 @@ impl ArticlesPage {
             Block::Image(url) => {
                 let state = self.state.read(cx);
                 match state.content.image(&state.commands, url) {
-                    Some(p) => sized_img(p, px(BODY_WIDTH), px(405.))
+                    Some(p) => sized_img(p)
                         .w_full()
                         .h(px(405.))
                         .object_fit(ObjectFit::Contain)

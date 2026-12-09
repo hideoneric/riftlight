@@ -530,7 +530,7 @@ fn player_card(
         .bg(CARD_BG)
         .when_some(art, |d, path| {
             d.child(
-                sized_img(path, w, h)
+                sized_img(path)
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -1255,7 +1255,7 @@ fn splash_art(path: std::path::PathBuf) -> Div {
         .w(SPLASH_W)
         .h(SPLASH_H)
         .child(
-            sized_img(path, SPLASH_W, SPLASH_H)
+            sized_img(path)
                 .absolute()
                 .inset_0()
                 .size_full()

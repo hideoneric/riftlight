@@ -306,7 +306,7 @@ fn account_tile(
         .as_ref()
         .is_some_and(|s| s.puuid == account.puuid);
     let backdrop: Option<AnyElement> = icon_path.clone().map(|path| {
-        sized_img(path, px(TILE_WIDTH), px(TILE_WIDTH))
+        sized_img(path)
             .absolute()
             .left(px(0.))
             .top(px(-76.))

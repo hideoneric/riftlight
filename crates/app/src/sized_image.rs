@@ -7,78 +7,214 @@
 //! page, the ten loading arts and one splash art took 53 MB this way
 //! (private memory with and without images).
 //!
-//! [`sized_img`] decodes a PNG or JPEG scaled down to cover its box at the
-//! window's scale factor, so the image looks the same and costs a fraction.
+//! [`sized_img`] decodes a PNG or JPEG at the size its element is laid out
+//! at, in device pixels, so the GPU draws it pixel for pixel. A decode that
+//! is even one pixel off makes the GPU resample it at a ratio near 1, which
+//! blurs it visibly, and gpui rounds layout to whole device pixels, so a
+//! size given by the caller cannot be exact. The element records its bounds
+//! in prepaint and the image is chosen in paint. Layout gets the aspect
+//! ratio from the file's last decoded size, as with `img()`. Until a size is
+//! decoded the element draws the last decoded size, so a resize does not
+//! flicker.
 //! Other files (SVG, WebP, GIF) go to `img(path)` unchanged.
 //!
-//! Lifetime: images laid out inside a [`scope`] are freed when the scope is
-//! no longer drawn. Each page and the overlay window have one, next to
-//! their `retain_all` cache for plain `img()` calls. Images laid out
-//! outside a scope (the title bar, dialogs) stay loaded, as with gpui's
-//! default cache. Each size is its own image, so after the window moves to
-//! a screen with another scale factor the old sizes stay until the page is
-//! left. They are not dropped earlier because one page can draw the same
-//! file at two sizes.
+//! Lifetime: images drawn inside a [`scope`] are freed when the scope is no
+//! longer drawn. Each page and the overlay window have one, next to their
+//! `retain_all` cache for plain `img()` calls. Within a scope, a size is
+//! freed once a newer size of the same file is drawn instead of it, and only
+//! one size of a file decodes at a time, so a window resize does not queue
+//! a decode per frame. Images drawn outside a scope (the title bar, dialogs)
+//! stay loaded, as with gpui's default cache.
 
-use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AbsoluteLength, AnyElement, App, AppContext, Asset, Bounds, Element, ElementId, Entity,
-    EntityId, GlobalElementId, ImageCacheError, Img, InspectorElementId, IntoElement, LayoutId,
-    Pixels, RenderImage, Window, img,
+    AnyElement, App, AppContext, Asset, Bounds, Element, ElementId, Entity, EntityId,
+    GlobalElementId, ImageCacheError, Img, InspectorElementId, IntoElement, LayoutId, ObjectFit,
+    Pixels, RenderImage, StyleRefinement, Styled, StyledImage, Window, img,
 };
 use image::imageops::FilterType;
 
-/// An image file drawn in a `width` x `height` box, decoded at that size
-/// (see the module doc). Set the element's size as with `img()`; with
-/// `ObjectFit::Contain` or `Cover` the box is the element's box.
-pub fn sized_img(
-    path: impl Into<PathBuf>,
-    width: impl Into<AbsoluteLength>,
-    height: impl Into<AbsoluteLength>,
-) -> Img {
+type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
+
+/// An image file decoded at the size it is drawn (see the module doc).
+/// Style it like `img()`, with an explicit size.
+pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
     let path: PathBuf = path.into();
+    let fit = Rc::new(Cell::new(Fit::Contain));
+    let size = Rc::new(Cell::new(None));
     if !scalable(&path) {
-        return img(path);
+        return SizedImg {
+            img: img(path),
+            fit,
+            size,
+        };
     }
     let path: Arc<Path> = path.into();
-    let (width, height) = (width.into(), height.into());
     // Found on the first call, which comes from the element's layout and so
     // runs inside its scope, even for a deferred element (only its paint is
     // deferred). Later calls, such as paint, use the same scope.
     let scope = OnceCell::new();
-    img(move |window: &mut Window, cx: &mut App| {
-        let scope: &Option<Rc<ScopeImages>> = scope.get_or_init(|| SCOPE.with_borrow(Clone::clone));
-        let scale = window.scale_factor();
-        let rem = window.rem_size();
-        let device = |length: AbsoluteLength| (f32::from(length.to_pixels(rem)) * scale).ceil();
-        let key = Key {
-            path: path.clone(),
-            width: device(width) as u32,
-            height: device(height) as u32,
-            scope: scope.as_ref().map(|s| s.id),
-        };
-        let image = window.use_asset::<Scaled>(&key, cx);
-        if let Some(scope) = &scope {
-            let loaded = image.as_ref().and_then(|r| r.as_ref().ok()).cloned();
-            let mut images = scope.images.borrow_mut();
-            match images.get_mut(&key) {
-                Some(slot) => {
-                    if slot.is_none() {
-                        *slot = loaded;
-                    }
-                }
-                None => {
-                    images.insert(key, loaded);
-                }
+    let laid_out_without_image = Cell::new(false);
+    let image = img({
+        let (fit, size) = (fit.clone(), size.clone());
+        move |window: &mut Window, cx: &mut App| {
+            let scope: &Option<Rc<ScopeImages>> =
+                scope.get_or_init(|| SCOPE.with_borrow(Clone::clone));
+            let scope = scope.as_deref();
+            // Layout runs before the size is known. Any decoded size of the
+            // file gives the element its aspect ratio, as `img()` does.
+            let Some((width, height)) = size.get() else {
+                let latest = scope.and_then(|s| s.latest(&path));
+                laid_out_without_image.set(scope.is_some() && latest.is_none());
+                return latest.map(Ok);
+            };
+            let key = Key {
+                path: path.clone(),
+                width,
+                height,
+                fit: fit.get(),
+                scope: scope.map(|s| s.id),
+            };
+            let Some(scope) = scope else {
+                return window.use_asset::<Scaled>(&key, cx);
+            };
+            let result = scope.load(key, window, cx);
+            // The first image of this file arrived after layout. Lay out
+            // again (once), so a box sized by the aspect ratio gets its size.
+            if matches!(result, Some(Ok(_))) && laid_out_without_image.replace(false) {
+                cx.notify(window.current_view());
             }
+            result
         }
-        image
-    })
+    });
+    SizedImg {
+        img: image,
+        fit,
+        size,
+    }
+}
+
+/// The element [`sized_img`] returns, before layout.
+pub struct SizedImg {
+    img: Img,
+    fit: Rc<Cell<Fit>>,
+    /// Device pixel size of the laid out element, set in prepaint.
+    size: Rc<Cell<Option<(u32, u32)>>>,
+}
+
+impl SizedImg {
+    /// As `StyledImage::object_fit`. The image is decoded for this fit.
+    pub fn object_fit(mut self, object_fit: ObjectFit) -> Self {
+        self.fit.set(Fit::from(&object_fit));
+        self.img = self.img.object_fit(object_fit);
+        self
+    }
+
+    /// As `StyledImage::grayscale`.
+    pub fn grayscale(mut self, grayscale: bool) -> Self {
+        self.img = self.img.grayscale(grayscale);
+        self
+    }
+
+    /// As `StyledImage::with_fallback`.
+    pub fn with_fallback(mut self, fallback: impl Fn() -> AnyElement + 'static) -> Self {
+        self.img = self.img.with_fallback(fallback);
+        self
+    }
+}
+
+impl Styled for SizedImg {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.img.style()
+    }
+}
+
+impl IntoElement for SizedImg {
+    type Element = SizedImgElement;
+
+    fn into_element(self) -> Self::Element {
+        SizedImgElement {
+            child: self.img.into_any_element(),
+            size: self.size,
+        }
+    }
+}
+
+/// Lays out and paints the `img()` inside a [`SizedImg`], and tells it its
+/// size between the two.
+pub struct SizedImgElement {
+    child: AnyElement,
+    size: Rc<Cell<Option<(u32, u32)>>>,
+}
+
+impl IntoElement for SizedImgElement {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for SizedImgElement {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        // The image's own layout node, so the bounds below are its bounds.
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // gpui lays out in device pixels and rounds, so these are whole
+        // numbers up to float error.
+        let scale = window.scale_factor();
+        let device = |length: Pixels| (f32::from(length) * scale).round().max(0.) as u32;
+        self.size.set(Some((
+            device(bounds.size.width),
+            device(bounds.size.height),
+        )));
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _layout: &mut Self::RequestLayoutState,
+        _prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
 }
 
 /// Frees the images that [`sized_img`] loads inside `child` once this
@@ -107,6 +243,30 @@ fn scalable(path: &Path) -> bool {
     })
 }
 
+/// How an image fills its box, which decides the size to decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Fit {
+    /// Inside the box, aspect ratio kept (`Contain`, `ScaleDown`).
+    Contain,
+    /// Over the whole box, aspect ratio kept.
+    Cover,
+    /// Stretched to the box.
+    Fill,
+    /// At the file's own size.
+    Natural,
+}
+
+impl From<&ObjectFit> for Fit {
+    fn from(fit: &ObjectFit) -> Self {
+        match fit {
+            ObjectFit::Contain | ObjectFit::ScaleDown => Fit::Contain,
+            ObjectFit::Cover => Fit::Cover,
+            ObjectFit::Fill => Fit::Fill,
+            ObjectFit::None => Fit::Natural,
+        }
+    }
+}
+
 /// One decoded size of a file. `scope` keeps the images of different
 /// scopes apart, so freeing one scope never takes an image another uses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -115,15 +275,118 @@ struct Key {
     /// Box size in device pixels.
     width: u32,
     height: u32,
+    fit: Fit,
     scope: Option<EntityId>,
 }
 
-/// The images one scope requested. Shared by the scope's entity (which
-/// frees them when released) and, while the scope lays out and paints its
-/// child, by [`SCOPE`].
+/// The images of one scope. Shared by the scope's entity (which frees them
+/// when released) and, while the scope lays out and paints its child, by
+/// [`SCOPE`].
 pub struct ScopeImages {
     id: EntityId,
-    images: RefCell<HashMap<Key, Option<Arc<RenderImage>>>>,
+    state: RefCell<ScopeState>,
+}
+
+#[derive(Default)]
+struct ScopeState {
+    /// Decoded images and the frame each was last drawn in.
+    images: HashMap<Key, (Arc<RenderImage>, u64)>,
+    /// Files that could not be decoded, kept so they are not retried.
+    failed: HashMap<Key, ImageCacheError>,
+    /// The size of each file that is decoding. One at a time per file.
+    decoding: HashMap<Arc<Path>, Key>,
+    /// Counts the scope's paints.
+    frame: u64,
+}
+
+impl ScopeImages {
+    /// The image for `key`, decoding it if needed. Until it is ready, the
+    /// file's last drawn size, if any.
+    fn load(&self, key: Key, window: &mut Window, cx: &mut App) -> Option<Loaded> {
+        let mut state = self.state.borrow_mut();
+        if let Some(busy) = state.decoding.get(&key.path).cloned() {
+            match window.use_asset::<Scaled>(&busy, cx) {
+                // Wait for it before starting another size.
+                None => return state.latest(&key.path).map(Ok),
+                Some(result) => {
+                    state.decoding.remove(&key.path);
+                    state.store(busy, result);
+                }
+            }
+        }
+        let frame = state.frame;
+        if let Some((image, drawn)) = state.images.get_mut(&key) {
+            *drawn = frame;
+            return Some(Ok(image.clone()));
+        }
+        if let Some(error) = state.failed.get(&key) {
+            return Some(Err(error.clone()));
+        }
+        match window.use_asset::<Scaled>(&key, cx) {
+            Some(result) => {
+                state.store(key, result.clone());
+                Some(result)
+            }
+            None => {
+                state.decoding.insert(key.path.clone(), key.clone());
+                state.latest(&key.path).map(Ok)
+            }
+        }
+    }
+
+    /// The most recently drawn size of `path`, marked as drawn now.
+    fn latest(&self, path: &Path) -> Option<Arc<RenderImage>> {
+        self.state.borrow_mut().latest(path)
+    }
+}
+
+impl ScopeState {
+    fn latest(&mut self, path: &Path) -> Option<Arc<RenderImage>> {
+        let frame = self.frame;
+        let (image, drawn) = self
+            .images
+            .iter_mut()
+            .filter(|(key, _)| *key.path == *path)
+            .map(|(_, entry)| entry)
+            .max_by_key(|(_, drawn)| *drawn)?;
+        *drawn = frame;
+        Some(image.clone())
+    }
+
+    fn store(&mut self, key: Key, result: Loaded) {
+        match result {
+            Ok(image) => {
+                self.images.insert(key, (image, self.frame));
+            }
+            Err(error) => {
+                self.failed.insert(key, error);
+            }
+        }
+    }
+
+    /// Ends a paint: frees each size that was not drawn while another size
+    /// of the same file was, and returns them. Sizes of files not drawn at
+    /// all stay, for a list that builds only its visible rows.
+    fn end_frame(&mut self) -> Vec<(Key, Arc<RenderImage>)> {
+        let frame = self.frame;
+        self.frame += 1;
+        let drawn: HashSet<Arc<Path>> = self
+            .images
+            .iter()
+            .filter(|(_, (_, at))| *at == frame)
+            .map(|(key, _)| key.path.clone())
+            .collect();
+        let stale: Vec<Key> = self
+            .images
+            .iter()
+            .filter(|(key, (_, at))| *at != frame && drawn.contains(&key.path))
+            .map(|(key, _)| key.clone())
+            .collect();
+        stale
+            .into_iter()
+            .filter_map(|key| self.images.remove(&key).map(|(image, _)| (key, image)))
+            .collect()
+    }
 }
 
 thread_local! {
@@ -139,14 +402,17 @@ fn new_scope(cx: &mut App) -> Entity<ScopeEntity> {
     let entity = cx.new(|cx| {
         ScopeEntity(Rc::new(ScopeImages {
             id: cx.entity_id(),
-            images: RefCell::default(),
+            state: RefCell::default(),
         }))
     });
     cx.observe_release(&entity, |scope, cx| {
-        for (key, image) in scope.0.images.take() {
-            if let Some(image) = image {
-                cx.drop_image(image, None);
-            }
+        let state = scope.0.state.take();
+        for (key, (image, _)) in state.images {
+            cx.drop_image(image, None);
+            cx.remove_asset::<Scaled>(&key);
+        }
+        let others = state.failed.into_keys().chain(state.decoding.into_values());
+        for key in others {
             cx.remove_asset::<Scaled>(&key);
         }
     })
@@ -226,9 +492,15 @@ impl Element for Scope {
         window: &mut Window,
         cx: &mut App,
     ) {
-        match scope {
-            Some(scope) => with_scope(scope, || self.child.paint(window, cx)),
-            None => self.child.paint(window, cx),
+        let Some(scope) = scope else {
+            self.child.paint(window, cx);
+            return;
+        };
+        with_scope(scope, || self.child.paint(window, cx));
+        let stale = scope.state.borrow_mut().end_frame();
+        for (key, image) in stale {
+            cx.drop_image(image, Some(window));
+            cx.remove_asset::<Scaled>(&key);
         }
     }
 }
@@ -248,7 +520,7 @@ impl Asset for Scaled {
         _cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         async move {
-            let result = decode(&key.path, key.width, key.height);
+            let result = decode(&key.path, (key.width, key.height), key.fit);
             if let Err(e) = &result {
                 tracing::debug!(path = %key.path.display(), error = %e, "could not decode an image");
             }
@@ -257,14 +529,14 @@ impl Asset for Scaled {
     }
 }
 
-/// Decodes the file at `path`, scaled down (never up) to the smallest size
-/// that covers `width` x `height` with its aspect ratio kept, as BGRA.
-fn decode(path: &Path, width: u32, height: u32) -> Result<Arc<RenderImage>, ImageCacheError> {
+/// Decodes the file at `path`, scaled down (never up) to fill a box of
+/// `size` device pixels the way `fit` does, as BGRA.
+fn decode(path: &Path, size: (u32, u32), fit: Fit) -> Loaded {
     let bytes = std::fs::read(path).map_err(|e| ImageCacheError::Io(Arc::new(e)))?;
     let mut pixels = image::load_from_memory(&bytes)
         .map_err(|e| ImageCacheError::Image(Arc::new(e)))?
         .into_rgba8();
-    if let Some((w, h)) = cover_size(pixels.dimensions(), (width, height)) {
+    if let Some((w, h)) = target_size(pixels.dimensions(), size, fit) {
         // Resampling mixes neighbors, so colors must be weighted by alpha
         // first, or transparent pixels darken the edges.
         let translucent = pixels.pixels().any(|p| p[3] != 255);
@@ -283,19 +555,37 @@ fn decode(path: &Path, width: u32, height: u32) -> Result<Arc<RenderImage>, Imag
     Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
 }
 
-/// The size to scale an image of `size` to so it covers `target`, or `None`
-/// when it is already that small.
-fn cover_size(size: (u32, u32), target: (u32, u32)) -> Option<(u32, u32)> {
+/// The size an image of `size` is drawn at in a `target` box with `fit`, or
+/// `None` when that is not smaller. gpui then draws the result without
+/// scaling it. A zero side of the box (not laid out yet) does not count.
+fn target_size(size: (u32, u32), target: (u32, u32), fit: Fit) -> Option<(u32, u32)> {
     let (w, h) = size;
     if w == 0 || h == 0 {
         return None;
     }
-    let scale = (target.0 as f64 / w as f64).max(target.1 as f64 / h as f64);
-    if scale >= 1.0 {
-        return None;
-    }
-    let scaled = |n: u32| ((n as f64 * scale).ceil() as u32).clamp(1, n);
-    Some((scaled(w), scaled(h)))
+    let ratio = |side: u32, of: u32| (side > 0).then(|| f64::from(side) / f64::from(of));
+    let ratios = (ratio(target.0, w), ratio(target.1, h));
+    let out = match fit {
+        Fit::Natural => return None,
+        Fit::Fill => {
+            let side = |t: u32, n: u32| if t > 0 { t.min(n) } else { n };
+            (side(target.0, w), side(target.1, h))
+        }
+        Fit::Contain | Fit::Cover => {
+            let scale = match ratios {
+                (Some(a), Some(b)) if fit == Fit::Contain => a.min(b),
+                (Some(a), Some(b)) => a.max(b),
+                (Some(a), None) | (None, Some(a)) => a,
+                (None, None) => return None,
+            };
+            if scale >= 1.0 {
+                return None;
+            }
+            let scaled = |n: u32| ((f64::from(n) * scale).round() as u32).clamp(1, n);
+            (scaled(w), scaled(h))
+        }
+    };
+    (out != size).then_some(out)
 }
 
 fn premultiply(pixels: &mut image::RgbaImage) {
@@ -324,20 +614,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn covers_the_box() {
-        // A 308x560 loading art in a 220x300 card: the width decides.
-        assert_eq!(cover_size((308, 560), (220, 300)), Some((220, 400)));
-        // A splash art in a wide, short box: the width decides.
-        assert_eq!(cover_size((1215, 717), (760, 448)), Some((760, 449)));
-        // A square icon drawn as a square.
-        assert_eq!(cover_size((120, 120), (32, 32)), Some((32, 32)));
+    fn fits_the_box() {
+        // A 308x560 loading art covering a 204x372 card: the height decides,
+        // and the side that decides is exactly the box.
+        assert_eq!(
+            target_size((308, 560), (204, 372), Fit::Cover),
+            Some((205, 372))
+        );
+        assert_eq!(
+            target_size((1215, 717), (1054, 526), Fit::Cover),
+            Some((1054, 622))
+        );
+        // Contained, the other side is inside the box.
+        assert_eq!(
+            target_size((1215, 717), (720, 405), Fit::Contain),
+            Some((686, 405))
+        );
+        assert_eq!(
+            target_size((120, 120), (32, 32), Fit::Contain),
+            Some((32, 32))
+        );
+        assert_eq!(target_size((120, 90), (40, 40), Fit::Fill), Some((40, 40)));
+        // Height not laid out yet: the width decides.
+        assert_eq!(
+            target_size((1215, 717), (1054, 0), Fit::Cover),
+            Some((1054, 622))
+        );
     }
 
     #[test]
     fn never_scales_up() {
-        assert_eq!(cover_size((64, 64), (64, 64)), None);
-        assert_eq!(cover_size((64, 64), (128, 32)), None);
-        assert_eq!(cover_size((0, 10), (5, 5)), None);
+        assert_eq!(target_size((64, 64), (64, 64), Fit::Cover), None);
+        assert_eq!(target_size((64, 64), (128, 32), Fit::Cover), None);
+        assert_eq!(target_size((64, 64), (128, 128), Fit::Fill), None);
+        assert_eq!(target_size((500, 500), (40, 40), Fit::Natural), None);
+        assert_eq!(target_size((0, 10), (5, 5), Fit::Cover), None);
+        assert_eq!(target_size((10, 10), (0, 0), Fit::Contain), None);
     }
 
     #[test]
@@ -363,7 +675,7 @@ mod tests {
             }
         });
         source.save(&path).unwrap();
-        let image = decode(&path, 16, 16).unwrap();
+        let image = decode(&path, (16, 16), Fit::Contain).unwrap();
         let size = image.size(0);
         assert_eq!((size.width.0, size.height.0), (16, 16));
         // Every pixel with any coverage is still pure red (BGRA order), not

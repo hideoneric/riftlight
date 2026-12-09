@@ -127,9 +127,11 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
   decoded image for the life of the app; a page's cache is dropped, with
   its images in RAM and on the GPU, when another page is shown. Menus and
   tooltips still use the default cache.
-- Views draw image files with `sized_image::sized_img(path, width, height)`,
-  which decodes PNG and JPEG files scaled down to the box they are drawn in
-  (at the window's scale factor) instead of at full size. A
+- Views draw image files with `sized_image::sized_img(path)`, which decodes
+  PNG and JPEG files at the size the element is laid out at, in device
+  pixels, instead of at full size. The element records its bounds in
+  prepaint and picks the decoded size in paint; until a new size is ready
+  it draws the last one. A
   `sized_image::scope` next to each `retain_all` cache frees them with the
   page or overlay window. On the Live Game page this cut private memory
   from about 142 MB to 110 MB.

@@ -2,8 +2,7 @@
 //! About.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, StyledImage, div, prelude::*,
-    px, relative,
+    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, div, prelude::*, px, relative,
 };
 use rl_engine::riot_api::Platform;
 use rl_engine::stats::{CrawlProgress, CrawlState};
@@ -334,7 +333,7 @@ pub(crate) fn league_tile(state: &AppState, width: f32, height: f32) -> Div {
         ))
         .map(|d| match art {
             Some(path) => d.child(
-                sized_img(path, px(width), px(height))
+                sized_img(path)
                     .absolute()
                     .top_0()
                     .left_0()

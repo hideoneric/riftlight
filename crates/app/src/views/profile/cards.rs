@@ -262,10 +262,7 @@ pub fn queues(profile: &ProfileView) -> Div {
             .enumerate()
             .map(|(i, (glyph, art, name, value))| {
                 let mode = match game_art::file(art) {
-                    Some(path) => sized_img(path, px(20.), px(20.))
-                        .size(px(20.))
-                        .flex_none()
-                        .into_any_element(),
+                    Some(path) => sized_img(path).size(px(20.)).flex_none().into_any_element(),
                     None => icon(glyph, px(18.), theme::TEXT_HINT).into_any_element(),
                 };
                 div()

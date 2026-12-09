@@ -309,9 +309,10 @@ instead of guessing the API. These quirks are handled in this code base:
   the set of requested images is a `RefCell`.
 - `img(path)` decodes a file at its full size and keeps the pixels in RAM
   and in a GPU texture, however small it is drawn. Draw files with
-  `sized_image::sized_img(path, width, height)` instead; it decodes PNG and
-  JPEG files scaled to the box. Give it the largest size the box can have
-  (for `w_full()` boxes, a bound such as `theme::PAGE_MAX_WIDTH`).
+  `sized_image::sized_img(path)` instead; it decodes PNG and JPEG files at
+  the size gpui lays the element out at, so the GPU draws them pixel for
+  pixel. An image decoded even one pixel larger or smaller than it is
+  drawn looks blurred, because the GPU resamples it at a ratio near 1.
 
 ## The xattr patch
 

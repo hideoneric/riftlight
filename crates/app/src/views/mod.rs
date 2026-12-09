@@ -64,10 +64,10 @@
 //!    to the components in [`crate::components`] (`champion_icon`,
 //!    `item_icon`, `rune_icon`, ...), which draw a placeholder for `None`.
 //!    To draw a file yourself, use
-//!    [`sized_img(path, width, height)`](crate::sized_image::sized_img)
-//!    with the box it is drawn in, not gpui's `img(path)`: `img` decodes
-//!    the file at full size, which for a loading screen or splash art costs
-//!    several MB of RAM and GPU memory however small it is drawn.
+//!    [`sized_img(path)`](crate::sized_image::sized_img), not gpui's
+//!    `img(path)`: `img` decodes the file at full size, which for a loading
+//!    screen or splash art costs several MB of RAM and GPU memory however
+//!    small it is drawn. `sized_img` decodes it at its laid out size.
 //!
 //! 6. **Look.** Use [`crate::theme`] constants for every color, size and
 //!    spacing (they equal the palette in docs/ARCHITECTURE.md and the

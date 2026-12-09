@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, StyledImage, Window, deferred,
-    div, linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, Window, deferred, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
 };
 use rl_engine::content::AugmentMode;
 use rl_engine::profile::{MatchDetailView, MatchView};
@@ -87,9 +87,7 @@ pub fn augment_icon(a: &AugmentInfo, size: gpui::Pixels) -> Div {
         .border_1()
         .border_color(theme::SHADE5)
         .child(match &a.icon {
-            Some(path) => sized_img(path.clone(), size, size)
-                .size(size)
-                .into_any_element(),
+            Some(path) => sized_img(path.clone()).size(size).into_any_element(),
             None => icon(icons::LAYERS, size * 0.45, theme::TEXT_SECONDARY).into_any_element(),
         })
 }
@@ -291,10 +289,7 @@ pub fn hero(
                 (crate::game_art::MODE_RIFT, icons::MODE_RIFT)
             };
             match crate::game_art::file(art) {
-                Some(path) => sized_img(path, px(32.), px(32.))
-                    .size(px(32.))
-                    .flex_none()
-                    .into_any_element(),
+                Some(path) => sized_img(path).size(px(32.)).flex_none().into_any_element(),
                 None => icon(glyph, px(24.), theme::BLUE).into_any_element(),
             }
         })
@@ -356,11 +351,7 @@ pub fn hero(
             .right_0()
             .w(px(600.))
             .opacity(0.8)
-            .child(
-                sized_img(path, px(600.), px(HEIGHT))
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
+            .child(sized_img(path).size_full().object_fit(ObjectFit::Cover))
             .into_any_element()
     });
     // Fades the art into the card on the left and at the bottom.

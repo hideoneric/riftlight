@@ -199,7 +199,7 @@ pub fn mode_tile(mode: GameMode) -> Div {
         return div()
             .size(px(64.))
             .flex_none()
-            .child(sized_img(path, px(64.), px(64.)).size(px(64.)));
+            .child(sized_img(path).size(px(64.)));
     }
     let (glyph, color) = mode_look(mode);
     div()

@@ -2,8 +2,8 @@
 //! Champion" panel while the player chooses between offered champions.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, StyledImage, div, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, div, linear_color_stop, linear_gradient,
+    prelude::*, px,
 };
 use rl_engine::{ChampSelectView, Command};
 
@@ -237,7 +237,7 @@ fn pick_card(
     };
     let commands = state.commands.clone();
     let art = match state.champion_loading_image(id) {
-        Some(path) => sized_img(path, px(270.), px(325.))
+        Some(path) => sized_img(path)
             .absolute()
             .top_0()
             .left_0()

@@ -424,7 +424,7 @@ fn picture(path: Option<PathBuf>, size: f32, round: bool) -> AnyElement {
     match path {
         Some(path) => frame
             .child(
-                sized_img(path, u(size), u(size))
+                sized_img(path)
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .map(|i| {
@@ -1685,7 +1685,7 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
                 .bg(CARD_BG)
                 .when_some(state.champion_loading_image(p.champion_id), |d, path| {
                     d.child(
-                        sized_img(path, u(CARD_W), u(CARD_H))
+                        sized_img(path)
                             .absolute()
                             .inset_0()
                             .size_full()
