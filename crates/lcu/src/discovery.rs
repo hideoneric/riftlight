@@ -362,7 +362,9 @@ pub const RESCAN_EVERY: u32 = 30;
 ///
 /// On Windows the scanner first lists process ids (about 0.02 ms) and
 /// looks up the executable name only of processes it has not seen before.
-/// Only when one is `LeagueClientUx.exe` does it run [`discover`]. Without
+/// A lookup that fails (the process is still starting, or cannot be
+/// opened) is not cached, so it is tried again on the next scan. Only when
+/// a name is `LeagueClientUx.exe` does it run [`discover`]. Without
 /// one it reads only the [`default_lockfile_paths`], which is all
 /// [`discover`] finds when the client's process cannot be opened either.
 ///
@@ -400,7 +402,7 @@ impl ProcessScanner {
 mod windows {
     use std::collections::HashMap;
 
-    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError};
     use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
@@ -432,9 +434,11 @@ mod windows {
             let pids = &self.pids;
             self.known.retain(|pid, _| pids.binary_search(pid).is_ok());
             for &pid in pids {
-                self.known
-                    .entry(pid)
-                    .or_insert_with(|| image_path(pid).is_some_and(|p| is_client_exe(&p)));
+                if !self.known.contains_key(&pid)
+                    && let Some(path) = image_path(pid)
+                {
+                    self.known.insert(pid, is_client_exe(&path));
+                }
             }
             self.known.values().any(|&client| client)
         }
@@ -473,11 +477,21 @@ mod windows {
             if handle.is_null() {
                 return None;
             }
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+            let mut buf = vec![0u16; 1024];
+            let path = loop {
+                let mut len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+                if QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                    break Some(String::from_utf16_lossy(&buf[..len as usize]));
+                }
+                // Long-path installs can exceed 1024 characters; Windows
+                // paths stop at 32,767.
+                if GetLastError() != ERROR_INSUFFICIENT_BUFFER || buf.len() >= 32_768 {
+                    break None;
+                }
+                buf.resize(buf.len() * 2, 0);
+            };
             CloseHandle(handle);
-            (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+            path
         }
     }
 

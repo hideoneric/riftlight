@@ -44,7 +44,7 @@ Results at the end of this pass:
 - Speed and load pass (2026-12-08), measured on Windows 11 (Ryzen 9
   5950X, 180 Hz monitor) with `rl-bench` on release builds, warm cache:
   - League Client scan, run every 2 s while League is closed: 11.5 ms of
-    CPU per scan before, 0.09 ms median and 0.5 ms average after
+    CPU per scan before, 0.2 ms median and 0.8 ms average after
     (`ProcessScanner`).
   - The app with the real engine and League closed: 1.28% of one core
     before, 0.035% after (3 minute window). Demo mode on Home: about 0.8%

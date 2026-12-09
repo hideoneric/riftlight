@@ -32,7 +32,7 @@ use rl_engine::{LiveMode, LiveRoster, RosterPlayer};
 
 use crate::assets::icons;
 use crate::components::{rank_crest, tabular, truncate_chars};
-use crate::state::AppState;
+use crate::state::{AppState, LiveUpdated};
 use crate::theme;
 use crate::views::live_game::{party_label, roman, tier_letter};
 
@@ -2206,16 +2206,20 @@ pub struct OverlayScene {
     state: Entity<AppState>,
     widgets: Vec<Widget>,
     _observe: gpui::Subscription,
+    _live: gpui::Subscription,
 }
 
 impl OverlayScene {
     /// Creates the scene for `RIFTLIGHT_PAGE=overlay_scene_<name>`.
     pub fn new(state: Entity<AppState>, scene: &str, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
+        // Live snapshots do not notify observers (see `views` rule 2).
+        let _live = cx.subscribe(&state, |_, _, _: &LiveUpdated, cx| cx.notify());
         Self {
             state,
             widgets: scene_widgets(scene),
             _observe,
+            _live,
         }
     }
 }

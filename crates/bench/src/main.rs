@@ -27,7 +27,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("discover") => {
-            let runs = args.get(1).and_then(|n| n.parse().ok()).unwrap_or(60);
+            let runs = args
+                .get(1)
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(60)
+                .max(1);
             discover(runs);
         }
         Some("app") => app(&args[1..]),
@@ -168,11 +172,13 @@ fn app(args: &[String]) {
         }
     };
     let pid = Pid::from_u32(child.id());
-    let _guard = Guard(child);
+    let mut guard = Guard(child);
     let mut sys = new_system();
 
     std::thread::sleep(WARMUP);
-    let Some(first) = process_sample(&mut sys, pid) else {
+    // An exited child stays in the process table until it is reaped.
+    let started = !matches!(guard.0.try_wait(), Ok(Some(_)));
+    let Some(first) = process_sample(&mut sys, pid).filter(|_| started) else {
         eprintln!("the app exited during startup");
         std::process::exit(1);
     };
@@ -182,7 +188,8 @@ fn app(args: &[String]) {
     let mut last = first;
     for _ in 0..seconds {
         std::thread::sleep(Duration::from_secs(1));
-        match process_sample(&mut sys, pid) {
+        let exited = matches!(guard.0.try_wait(), Ok(Some(_)));
+        match process_sample(&mut sys, pid).filter(|_| !exited) {
             Some(sample) => {
                 peak = peak.max(sample.rss);
                 peak_private = peak_private.max(sample.private);
@@ -216,7 +223,11 @@ fn app(args: &[String]) {
     );
     println!(
         "  {:<15} start {:.1}  end {:.1}  peak {:.1}",
-        if cfg!(windows) { "private MB" } else { "virtual MB" },
+        if cfg!(windows) {
+            "private MB"
+        } else {
+            "virtual MB"
+        },
         mb(first.private),
         mb(last.private),
         mb(peak_private)
