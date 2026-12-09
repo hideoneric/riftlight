@@ -53,6 +53,7 @@ crates/app/             riftlight: gpui binary
   src/demo/             demo mode fixtures and stand-in backend
   src/format.rs         number, percent and platform formatting
   src/overlay.rs        overlay window open and close
+  src/sized_image.rs    images decoded at the size they are drawn
   assets/icons/         Riftlight's own SVG icons
 vendor/xattr/           patched gpui dependency (see below)
 vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
@@ -106,7 +107,7 @@ RIFTLIGHT_DEMO=1 cargo run -p riftlight      # demo mode
 cargo test -p rl-blitz -- --ignored --nocapture   # live blitz.gg checks, by hand only
 cargo build --release -p rl-bench -p riftlight     # then, from target/release:
 rl-bench discover [runs]                     # cost of one League Client scan
-rl-bench app [seconds] [--demo] [--page <p>] # app CPU and memory over a window
+rl-bench app [seconds] [--demo] [--page <p>] # app CPU, RSS and private memory over a window
 ZED_MEASUREMENTS=1 cargo run -p riftlight    # prints every frame's duration
 ```
 
@@ -306,6 +307,11 @@ instead of guessing the API. These quirks are handled in this code base:
   `naga` and `blade_graphics` to `warn`.
 - `AppState` image helpers run inside `render`, which only has `&self`, so
   the set of requested images is a `RefCell`.
+- `img(path)` decodes a file at its full size and keeps the pixels in RAM
+  and in a GPU texture, however small it is drawn. Draw files with
+  `sized_image::sized_img(path, width, height)` instead; it decodes PNG and
+  JPEG files scaled to the box. Give it the largest size the box can have
+  (for `w_full()` boxes, a bound such as `theme::PAGE_MAX_WIDTH`).
 
 ## The xattr patch
 

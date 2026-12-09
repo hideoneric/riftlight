@@ -1,8 +1,8 @@
 //! Team damage bars and player cards.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, Rgba, StyledImage, div, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px, relative,
+    AnyElement, Context, Div, IntoElement, ObjectFit, Rgba, StyledImage, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px, relative,
 };
 use rl_engine::blitz::DamageShare;
 use rl_engine::champ_select::{SelectMode, damage_message, damage_percents, team_damage};
@@ -13,6 +13,7 @@ use crate::assets::icons;
 use crate::components::{
     avatar, champion_icon, icon, rank_crest, rune_icon, tabular, tooltip, truncate_chars,
 };
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::ChampionTab;
@@ -288,7 +289,8 @@ fn player_card(
     if let Some(path) = champion.and_then(|c| state.champion_loading_image(c)) {
         card = card
             .child(
-                img(path)
+                // At most a fifth of the page wide (five cards a row).
+                sized_img(path, theme::PAGE_MAX_WIDTH / 5., px(300.))
                     .absolute()
                     .top(px(-40.))
                     .left_0()

@@ -55,6 +55,21 @@ Results at the end of this pass:
     0.26% after.
   - Not measured on Linux or macOS. The scanner and gpui changes only
     affect Windows; the `LiveUpdated` change applies on every platform.
+- Memory pass (2026-12-09), same machine, private memory (median of three
+  runs, 14 s after start):
+  - Images are decoded at the size they are drawn (`sized_image.rs`).
+    gpui decoded each file at full size, and the GPU copy counts against
+    the process too, so images cost about five times their pixel size: 53
+    MB on Live Game, 27 MB on Home.
+  - With the real engine and League running: 143 MB before, 109 MB after.
+    Demo Live Game 142 to 110 MB, champ select 140 to 111 MB, overlay 156
+    to 125 MB, Home 125 to 114 MB. After four rounds through five pages:
+    about 185 MB before, about 140 MB after.
+  - What is left: an empty gpui window takes about 62 MB on this machine
+    (the AMD driver alone runs 32 threads), and the Rust heap is about 30
+    MB, mostly gpui's per-frame layout and element storage, which grows
+    with the number of elements on the page (Home and match history).
+    Building only the visible rows of long lists would shrink both.
 - Demo mode renders every page and every reference state. Fresh screenshots
   of the profile, champ select, tier list, champion page and live game are
   in `docs/images/`. AGENTS.md lists the variables that pick a page, a

@@ -1144,7 +1144,7 @@ fn card_portrait(
 ) -> AnyElement {
     let inner = px(54.);
     let image = match state.champion_image(id) {
-        Some(path) => gpui::img(path)
+        Some(path) => crate::sized_image::sized_img(path, inner, inner)
             .size(inner)
             .rounded(px(9.))
             .into_any_element(),

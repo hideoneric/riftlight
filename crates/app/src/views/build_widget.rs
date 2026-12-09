@@ -29,7 +29,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, AnyView, App, AppContext, Context, Div, ElementId, Hsla, IntoElement,
-    ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div, img,
+    ParentElement, Pixels, Render, Rgba, SharedString, Stateful, Styled, Window, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
 use rl_engine::blitz::BuildOptions;
@@ -39,6 +39,7 @@ use rl_engine::stats::{Build, RunePage, Skill};
 use crate::assets::icons;
 use crate::components::{count_label, icon, item_icon, rune_icon, wr_chip};
 use crate::format::format_count;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 
@@ -664,7 +665,7 @@ fn rune_choice(
 /// A rune icon; `gray` draws the runes that were not picked without color.
 fn rune_art(path: Option<PathBuf>, size: Pixels, gray: bool) -> AnyElement {
     match path {
-        Some(path) if gray => img(path)
+        Some(path) if gray => sized_img(path, size, size)
             .size(size)
             .flex_none()
             .rounded(size / 2.)

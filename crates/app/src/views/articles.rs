@@ -8,7 +8,7 @@
 
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, StyledImage, Subscription, Window, div, img,
+    SharedString, StatefulInteractiveElement, Styled, StyledImage, Subscription, Window, div,
     prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
@@ -18,6 +18,7 @@ use rl_engine::content::{
 use crate::assets::icons;
 use crate::components::{empty_state, icon, item_icon, rune_icon, skeleton};
 use crate::content::Slot;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::content_ui::{age, date, header, linked_line, skeleton_grid, slot_state};
@@ -190,7 +191,7 @@ impl ArticlesPage {
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .child(match image {
-                        Some(p) => img(p)
+                        Some(p) => sized_img(p, px(CARD_WIDTH), px(CARD_IMAGE_HEIGHT))
                             .size_full()
                             .object_fit(ObjectFit::Cover)
                             .into_any_element(),
@@ -410,7 +411,11 @@ impl ArticlesPage {
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .when_some(banner, |d, p| {
-                        d.child(img(p).size_full().object_fit(ObjectFit::Cover))
+                        d.child(
+                            sized_img(p, theme::PAGE_MAX_WIDTH, px(528.))
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
                     }),
             )
             .child(
@@ -456,7 +461,7 @@ impl ArticlesPage {
             Block::Image(url) => {
                 let state = self.state.read(cx);
                 match state.content.image(&state.commands, url) {
-                    Some(p) => img(p)
+                    Some(p) => sized_img(p, px(BODY_WIDTH), px(405.))
                         .w_full()
                         .h(px(405.))
                         .object_fit(ObjectFit::Contain)

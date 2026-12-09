@@ -1,6 +1,6 @@
 //! The left column cards of the profile overview.
 
-use gpui::{Context, Div, Entity, Rgba, div, img, prelude::*, px};
+use gpui::{Context, Div, Entity, Rgba, div, prelude::*, px};
 use rl_engine::match_analysis::{Totals, champion_totals, recently_played_with, totals};
 use rl_engine::profile::{MatchView, ProfileView, QueueRank, queue};
 
@@ -9,6 +9,7 @@ use crate::components::{
     avatar, champion_icon, divider, icon, progress_bar, rank_emblem, tabular, truncate_chars,
 };
 use crate::game_art;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::match_row::kda_text;
@@ -261,7 +262,10 @@ pub fn queues(profile: &ProfileView) -> Div {
             .enumerate()
             .map(|(i, (glyph, art, name, value))| {
                 let mode = match game_art::file(art) {
-                    Some(path) => img(path).size(px(20.)).flex_none().into_any_element(),
+                    Some(path) => sized_img(path, px(20.), px(20.))
+                        .size(px(20.))
+                        .flex_none()
+                        .into_any_element(),
                     None => icon(glyph, px(18.), theme::TEXT_HINT).into_any_element(),
                 };
                 div()

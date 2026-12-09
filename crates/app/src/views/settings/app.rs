@@ -2,8 +2,8 @@
 //! About.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, StyledImage, div, img,
-    prelude::*, px, relative,
+    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, StyledImage, div, prelude::*,
+    px, relative,
 };
 use rl_engine::riot_api::Platform;
 use rl_engine::stats::{CrawlProgress, CrawlState};
@@ -13,6 +13,7 @@ use super::{SettingsPage, group, note, row, row_text, section_title, soft_button
 use crate::assets::icons;
 use crate::components::{ButtonStyle, button, icon};
 use crate::format::platform_name;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::{Modal, Page, language};
@@ -333,7 +334,7 @@ pub(crate) fn league_tile(state: &AppState, width: f32, height: f32) -> Div {
         ))
         .map(|d| match art {
             Some(path) => d.child(
-                img(path)
+                sized_img(path, px(width), px(height))
                     .absolute()
                     .top_0()
                     .left_0()

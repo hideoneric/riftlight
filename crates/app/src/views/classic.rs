@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    deferred, div, img, prelude::FluentBuilder, px,
+    deferred, div, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     ClassicChampion, ClassicRune, ContentRequest, Mastery, MasteryTree, RuneSlot,
@@ -24,6 +24,7 @@ use crate::components::{
     ButtonStyle, TextInput, TextInputEvent, button, empty_state, icon, skeleton,
 };
 use crate::content::Slot;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::content_ui::{RichTooltip, header, skeleton_grid, slot_state};
@@ -226,7 +227,7 @@ fn gold_frame(path: Option<PathBuf>, size: gpui::Pixels) -> gpui::Div {
         .border_color(theme::CLASSIC_GOLD)
         .bg(theme::SHADE10)
         .child(match path {
-            Some(path) => img(path).size(inner).into_any_element(),
+            Some(path) => sized_img(path, inner, inner).size(inner).into_any_element(),
             None => div().size(inner).bg(theme::SHADE8).into_any_element(),
         })
         .hover(|s| s.border_color(theme::ACCENT))
@@ -616,7 +617,9 @@ impl ClassicPage {
             .when(!matches, |d| d.opacity(0.25))
             .cursor_pointer()
             .child(match path {
-                Some(p) => img(p).size(px(44.)).into_any_element(),
+                Some(p) => sized_img(p, px(44.), px(44.))
+                    .size(px(44.))
+                    .into_any_element(),
                 None => div().size(px(44.)).bg(theme::SHADE7).into_any_element(),
             })
             .child(
@@ -880,7 +883,10 @@ impl ClassicPage {
                         cx.notify();
                     }))
                     .child(match path {
-                        Some(p) => img(p).size(px(32.)).flex_none().into_any_element(),
+                        Some(p) => sized_img(p, px(32.), px(32.))
+                            .size(px(32.))
+                            .flex_none()
+                            .into_any_element(),
                         None => div().size(px(32.)).bg(theme::SHADE8).into_any_element(),
                     })
                     .child(
@@ -1035,7 +1041,7 @@ impl ClassicPage {
                 })
                 .when(filled.is_some(), |d| {
                     d.child(match path {
-                        Some(p) => img(p)
+                        Some(p) => sized_img(p, px(size * 0.72), px(size * 0.72))
                             .size(px(size * 0.72))
                             .rounded(px(size))
                             .into_any_element(),

@@ -126,11 +126,15 @@ impl OverlayView {
 
 impl Render for OverlayView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Own image cache: the window's images are freed when it closes,
+        // Own image caches: the window's images are freed when it closes,
         // instead of staying in gpui's default cache for the app's life.
+        // `retain_all` holds `img()` images, the scope `sized_img()` ones.
         image_cache(retain_all("overlay-images"))
             .size_full()
-            .child(self.content(cx))
+            .child(crate::sized_image::scope(
+                "overlay-sized-images",
+                self.content(cx),
+            ))
     }
 }
 

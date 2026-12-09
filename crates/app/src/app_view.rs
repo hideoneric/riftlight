@@ -1114,15 +1114,18 @@ impl Render for PageHost {
     }
 }
 
-/// Gives the page its own image cache. gpui's default cache keeps every
+/// Gives the page its own image caches. gpui's default cache keeps every
 /// decoded image for the life of the app, in RAM and on the GPU. The id
-/// names the page, so when another page is shown this cache is no longer
-/// drawn: gpui drops it at the end of the frame, and that frees its images.
-/// Re-renders of the same page keep the cache and its images. Menus and
-/// tooltips (drawn deferred or as their own views) still use the default
-/// cache.
+/// names the page, so when another page is shown these caches are no longer
+/// drawn: gpui drops them at the end of the frame, and that frees their
+/// images. Re-renders of the same page keep the caches and their images.
+/// `retain_all` holds the page's `img()` images, `sized_image::scope` its
+/// `sized_img()` ones. Menus and tooltips (drawn deferred or as their own
+/// views) still use the default cache for `img()`.
 fn page_images(page: AnyView) -> impl IntoElement {
-    image_cache(retain_all(("page-images", page.entity_id()))).child(page)
+    let id = page.entity_id();
+    image_cache(retain_all(("page-images", id)))
+        .child(crate::sized_image::scope(("page-sized-images", id), page))
 }
 
 /// Demo only: `RIFTLIGHT_DEMO_STATE=menu-<label>` opens that nav menu (for

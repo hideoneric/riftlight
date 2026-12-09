@@ -7,7 +7,9 @@
 //!   client is found, so its cost is most of the app's idle load.
 //! - `rl-bench app [seconds] [--demo] [--page <page>]` starts the
 //!   `riftlight` binary next to this one, waits for startup to finish, then
-//!   reports its CPU use and memory over `seconds` (default 30).
+//!   reports its CPU use and memory over `seconds` (default 30). On Windows
+//!   it also reports private memory, which counts GPU textures too, unlike
+//!   the resident set; that is the number to compare for memory work.
 //!
 //! Windows counts process CPU time in 15.6 ms steps, so a 30 s window
 //! cannot tell loads below about 0.05% apart. Measure longer for those.

@@ -26,8 +26,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, Entity, IntoElement, ObjectFit, Pixels, Render,
-    Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred, div, img,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::DamageShare;
 use rl_engine::stats::{Role, Skill};
@@ -38,6 +38,7 @@ use crate::components::{
     avatar, card, champion_icon, dropdown_button, empty_state, error_state, icon, item_icon,
     rank_crest, role_icon, role_name, skeleton, tabular, truncate_chars,
 };
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::build_widget::{
@@ -529,7 +530,7 @@ fn player_card(
         .bg(CARD_BG)
         .when_some(art, |d, path| {
             d.child(
-                img(path)
+                sized_img(path, w, h)
                     .absolute()
                     .inset_0()
                     .size_full()
@@ -1254,7 +1255,7 @@ fn splash_art(path: std::path::PathBuf) -> Div {
         .w(SPLASH_W)
         .h(SPLASH_H)
         .child(
-            img(path)
+            sized_img(path, SPLASH_W, SPLASH_H)
                 .absolute()
                 .inset_0()
                 .size_full()
