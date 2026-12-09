@@ -14,7 +14,9 @@ client's own local API.
 
 Crate `rl-lcu`, used by `crates/engine/src/runtime.rs`.
 
-Discovery (`rl_lcu::discover`, every 2 s while disconnected):
+Discovery (`rl_lcu::ProcessScanner`, every 2 s while disconnected; on
+Windows it runs these steps only when a process named `LeagueClientUx.exe`
+exists, otherwise it goes straight to the default lockfile paths):
 
 1. Scan processes named `LeagueClientUx` or `LeagueClientUx.exe` and read
    `--app-port=` and `--remoting-auth-token=` from the command line. Under

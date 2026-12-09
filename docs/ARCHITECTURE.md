@@ -109,9 +109,13 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
   task ticks once a second to expire toasts; it notifies only when a toast
   goes away. Nothing counts down from the wall clock: live game times come
   from the engine's snapshot every second.
-- Every event notifies the state's observers except `CrawlerProgress`,
-  which only the settings dialog shows. It emits `CrawlerUpdated` instead,
-  so the page and the overlay windows do not redraw while the crawler runs.
+- Every event notifies the state's observers except two. `CrawlerProgress`,
+  which only the settings dialog shows, emits `CrawlerUpdated` instead, so
+  the page and the overlay windows do not redraw while the crawler runs.
+  `LiveGame`, which arrives every second during a game and only the overlay
+  shows, emits `LiveUpdated` instead. The overlay views redraw on it and the
+  root view re-syncs the overlay windows; the page redraws only when a
+  snapshot appears or goes away.
 - The root view draws the page area (`PageHost` in `app_view.rs`: the
   scroll container and the current page) as a cached view. Frames that only
   change the title bar, nav row, menus, dialogs or toasts reuse the page's
@@ -154,6 +158,14 @@ every caller and this document.
   lockfiles in `--install-directory`, default install paths, and common Wine
   prefixes (`$WINEPREFIX`, `~/Games/league-of-legends`,
   `$XDG_DATA_HOME/leagueoflegends`, `~/.wine`).
+- `ProcessScanner::new()`, `scan(&mut self) -> Option<Credentials>`:
+  blocking, for repeated scans (the engine keeps one). On Windows it lists
+  process ids and looks up the executable name only of processes it has not
+  seen, and runs `discover` only when one is `LeagueClientUx.exe`; otherwise
+  it reads the default lockfile paths. This costs about 0.1 ms instead of
+  about 14 ms per scan. Its name cache is rebuilt every `RESCAN_EVERY` (30)
+  scans in case Windows reused a process id. Elsewhere `scan` runs
+  `discover`.
 - `LcuClient::new(creds) -> Result<LcuClient>`: reqwest client with basic
   auth, 3 s connect and 15 s request timeouts. The client serves a
   certificate signed by Riot's own root, so certificate verification is off

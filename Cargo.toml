@@ -48,6 +48,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # Platform
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 directories = "6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 # Errors, logging, sync
 anyhow = "1"
@@ -64,6 +65,10 @@ unicode-segmentation = "1.13.3"
 # releases dropped that constant on Linux, so we carry a one-line fix.
 # See vendor/xattr/PATCHED.md.
 xattr = { path = "vendor/xattr" }
+# gpui 0.2.2 on Windows redraws every window on every vblank, which keeps an
+# idle app at about 1% of a core. The patch draws only when a window asks.
+# See vendor/gpui/PATCHED.md.
+gpui = { path = "vendor/gpui" }
 
 [profile.dev]
 opt-level = 1

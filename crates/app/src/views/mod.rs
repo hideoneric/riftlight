@@ -31,8 +31,12 @@
 //!    and read its public fields (`summoner`, `solo_rank`, `champ_select`,
 //!    `live_game`, `static_data`, `tier_lists`, ...). Never cache engine
 //!    data in the page; the observe subscription re-renders the page when
-//!    the state changes. The one exception is `crawler`: a page that shows
-//!    it also subscribes to [`CrawlerUpdated`](crate::state::CrawlerUpdated).
+//!    the state changes. There are two exceptions. A page that shows
+//!    `crawler` also subscribes to
+//!    [`CrawlerUpdated`](crate::state::CrawlerUpdated). A view that shows
+//!    more of `live_game` than whether it is `Some` also subscribes to
+//!    [`LiveUpdated`](crate::state::LiveUpdated), because a new snapshot
+//!    every second would otherwise redraw the whole page.
 //!
 //! 3. **Sending commands.** Engine work goes through
 //!    [`Commands`](crate::state::Commands), a cheap

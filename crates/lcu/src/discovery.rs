@@ -349,6 +349,167 @@ pub fn discover() -> Option<Credentials> {
     read_first_lockfile(&candidates)
 }
 
+/// Scans between two full rebuilds of a [`ProcessScanner`]'s name cache
+/// (one minute at the engine's two-second retry interval).
+pub const RESCAN_EVERY: u32 = 30;
+
+/// Finds a running League Client again and again, cheaply.
+///
+/// The engine scans every two seconds while no client is connected, which
+/// is most of the time. [`discover`] reads the command line and working
+/// directory of every process, which costs about 14 ms of CPU per scan on
+/// a Windows desktop with 300 processes.
+///
+/// On Windows the scanner first lists process ids (about 0.02 ms) and
+/// looks up the executable name only of processes it has not seen before.
+/// Only when one is `LeagueClientUx.exe` does it run [`discover`]. Without
+/// one it reads only the [`default_lockfile_paths`], which is all
+/// [`discover`] finds when the client's process cannot be opened either.
+///
+/// Windows can give a dead process's id to a new process between two
+/// scans, and the cache would keep the old name. So that this cannot hide
+/// a client for long, the cache is rebuilt every [`RESCAN_EVERY`] scans.
+///
+/// On other systems every scan runs [`discover`].
+#[derive(Debug, Default)]
+pub struct ProcessScanner {
+    #[cfg(windows)]
+    names: windows::NameCache,
+}
+
+impl ProcessScanner {
+    /// A scanner that knows no processes yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Finds a running League Client. Blocking; call it from
+    /// `spawn_blocking` in async code.
+    pub fn scan(&mut self) -> Option<Credentials> {
+        #[cfg(windows)]
+        if !self.names.client_running() {
+            return read_first_lockfile(&default_lockfile_paths());
+        }
+        discover()
+    }
+}
+
+/// A cache of which process ids belong to the League Client, kept up to
+/// date with `EnumProcesses`.
+#[cfg(windows)]
+mod windows {
+    use std::collections::HashMap;
+
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    };
+
+    use super::{RESCAN_EVERY, is_client_exe};
+
+    #[derive(Debug, Default)]
+    pub(super) struct NameCache {
+        /// Process id to "is the League Client".
+        known: HashMap<u32, bool>,
+        pids: Vec<u32>,
+        scans: u32,
+    }
+
+    impl NameCache {
+        /// True when a running process is `LeagueClientUx.exe`.
+        pub(super) fn client_running(&mut self) -> bool {
+            if self.scans >= RESCAN_EVERY {
+                self.known.clear();
+                self.scans = 0;
+            }
+            self.scans += 1;
+            if !list_pids(&mut self.pids) {
+                // Cannot list processes: let the full scan decide.
+                return true;
+            }
+            self.pids.sort_unstable();
+            let pids = &self.pids;
+            self.known.retain(|pid, _| pids.binary_search(pid).is_ok());
+            for &pid in pids {
+                self.known
+                    .entry(pid)
+                    .or_insert_with(|| image_path(pid).is_some_and(|p| is_client_exe(&p)));
+            }
+            self.known.values().any(|&client| client)
+        }
+    }
+
+    /// Fills `pids` with the ids of all running processes. False on failure.
+    fn list_pids(pids: &mut Vec<u32>) -> bool {
+        let mut len = 1024;
+        loop {
+            pids.resize(len, 0);
+            let size = u32::try_from(len * 4).unwrap_or(u32::MAX);
+            let mut written = 0u32;
+            // SAFETY: `pids` holds `size` bytes, and `written` is a valid
+            // out pointer.
+            let ok = unsafe { K32EnumProcesses(pids.as_mut_ptr(), size, &mut written) };
+            if ok == 0 {
+                return false;
+            }
+            let count = written as usize / 4;
+            // A full buffer may mean the list was cut off.
+            if count < len {
+                pids.truncate(count);
+                return true;
+            }
+            len *= 2;
+        }
+    }
+
+    /// The executable path of `pid`, or `None` when the process cannot be
+    /// opened (system processes, other users' processes).
+    fn image_path(pid: u32) -> Option<String> {
+        // SAFETY: plain Win32 calls. The handle is closed before return,
+        // and `len` tells the call how long `buf` is.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+            CloseHandle(handle);
+            (ok != 0).then(|| String::from_utf16_lossy(&buf[..len as usize]))
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn lists_own_process() {
+            let mut pids = Vec::new();
+            assert!(list_pids(&mut pids));
+            assert!(pids.contains(&std::process::id()));
+        }
+
+        #[test]
+        fn reads_own_image_path() {
+            let path = image_path(std::process::id()).unwrap();
+            assert!(path.to_ascii_lowercase().ends_with(".exe"));
+        }
+
+        #[test]
+        fn cache_is_rebuilt() {
+            let mut cache = NameCache::default();
+            for _ in 0..=RESCAN_EVERY {
+                cache.client_running();
+            }
+            assert_eq!(cache.scans, 1);
+            assert!(cache.known.contains_key(&std::process::id()));
+        }
+    }
+}
+
 /// Lockfile candidates derived from one client process.
 fn process_lockfile_paths(
     sys: &mut System,
@@ -547,6 +708,14 @@ mod tests {
     fn discover_runs_without_client() {
         // Scans real processes and paths; with no client it returns None.
         let _ = discover();
+    }
+
+    #[test]
+    fn scanner_runs_without_client() {
+        let mut scanner = ProcessScanner::new();
+        for _ in 0..3 {
+            let _ = scanner.scan();
+        }
     }
 
     #[test]

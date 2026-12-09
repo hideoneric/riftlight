@@ -20,5 +20,10 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 
+# Lists processes without sysinfo's full snapshot (see `ProcessScanner`).
+# Already in the tree through gpui and tokio.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }

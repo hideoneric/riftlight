@@ -32,7 +32,7 @@ use crate::components::{
     TextInput, TextInputEvent, avatar, icon, scroll_container, toast_stack, tooltip,
 };
 use crate::overlay;
-use crate::state::AppState;
+use crate::state::{AppState, LiveUpdated};
 use crate::theme;
 use crate::views::{
     AugmentsTab, ClassicTab, GameMode, Modal, Page, Pages, ProfileTab, SettingsTab, StatsTab,
@@ -291,6 +291,11 @@ impl AppView {
             overlay::sync(&state, cx);
             cx.notify();
         });
+        // Which overlay widgets show depends on the live snapshot, but the
+        // main window does not, so a snapshot only syncs the overlays.
+        let live = cx.subscribe(&state, |_, state, _: &LiveUpdated, cx| {
+            overlay::sync(&state, cx);
+        });
         let search_events = cx.subscribe(&search, |this, input, event, cx| {
             if *event == TextInputEvent::Submitted {
                 let query = input.read(cx).text().trim().to_owned();
@@ -309,7 +314,7 @@ impl AppView {
             menu_hover: None,
             profiles_open,
             games_open,
-            _subscriptions: vec![observe, search_events],
+            _subscriptions: vec![observe, live, search_events],
         }
     }
 

@@ -41,6 +41,20 @@ Results at the end of this pass:
   page tour 216 MB down to about 167 MB); article cards and oversized
   article images use scaled copies on disk. Home still takes about 14 ms
   per state change (about 2,500 elements of layout).
+- Speed and load pass (2026-12-08), measured on Windows 11 (Ryzen 9
+  5950X, 180 Hz monitor) with `rl-bench` on release builds, warm cache:
+  - League Client scan, run every 2 s while League is closed: 11.5 ms of
+    CPU per scan before, 0.09 ms median and 0.5 ms average after
+    (`ProcessScanner`).
+  - The app with the real engine and League closed: 1.28% of one core
+    before, 0.035% after (3 minute window). Demo mode on Home: about 0.8%
+    before, 0.009% after. Most of the old idle load was gpui redrawing
+    every window on every vblank; `vendor/gpui` patches that.
+  - During a game the main window no longer redraws for every live
+    snapshot (`LiveUpdated`). Demo Live Game with the overlay: 2.07% before,
+    0.26% after.
+  - Not measured on Linux or macOS. The scanner and gpui changes only
+    affect Windows; the `LiveUpdated` change applies on every platform.
 - Demo mode renders every page and every reference state. Fresh screenshots
   of the profile, champ select, tier list, champion page and live game are
   in `docs/images/`. AGENTS.md lists the variables that pick a page, a

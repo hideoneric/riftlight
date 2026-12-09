@@ -21,7 +21,9 @@ use rl_lcu::models::{
     ChampSelectSession, ChampSelectTimer, ChatConversation, EogStatsBlock, GameflowSession,
     PerkPage, RankedStats, ReadyCheck, Summoner,
 };
-use rl_lcu::{Credentials, EventKind, GameflowPhase, LcuClient, LcuEvent, LcuEvents};
+use rl_lcu::{
+    Credentials, EventKind, GameflowPhase, LcuClient, LcuEvent, LcuEvents, ProcessScanner,
+};
 use rl_live_client::{AllGameData, CampKind, CampTimer, LiveClient, ObjectiveTracker};
 use rl_riot_api::{MatchQuery, Platform, RiotApi};
 use rl_stats::{
@@ -1434,12 +1436,23 @@ impl Actor {
             )));
         }
 
+        // One scanner for the life of the engine, so each scan only reads
+        // processes that started since the last one.
+        let scanner = Arc::new(std::sync::Mutex::new(ProcessScanner::new()));
         self.tasks.push(tokio::spawn(connector_loop(
-            || async {
-                tokio::task::spawn_blocking(rl_lcu::discover)
+            move || {
+                let scanner = Arc::clone(&scanner);
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        scanner
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .scan()
+                    })
                     .await
                     .ok()
                     .flatten()
+                }
             },
             |creds| async move { LcuEvents::connect(creds).await },
             connector_tx,
