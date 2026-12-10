@@ -32,13 +32,14 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, AnyView, App, AppContext, ClickEvent, Context, Div, ElementId, Entity, Hsla,
     IntoElement, ParentElement, Pixels, Render, RenderOnce, Rgba, SharedString, Stateful, Styled,
-    Svg, Transformation, Window, div, img, prelude::*, px, radians, relative, svg,
+    Svg, Transformation, Window, div, prelude::*, px, radians, relative, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::assets::icons;
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 
@@ -629,7 +630,7 @@ pub fn rank_crest(
     color: impl Into<Hsla>,
 ) -> AnyElement {
     match crate::game_art::mini_crest(tier) {
-        Some(path) => img(path).size(size).flex_none().into_any_element(),
+        Some(path) => sized_img(path).size(size).flex_none().into_any_element(),
         None => svg()
             .path(icons::RANK_CREST)
             .size(size)
@@ -676,7 +677,7 @@ pub fn objective_icon(objective: Objective, size: Pixels) -> AnyElement {
         .flex_none()
         .overflow_hidden()
         .child(
-            img(sprite)
+            sized_img(sprite)
                 .absolute()
                 .left_0()
                 .top(-size * objective as usize as f32)
@@ -706,7 +707,7 @@ pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
         if let Some(path) = crate::game_art::crest(tier) {
             // Riot's crest has wide transparent margins; the reference
             // draws it about 20% larger than its box.
-            return frame().child(img(path).flex_none().size(size * 1.2));
+            return frame().child(sized_img(path).flex_none().size(size * 1.2));
         }
     } else if crate::game_art::mini_crest(tier).is_some() {
         return frame().child(rank_crest(tier, size, colors.fill));
@@ -807,7 +808,7 @@ fn image_or_placeholder(
 ) -> AnyElement {
     let label = initials(label);
     match path {
-        Some(path) => img(path)
+        Some(path) => sized_img(path)
             .size(size)
             .flex_none()
             .rounded(radius)
@@ -831,7 +832,7 @@ pub fn avatar(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElement {
 /// Item icon. `None` draws an empty slot in the deepest well color.
 pub fn item_icon(path: Option<PathBuf>, size: Pixels) -> AnyElement {
     match path {
-        Some(path) => img(path)
+        Some(path) => sized_img(path)
             .size(size)
             .flex_none()
             .rounded(px(4.))
@@ -852,7 +853,7 @@ fn empty_slot(size: Pixels) -> Div {
 /// Round rune or summoner spell icon.
 pub fn rune_icon(path: Option<PathBuf>, size: Pixels) -> AnyElement {
     match path {
-        Some(path) => img(path)
+        Some(path) => sized_img(path)
             .size(size)
             .flex_none()
             .rounded(size / 2.)

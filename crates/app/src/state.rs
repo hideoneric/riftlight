@@ -388,6 +388,20 @@ impl AppState {
             cx.emit(CrawlerUpdated);
             return;
         }
+        // A live snapshot arrives every second during a game, and only the
+        // overlay windows show it. Tell only the views that subscribe, so
+        // the page in the main window does not redraw every second. Views
+        // that only check whether a snapshot exists get a notify when one
+        // appears or goes away.
+        if let EngineEvent::LiveGame(snapshot) = event {
+            let started_or_ended = self.live_game.is_some() != snapshot.is_some();
+            self.live_game = snapshot;
+            cx.emit(LiveUpdated);
+            if started_or_ended {
+                cx.notify();
+            }
+            return;
+        }
         match event {
             EngineEvent::Connection(connection) => {
                 if connection == ConnectionState::Disconnected {
@@ -443,7 +457,6 @@ impl AppState {
                 self.benchmarks.insert(key, state);
             }
             EngineEvent::EndOfGame(eog) => self.end_of_game = Some(eog),
-            EngineEvent::LiveGame(snapshot) => self.live_game = snapshot,
             EngineEvent::LiveRoster(roster) => self.live_roster = roster,
             EngineEvent::StaticDataReady(data) => {
                 let version_changed = self
@@ -468,7 +481,7 @@ impl AppState {
                 self.images.insert((kind, name), path);
             }
             // Handled above.
-            EngineEvent::CrawlerProgress(_) => {}
+            EngineEvent::CrawlerProgress(_) | EngineEvent::LiveGame(_) => {}
             EngineEvent::SummonerLookup(result) => {
                 let sent = self.lookup_sent.take();
                 match lookup_answer(&self.lookup, sent, self.settings.platform) {
@@ -1108,6 +1121,13 @@ fn lookup_answer(
 pub struct CrawlerUpdated;
 
 impl EventEmitter<CrawlerUpdated> for AppState {}
+
+/// Emitted by [`AppState`] instead of a notify when only `live_game`
+/// changed (see [`AppState::apply`]). The overlay views subscribe to it.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveUpdated;
+
+impl EventEmitter<LiveUpdated> for AppState {}
 
 /// Connects the engine's event channel to an [`AppState`] entity.
 pub struct EngineBridge;

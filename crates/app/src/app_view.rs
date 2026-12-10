@@ -32,7 +32,7 @@ use crate::components::{
     TextInput, TextInputEvent, avatar, icon, scroll_container, toast_stack, tooltip,
 };
 use crate::overlay;
-use crate::state::AppState;
+use crate::state::{AppState, LiveUpdated};
 use crate::theme;
 use crate::views::{
     AugmentsTab, ClassicTab, GameMode, Modal, Page, Pages, ProfileTab, SettingsTab, StatsTab,
@@ -291,6 +291,11 @@ impl AppView {
             overlay::sync(&state, cx);
             cx.notify();
         });
+        // Which overlay widgets show depends on the live snapshot, but the
+        // main window does not, so a snapshot only syncs the overlays.
+        let live = cx.subscribe(&state, |_, state, _: &LiveUpdated, cx| {
+            overlay::sync(&state, cx);
+        });
         let search_events = cx.subscribe(&search, |this, input, event, cx| {
             if *event == TextInputEvent::Submitted {
                 let query = input.read(cx).text().trim().to_owned();
@@ -309,7 +314,7 @@ impl AppView {
             menu_hover: None,
             profiles_open,
             games_open,
-            _subscriptions: vec![observe, search_events],
+            _subscriptions: vec![observe, live, search_events],
         }
     }
 
@@ -1109,15 +1114,18 @@ impl Render for PageHost {
     }
 }
 
-/// Gives the page its own image cache. gpui's default cache keeps every
+/// Gives the page its own image caches. gpui's default cache keeps every
 /// decoded image for the life of the app, in RAM and on the GPU. The id
-/// names the page, so when another page is shown this cache is no longer
-/// drawn: gpui drops it at the end of the frame, and that frees its images.
-/// Re-renders of the same page keep the cache and its images. Menus and
-/// tooltips (drawn deferred or as their own views) still use the default
-/// cache.
+/// names the page, so when another page is shown these caches are no longer
+/// drawn: gpui drops them at the end of the frame, and that frees their
+/// images. Re-renders of the same page keep the caches and their images.
+/// `retain_all` holds the page's `img()` images, `sized_image::scope` its
+/// `sized_img()` ones. Menus and tooltips (drawn deferred or as their own
+/// views) still use the default cache for `img()`.
 fn page_images(page: AnyView) -> impl IntoElement {
-    image_cache(retain_all(("page-images", page.entity_id()))).child(page)
+    let id = page.entity_id();
+    image_cache(retain_all(("page-images", id)))
+        .child(crate::sized_image::scope(("page-sized-images", id), page))
 }
 
 /// Demo only: `RIFTLIGHT_DEMO_STATE=menu-<label>` opens that nav menu (for

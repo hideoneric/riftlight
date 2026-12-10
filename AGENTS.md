@@ -42,6 +42,7 @@ crates/live-client/     rl-live-client: Live Client Data API, objective timers
 crates/stats/           rl-stats: SQLite store, aggregation, tier lists, crawler, overrides
 crates/blitz/           rl-blitz: blitz.gg data API client and build decoder
 crates/engine/          rl-engine: settings, build sources, import planner, runtime actor
+crates/bench/           rl-bench: speed and resource benchmarks, run by hand
 crates/app/             riftlight: gpui binary
   src/main.rs           startup, env vars, window
   src/state.rs          AppState entity, Commands, EngineBridge
@@ -52,8 +53,10 @@ crates/app/             riftlight: gpui binary
   src/demo/             demo mode fixtures and stand-in backend
   src/format.rs         number, percent and platform formatting
   src/overlay.rs        overlay window open and close
+  src/sized_image.rs    images decoded at the size they are drawn
   assets/icons/         Riftlight's own SVG icons
 vendor/xattr/           patched gpui dependency (see below)
+vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
 ```
 
@@ -102,7 +105,14 @@ cargo fmt --all                              # or: rustfmt <file> --edition 2024
 cargo run -p riftlight                       # the app
 RIFTLIGHT_DEMO=1 cargo run -p riftlight      # demo mode
 cargo test -p rl-blitz -- --ignored --nocapture   # live blitz.gg checks, by hand only
+cargo build --release -p rl-bench -p riftlight     # then, from target/release:
+rl-bench discover [runs]                     # cost of one League Client scan
+rl-bench app [seconds] [--demo] [--page <p>] # app CPU, RSS and private memory over a window
+ZED_MEASUREMENTS=1 cargo run -p riftlight    # prints every frame's duration
 ```
+
+Run the benchmarks before and after a change that may affect speed, on
+the same machine, one at a time.
 
 Use `-p <crate>` to check one crate. Before you finish, the crates you touched
 must pass build, test and clippy with `-D warnings`, and the files you changed
@@ -297,6 +307,12 @@ instead of guessing the API. These quirks are handled in this code base:
   `naga` and `blade_graphics` to `warn`.
 - `AppState` image helpers run inside `render`, which only has `&self`, so
   the set of requested images is a `RefCell`.
+- `img(path)` decodes a file at its full size and keeps the pixels in RAM
+  and in a GPU texture, however small it is drawn. Draw files with
+  `sized_image::sized_img(path)` instead; it decodes PNG and JPEG files at
+  the size gpui lays the element out at, so the GPU draws them pixel for
+  pixel. An image decoded even one pixel larger or smaller than it is
+  drawn looks blurred, because the GPU resamples it at a ratio near 1.
 
 ## The xattr patch
 
@@ -307,6 +323,16 @@ xattr 0.2.3 with one change in `src/sys/mod.rs`: it uses `libc::ENODATA` on
 Linux and Android, which `ENOATTR` always aliased there. The root
 `Cargo.toml` applies it with `[patch.crates-io]`. Remove both once gpui
 depends on a fixed xattr release. Details: `vendor/xattr/PATCHED.md`.
+
+## The gpui patch
+
+On Windows, gpui 0.2.2 redraws every window on every vblank, which kept an
+idle window at about 1% of a core. `vendor/gpui/` is gpui 0.2.2 (without
+its examples and tests) where windows ask the vsync thread for frames and
+the thread sleeps otherwise. Each change is marked "Riftlight patch". The
+compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
+that is upstream code, left as it is. Details and how to update:
+`vendor/gpui/PATCHED.md`.
 
 ## UI rules
 

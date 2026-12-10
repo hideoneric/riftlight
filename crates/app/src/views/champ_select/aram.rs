@@ -2,14 +2,15 @@
 //! Champion" panel while the player chooses between offered champions.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, StyledImage, div, img, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, div, linear_color_stop, linear_gradient,
+    prelude::*, px,
 };
 use rl_engine::{ChampSelectView, Command};
 
 use super::{ChampSelectPage, focus_toggle, name_of, panel};
 use crate::assets::icons;
 use crate::components::{champion_icon, icon, tabular, tooltip};
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 
@@ -236,7 +237,7 @@ fn pick_card(
     };
     let commands = state.commands.clone();
     let art = match state.champion_loading_image(id) {
-        Some(path) => img(path)
+        Some(path) => sized_img(path)
             .absolute()
             .top_0()
             .left_0()

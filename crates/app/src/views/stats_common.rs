@@ -13,7 +13,7 @@ use std::time::Instant;
 use gpui::{
     AnchoredPositionMode, AnyElement, App, AppContext, Context, Div, ElementId, Entity,
     IntoElement, MouseButton, ParentElement, Pixels, Rgba, SharedString, Styled, Window, anchored,
-    deferred, div, img, linear_color_stop, linear_gradient, point, prelude::*, px, svg,
+    deferred, div, linear_color_stop, linear_gradient, point, prelude::*, px, svg,
 };
 use rl_engine::blitz::{MetaQuery, MetaStats, RankFilter, StatsRegion};
 use rl_engine::stats::{Role, TierGrade};
@@ -24,6 +24,7 @@ use crate::components::{
     role_icon_path, role_name, skeleton,
 };
 use crate::game_art;
+use crate::sized_image::sized_img;
 use crate::state::{AppState, MetaState};
 use crate::theme;
 use crate::views::GameMode;
@@ -198,7 +199,7 @@ pub fn mode_tile(mode: GameMode) -> Div {
         return div()
             .size(px(64.))
             .flex_none()
-            .child(img(path).size(px(64.)));
+            .child(sized_img(path).size(px(64.)));
     }
     let (glyph, color) = mode_look(mode);
     div()

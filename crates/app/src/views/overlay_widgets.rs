@@ -20,8 +20,8 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, Bounds, Context, Div, Entity, IntoElement, ObjectFit, PathBuilder, Pixels,
-    Rems, Render, Rgba, Stateful, Svg, Window, canvas, div, img, linear_color_stop,
-    linear_gradient, point, prelude::*, px, rems, svg,
+    Rems, Render, Rgba, Stateful, Svg, Window, canvas, div, linear_color_stop, linear_gradient,
+    point, prelude::*, px, rems, svg,
 };
 use rl_engine::blitz::DamageShare;
 use rl_engine::live_client::models::{AllGameData, Player};
@@ -32,7 +32,8 @@ use rl_engine::{LiveMode, LiveRoster, RosterPlayer};
 
 use crate::assets::icons;
 use crate::components::{rank_crest, tabular, truncate_chars};
-use crate::state::AppState;
+use crate::sized_image::sized_img;
+use crate::state::{AppState, LiveUpdated};
 use crate::theme;
 use crate::views::live_game::{party_label, roman, tier_letter};
 
@@ -422,13 +423,18 @@ fn picture(path: Option<PathBuf>, size: f32, round: bool) -> AnyElement {
         });
     match path {
         Some(path) => frame
-            .child(img(path).size_full().object_fit(ObjectFit::Cover).map(|i| {
-                if round {
-                    i.rounded_full()
-                } else {
-                    i.rounded(u(2.0))
-                }
-            }))
+            .child(
+                sized_img(path)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .map(|i| {
+                        if round {
+                            i.rounded_full()
+                        } else {
+                            i.rounded(u(2.0))
+                        }
+                    }),
+            )
             .into_any_element(),
         None => frame.into_any_element(),
     }
@@ -1679,7 +1685,7 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
                 .bg(CARD_BG)
                 .when_some(state.champion_loading_image(p.champion_id), |d, path| {
                     d.child(
-                        img(path)
+                        sized_img(path)
                             .absolute()
                             .inset_0()
                             .size_full()
@@ -2206,16 +2212,20 @@ pub struct OverlayScene {
     state: Entity<AppState>,
     widgets: Vec<Widget>,
     _observe: gpui::Subscription,
+    _live: gpui::Subscription,
 }
 
 impl OverlayScene {
     /// Creates the scene for `RIFTLIGHT_PAGE=overlay_scene_<name>`.
     pub fn new(state: Entity<AppState>, scene: &str, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
+        // Live snapshots do not notify observers (see `views` rule 2).
+        let _live = cx.subscribe(&state, |_, _, _: &LiveUpdated, cx| cx.notify());
         Self {
             state,
             widgets: scene_widgets(scene),
             _observe,
+            _live,
         }
     }
 }

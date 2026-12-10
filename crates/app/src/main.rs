@@ -27,6 +27,7 @@ mod demo;
 mod format;
 mod game_art;
 mod overlay;
+mod sized_image;
 mod state;
 mod theme;
 mod views;

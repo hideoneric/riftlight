@@ -3,10 +3,11 @@
 //! audition missions).
 
 use crate::format::display_patch;
+use crate::sized_image::sized_img;
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, StyledImage, Subscription, Window,
-    div, img, prelude::FluentBuilder, px,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     Augment, AugmentMode, AugmentRarity, Band, ContentRequest, Headliner, Milestone, markup,
@@ -335,7 +336,7 @@ impl AugmentsPage {
         };
         let corner_inset = if badge.is_some() { 12. } else { 28. };
         let icon_image = match path.clone() {
-            Some(p) => img(p).size(px(64.)).into_any_element(),
+            Some(p) => sized_img(p).size(px(64.)).into_any_element(),
             None => div()
                 .size(px(64.))
                 .rounded(px(32.))
@@ -364,7 +365,7 @@ impl AugmentsPage {
                         .top(px(-24.))
                         .left(px((CARD_WIDTH - 2. - 160.) / 2.))
                         .opacity(0.05)
-                        .child(img(p).size(px(160.)).grayscale(true)),
+                        .child(sized_img(p).size(px(160.)).grayscale(true)),
                 )
             })
             .when_some(corner, |d, c| {
@@ -613,7 +614,7 @@ impl AugmentsPage {
     fn small_icon(&self, url: Option<&str>, size: f32, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         match url.and_then(|u| state.content.image(&state.commands, u)) {
-            Some(p) => img(p).size(px(size)).flex_none().into_any_element(),
+            Some(p) => sized_img(p).size(px(size)).flex_none().into_any_element(),
             None => div()
                 .size(px(size))
                 .flex_none()

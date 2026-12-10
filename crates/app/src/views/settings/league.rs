@@ -2,14 +2,14 @@
 //! build source, champ select and the build override folder.
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, Stateful, div, img, prelude::*,
-    px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, SharedString, Stateful, div, prelude::*, px,
 };
 use rl_engine::settings::{MAX_ACCEPT_DELAY_MS, SeenAccount};
 use rl_engine::{BlitzBuildTier, BuildSource, FlashKey, Settings};
 
 use super::{SettingsPage, group, note, row, soft_button, titled_group};
 use crate::components::{avatar, tabular, truncate_chars};
+use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::ProfileTab;
@@ -306,7 +306,7 @@ fn account_tile(
         .as_ref()
         .is_some_and(|s| s.puuid == account.puuid);
     let backdrop: Option<AnyElement> = icon_path.clone().map(|path| {
-        img(path)
+        sized_img(path)
             .absolute()
             .left(px(0.))
             .top(px(-76.))

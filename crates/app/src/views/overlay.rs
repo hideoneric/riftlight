@@ -39,7 +39,7 @@ use rl_engine::live_client::{CampKind, CampTimer, ObjectiveKind, ObjectiveTimer,
 
 use crate::assets::icons;
 use crate::components::{empty_state, icon, icon_button, scroll_container, tabular, tooltip};
-use crate::state::{AppState, Commands};
+use crate::state::{AppState, Commands, LiveUpdated};
 use crate::theme;
 use crate::views::overlay_widgets::{Widget, render};
 
@@ -77,6 +77,7 @@ pub struct OverlayView {
     /// The mouse is over the window (shows the benchmark box controls).
     hovered: bool,
     _observe: Subscription,
+    _live: Subscription,
     /// Game time at which each objective was last due to (re)spawn, so a
     /// timer that just reached 0 can stay highlighted after the tracker
     /// reports the objective as alive.
@@ -89,11 +90,13 @@ impl OverlayView {
     /// Creates the view of `widget`. Called by `crate::overlay::sync`.
     pub fn new(state: Entity<AppState>, widget: Widget, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
+        let _live = cx.subscribe(&state, |_, _, _: &LiveUpdated, cx| cx.notify());
         Self {
             state,
             widget,
             hovered: false,
             _observe,
+            _live,
             due: HashMap::new(),
             last_game_time: None,
         }
@@ -123,11 +126,15 @@ impl OverlayView {
 
 impl Render for OverlayView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Own image cache: the window's images are freed when it closes,
+        // Own image caches: the window's images are freed when it closes,
         // instead of staying in gpui's default cache for the app's life.
+        // `retain_all` holds `img()` images, the scope `sized_img()` ones.
         image_cache(retain_all("overlay-images"))
             .size_full()
-            .child(self.content(cx))
+            .child(crate::sized_image::scope(
+                "overlay-sized-images",
+                self.content(cx),
+            ))
     }
 }
 
