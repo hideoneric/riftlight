@@ -223,25 +223,25 @@ impl LcuClient {
         self.get("/lol-champ-select/v1/pickable-champion-ids").await
     }
 
-    /// Hovers `champion_id` in a champ select action of the local player
-    /// (a ban or pick). The client shows it as the player's intent.
-    pub async fn hover_champ_select_action(&self, action_id: i64, champion_id: i64) -> Result<()> {
+    /// Puts `champion_id` into a champ select action of the local player
+    /// (a ban or pick). With `completed` false the client only shows it as
+    /// the player's hover or intent; with `completed` true the same request
+    /// locks it in or bans it, which only works while the action is in
+    /// progress.
+    pub async fn set_champ_select_action(
+        &self,
+        action_id: i64,
+        champion_id: i64,
+        completed: bool,
+    ) -> Result<()> {
         self.patch(
             &format!("/lol-champ-select/v1/session/actions/{action_id}"),
-            &ActionPatch { champion_id },
+            &ActionPatch {
+                champion_id,
+                completed,
+            },
         )
         .await
-    }
-
-    /// Locks in the hovered champion of an action that is in progress.
-    pub async fn complete_champ_select_action(&self, action_id: i64) -> Result<()> {
-        self.send(
-            Method::POST,
-            &format!("/lol-champ-select/v1/session/actions/{action_id}/complete"),
-            None,
-        )
-        .await
-        .map(drop)
     }
 
     /// Takes a champion from the ARAM bench.

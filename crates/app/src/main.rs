@@ -143,6 +143,7 @@ fn run(
     start_page: Option<StartPage>,
     demo_mode: bool,
 ) {
+    assets::load_fonts(cx);
     components::text_input::bind_keys(cx);
     cx.bind_keys([KeyBinding::new("secondary-q", Quit, None)]);
     cx.on_action(|_: &Quit, cx| cx.quit());

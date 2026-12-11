@@ -1035,11 +1035,31 @@ struct RichTooltip {
     body: SharedString,
 }
 
+/// Width of a rich tooltip whose text needs more than one line.
+const RICH_TOOLTIP_WIDTH: Pixels = px(300.);
+/// Characters of caption text that fit on one line of a rich tooltip.
+const RICH_TOOLTIP_LINE_CHARS: usize = 44;
+
+/// True when `title` or `body` has a line too long for one tooltip line.
+///
+/// gpui lays tooltips out at their min-content size, where text does not
+/// wrap. A `max_w` box then clips the background but not the text, so long
+/// text ran past it. A tooltip with long text gets a fixed width instead,
+/// which makes the text wrap; short ones keep fitting their text.
+fn rich_tooltip_wraps(title: &str, body: &str) -> bool {
+    title
+        .lines()
+        .chain(body.lines())
+        .any(|line| line.chars().count() > RICH_TOOLTIP_LINE_CHARS)
+}
+
 impl Render for RichTooltip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .font_family(theme::FONT_FAMILY)
-            .max_w(px(300.))
+            .when(rich_tooltip_wraps(&self.title, &self.body), |d| {
+                d.w(RICH_TOOLTIP_WIDTH)
+            })
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -1123,6 +1143,19 @@ pub fn strip_html(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_tooltip_text_wraps() {
+        assert!(!rich_tooltip_wraps(
+            "Flash",
+            "Teleports you a short distance."
+        ));
+        assert!(rich_tooltip_wraps(
+            "Electrocute",
+            "Hitting a champion with 3 separate attacks or abilities deals bonus damage."
+        ));
+        assert!(!rich_tooltip_wraps("Short", "one line\nanother short line"));
+    }
 
     #[test]
     fn strip_html_removes_tags_and_keeps_breaks() {

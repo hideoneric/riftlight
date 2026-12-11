@@ -98,11 +98,15 @@ pub struct PresetState {
     pub sort: Option<BuildSort>,
 }
 
-/// The tab the page opens on: Builds once the local pick is locked or the
-/// draft is over, Suggestions before that.
+/// The tab the page opens on: Builds once the player hovers or locks a
+/// champion, and when the draft is over; Suggestions before that and while
+/// the player's own ban turn runs, so the ban suggestions show.
 fn auto_tab(view: &ChampSelectView) -> Tab {
-    let locked = view.my_pick.as_ref().is_some_and(|p| p.locked);
-    if locked || matches!(view.phase.as_str(), "FINALIZATION" | "GAME_STARTING") {
+    let banning = view
+        .my_action
+        .is_some_and(|a| a.in_progress && a.kind == TurnKind::Ban);
+    let has_champion = view.my_pick.is_some() && !banning;
+    if has_champion || matches!(view.phase.as_str(), "FINALIZATION" | "GAME_STARTING") {
         Tab::Builds
     } else {
         Tab::Suggestions
@@ -713,6 +717,7 @@ pub(crate) fn tier_shield(grade: rl_engine::stats::TierGrade, height: Pixels) ->
 mod tests {
     use std::time::{Duration, Instant};
 
+    use rl_engine::champ_select::MyAction;
     use rl_engine::planner::MyPick;
 
     use super::*;
@@ -722,6 +727,7 @@ mod tests {
         view.phase = phase.to_owned();
         view.time_left = Duration::from_secs(30);
         view.received_at = Instant::now();
+        view.my_action = None;
         view.my_pick = pick_locked.map(|locked| MyPick {
             cell_id: 0,
             champion_id: 103,
@@ -732,10 +738,22 @@ mod tests {
     }
 
     #[test]
-    fn opens_builds_once_the_pick_is_locked() {
+    fn opens_builds_once_a_champion_is_hovered() {
         assert_eq!(auto_tab(&view(None, "BAN_PICK")), Tab::Suggestions);
-        assert_eq!(auto_tab(&view(Some(false), "BAN_PICK")), Tab::Suggestions);
+        assert_eq!(auto_tab(&view(Some(false), "BAN_PICK")), Tab::Builds);
         assert_eq!(auto_tab(&view(Some(true), "BAN_PICK")), Tab::Builds);
         assert_eq!(auto_tab(&view(None, "FINALIZATION")), Tab::Builds);
+    }
+
+    #[test]
+    fn keeps_suggestions_during_the_own_ban_turn() {
+        let mut banning = view(Some(false), "BAN_PICK");
+        banning.my_action = Some(MyAction {
+            action_id: 1,
+            kind: TurnKind::Ban,
+            champion_id: 0,
+            in_progress: true,
+        });
+        assert_eq!(auto_tab(&banning), Tab::Suggestions);
     }
 }

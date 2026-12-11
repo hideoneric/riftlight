@@ -324,6 +324,10 @@ pub struct ChatMessage {
 pub struct ActionPatch {
     /// Champion to hover in the action.
     pub champion_id: i64,
+    /// `true` locks the champion in (or bans it). Left out of the body when
+    /// `false`, which only hovers.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub completed: bool,
 }
 
 /// An ARAM bench champion.

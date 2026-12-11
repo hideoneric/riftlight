@@ -224,7 +224,7 @@ RIFTLIGHT_DEMO=1 cargo run --release
   Use `vulkan-intel` or the NVIDIA driver instead of `vulkan-radeon` for
   other GPUs. Other distributions have the same libraries under their own
   package names.
-- The Inter font is optional. Without it gpui falls back to a system font.
+- Riftlight embeds the Inter font, so it does not need to be installed.
 
 Riftlight has only been built and run on Arch Linux so far. gpui also
 supports macOS and Windows, but nobody has built Riftlight there.
