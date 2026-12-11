@@ -12,6 +12,7 @@
 //!                   Tier List, League Classic, ARAM Mayhem, New Dawn, Arena,
 //!                   Articles, Overlays, Settings). Menus open on hover.
 //!   content   scrolls; the page is centered at theme::PAGE_MAX_WIDTH
+//! live banner bottom center while a game runs and another page is open
 //! dialogs     over everything, with a dark backdrop (views::dialogs)
 //! toasts      bottom right
 //! ```
@@ -23,7 +24,7 @@
 
 use gpui::{
     AnyElement, AnyView, Context, Decorations, Entity, IntoElement, KeyBinding, MouseButton,
-    Render, SharedString, StyleRefinement, Subscription, Window, actions, deferred, div,
+    Pixels, Render, SharedString, StyleRefinement, Subscription, Window, actions, deferred, div,
     image_cache, linear_color_stop, linear_gradient, prelude::*, px, retain_all,
 };
 
@@ -1006,9 +1007,9 @@ fn key_chip(text: &'static str) -> impl IntoElement {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (page, modal) = {
+        let (page, modal, show_banner) = {
             let s = self.state.read(cx);
-            (s.page, s.modal)
+            (s.page, s.modal, s.shows_live_banner())
         };
         // Cached: a frame that only changes the title bar, nav row, menus,
         // dialogs or toasts reuses the page's last layout and paint. The
@@ -1058,9 +1059,106 @@ impl Render for AppView {
                     })
                     .child(page_view),
             )
+            .when(show_banner, |d| d.child(live_banner(cx)))
             .children(dialog)
-            .child(toast_stack(&self.state, cx))
+            // Toasts sit above the banner so they never cover its button.
+            .child(toast_stack(&self.state, cx).when(show_banner, |d| {
+                d.bottom(theme::SPACE_4 + LIVE_BANNER_HEIGHT + theme::SPACE_2)
+            }))
     }
+}
+
+/// Height of the live game banner.
+const LIVE_BANNER_HEIGHT: Pixels = px(64.);
+
+/// The "Live Game" banner at the bottom of the window. It shows while a game
+/// runs and another page is open, and its button opens the Live Game page.
+fn live_banner(cx: &mut Context<AppView>) -> impl IntoElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(theme::SPACE_4)
+        .px(theme::SPACE_4)
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .id("live-banner")
+                // Clicks stop here; the wheel still scrolls the page.
+                .block_mouse_except_scroll()
+                .w_full()
+                .max_w(px(668.))
+                .h(LIVE_BANNER_HEIGHT)
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_3)
+                .pl(px(20.))
+                .pr(theme::SPACE_4)
+                .bg(theme::SHADE6)
+                .border_1()
+                .border_color(theme::SHADE5)
+                .rounded(theme::RADIUS_CARD)
+                .shadow_lg()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(40.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SMALL)
+                        .bg(theme::ACCENT)
+                        .child(icon(
+                            crate::components::league_icon(),
+                            px(28.),
+                            theme::SHADE10,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_size(theme::SECTION)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(theme::TEXT)
+                                .child("Live Game"),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::META)
+                                .font_weight(theme::MEDIUM)
+                                .text_color(theme::SHADE1)
+                                .child(
+                                    "You're currently in a game. Return to view teams and builds.",
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("live-banner-return")
+                        .flex_none()
+                        .h(px(35.))
+                        .px(theme::SPACE_4)
+                        .flex()
+                        .items_center()
+                        .rounded(theme::RADIUS_SMALL)
+                        .bg(theme::BLUE)
+                        .hover(|s| s.bg(theme::alpha(theme::BLUE, 0.85)))
+                        .cursor_pointer()
+                        .text_size(theme::TAB)
+                        .font_weight(theme::MEDIUM)
+                        .text_color(theme::SHADE10)
+                        .child("Return to game")
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.go(Target::Page(Page::LiveGame), cx)),
+                        ),
+                ),
+        )
 }
 
 /// The scrolling page area. It is its own view so the root view can draw
@@ -1072,14 +1170,18 @@ struct PageHost {
     pages: Pages,
     /// Page drawn in the last render.
     shown: Page,
+    /// Whether the live game banner covered the bottom in the last render.
+    banner: bool,
     _observe: Subscription,
 }
 
 impl PageHost {
     fn new(state: Entity<AppState>, pages: Pages, cx: &mut Context<Self>) -> Self {
         let shown = state.read(cx).page;
+        let banner = state.read(cx).shows_live_banner();
         let _observe = cx.observe(&state, |this, state, cx| {
-            if state.read(cx).page != this.shown {
+            let state = state.read(cx);
+            if state.page != this.shown || state.shows_live_banner() != this.banner {
                 cx.notify();
             }
         });
@@ -1087,6 +1189,7 @@ impl PageHost {
             state,
             pages,
             shown,
+            banner,
             _observe,
         }
     }
@@ -1095,6 +1198,14 @@ impl PageHost {
 impl Render for PageHost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.shown = self.state.read(cx).page;
+        self.banner = self.state.read(cx).shows_live_banner();
+        // The banner floats over the bottom of the page; extra padding lets
+        // the end of the page scroll above it.
+        let bottom = if self.banner {
+            theme::SPACE_6 + LIVE_BANNER_HEIGHT + theme::SPACE_4
+        } else {
+            theme::SPACE_6
+        };
         scroll_container("page-scroll")
             .track_scroll(&self.state.read(cx).page_scroll)
             .child(
@@ -1102,7 +1213,7 @@ impl Render for PageHost {
                     .flex()
                     .justify_center()
                     .pt(theme::PAGE_PADDING)
-                    .pb(theme::SPACE_6)
+                    .pb(bottom)
                     .px(theme::SPACE_4)
                     .child(
                         div()
