@@ -30,7 +30,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | --- | --- | --- | --- |
 | Build panel (runes, spells, items, skill order) | Built | Blitz.gg (default), local stats, or your overrides | Per-part auto-import toggles next to each section |
 | Build variants (playstyles) | Built | Blitz.gg | Best, Win Rate and Common order; clicking a variant shows and imports it |
-| Teammate names and ranks | Built | LCU summoner and ranked endpoints | Enemies stay hidden until the client reveals them |
+| Teammate names and ranks | Built | LCU summoner and ranked endpoints | Enemies stay hidden until the client reveals them; cards show "Unranked" and a loading placeholder apart |
 | Player cards: mastery, recent record, most played | Built | LCU match history per player, Riot API masteries (needs a key) | Mastery shows "0" without masteries for the champion |
 | Bans and picks tier lists with champion popups | Built | Tier list of the chosen role; WR change from Blitz.gg | Click bans or picks through the LCU |
 | Ban and pick suggestions with weights | Built | Tier list, Blitz.gg counters and damage, your masteries and recent games | Seven presets, locks, counter balance, mastery floor |
@@ -39,7 +39,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Lock in button | Built | LCU champ select actions | Shows while your turn runs and a champion is hovered |
 | Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
 | ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
-| Synergy lists | Partial | None yet | Layout built; the engine sends no synergy data, so the lists stay hidden |
+| Synergy lists | Built | Blitz.gg `champion_synergies_stats_unlimited` | One list per ally with a champion and a role, outside the ban turn of draft queues; uses ranked solo data; needs Blitz.gg as the build source |
 | Arena suggestions and build | Partial | None yet | Layout built and shown in demo mode; live Arena shows an empty state |
 | Matchup, one-trick and pro builds | Not built | None | Premium on Blitz.gg; no source wired in |
 

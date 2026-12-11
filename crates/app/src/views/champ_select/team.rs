@@ -6,12 +6,12 @@ use gpui::{
 };
 use rl_engine::blitz::DamageShare;
 use rl_engine::champ_select::{SelectMode, damage_message, damage_percents, team_damage};
-use rl_engine::{ChampSelectMember, ChampSelectView, Command};
+use rl_engine::{ChampSelectMember, ChampSelectView, Command, MemberRank};
 
 use super::{ChampSelectPage, Hover, champions, float, name_of, popup};
 use crate::assets::icons;
 use crate::components::{
-    avatar, champion_icon, icon, rank_crest, rune_icon, tabular, tooltip, truncate_chars,
+    avatar, champion_icon, icon, rank_crest, rune_icon, skeleton, tabular, tooltip, truncate_chars,
 };
 use crate::sized_image::sized_img;
 use crate::state::AppState;
@@ -261,7 +261,7 @@ fn player_card(
     cx: &Context<ChampSelectPage>,
 ) -> AnyElement {
     let state = page.state.read(cx);
-    let rank_color = m.rank.as_ref().map(|r| theme::rank_colors(&r.tier));
+    let rank_color = m.rank.ranked().map(|r| theme::rank_colors(&r.tier));
     // The local player is marked by the logo before the name, not the border.
     let border = rank_color.map_or(theme::SHADE6, |c| theme::mix(theme::SHADE8, c.fill, 0.28));
     let champion = (m.champion_id > 0).then_some(m.champion_id);
@@ -331,9 +331,9 @@ fn player_card(
         .flex()
         .flex_col()
         .items_center();
-    // Rank.
+    // Rank: division and record, "Unranked", or a skeleton while loading.
     content = content.child(match (&m.rank, rank_color) {
-        (Some(rank), Some(colors)) => div()
+        (MemberRank::Ranked(rank), Some(colors)) => div()
             .flex()
             .flex_col()
             .items_center()
@@ -359,6 +359,24 @@ fn player_card(
                     .text_color(colors.text)
                     .child(format!("{}W - {}L", rank.wins, rank.losses)),
             ),
+        (MemberRank::Unranked, _) => div()
+            .flex()
+            .justify_center()
+            .h(px(44.))
+            .pt(px(13.))
+            .text_size(theme::META)
+            .font_weight(theme::SEMIBOLD)
+            .text_color(theme::TEXT_HINT)
+            .child("Unranked"),
+        (MemberRank::Loading, _) => div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(4.))
+            .h(px(44.))
+            .pt(px(14.))
+            .child(skeleton(px(16.), px(12.)))
+            .child(skeleton(px(48.), px(10.))),
         _ => div().h(px(44.)),
     });
     // Name and champion.
@@ -568,7 +586,7 @@ fn player_card(
         }
     }
     // Rank wings over the top border, outside the clipped card.
-    let wings = m.rank.as_ref().zip(rank_color).map(|(rank, colors)| {
+    let wings = m.rank.ranked().zip(rank_color).map(|(rank, colors)| {
         div()
             .absolute()
             .top(px(-5.))

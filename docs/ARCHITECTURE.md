@@ -450,6 +450,8 @@ every caller and this document.
 - `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,
   `my_action`, `completed_actions` and `add_favorite` (favorites are
   recorded from completed actions), `records_from_history`, `SelectMeta`,
+  `synergy_allies` (the allies to fetch synergies for) and
+  `synergy_entries` (Blitz.gg rows, best synergy tier first),
   `team_damage`, `damage_percents`, `damage_message`, and the suggestion
   score: `SuggestionWeights` (meta, counter, team fit and comfort always
   total 100; locked parts keep their value; seven presets), `pick_score`,
@@ -599,14 +601,18 @@ every caller and this document.
     `GameflowPhase(GameflowPhase)`.
   - `ChampSelect(Option<Box<ChampSelectView>>)`: both teams
     (`ChampSelectMember` with champion, lock state, position, name, PUUID,
-    solo rank, spells, local flag, mastery level, recent record on the
+    solo rank as `MemberRank` (`Loading`, `Unranked`,
+    `Ranked(RankView)`, or `Unknown` for hidden players and failed
+    lookups), spells, local flag, mastery level, recent record on the
     champion and most played champions), bans, phase and timer, queue id,
     my pick, role and `SourcedBuild`, plus `my_variants`, `mode`
     (`SelectMode`: Classic, Aram, AramMayhem, Arena), `my_action`, ARAM
     `bench`, `pickable`, `rerolls_remaining` and `trades`, `meta`
     (`SelectMeta`: damage split and win rate change from Blitz.gg),
-    `local_insight` (recent games and masteries), and `synergies` and
-    `arena`, which stay empty because no source exists yet. `None` when
+    `local_insight` (recent games and masteries), `synergies` (one
+    `SynergyList` per ally with a champion and a role, from Blitz.gg, in
+    draft queues with Blitz.gg as the build source), and `arena`, which
+    stays empty because no source exists yet. `None` when
     champ select ends. `received_at` changes only when the timer's phase or
     time left changes, so the countdown does not restart on other updates.
     A view equal to the last one sent is not sent again.

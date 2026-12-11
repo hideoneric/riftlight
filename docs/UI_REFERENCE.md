@@ -457,7 +457,8 @@ once the team has data; three empty slots before that.
 color (SHADE6 when unranked) with a 2px SHADE10 ring inside it, champion
 loading art faded into SHADE8. The local player gets the logo mark before
 the name. From the top: rank wings over the top border, division and
-"132W - 117L" in the rank color, spells (top left) and the three most played
+"132W - 117L" in the rank color ("Unranked" in `TEXT_HINT`, or two skeleton
+bars while the rank loads), spells (top left) and the three most played
 champions (top right, 16px; hover shows their records), name `tab` semibold,
 champion name uppercase `micro`, a 40px round portrait or a helmet in a
 SHADE5 circle, "Mastery N", "-- WR / -- KDA / -- Games / - / - / -" (filled
