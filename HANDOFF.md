@@ -33,9 +33,11 @@ Results at the end of this pass:
   `rl-stats` 32.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all --check`: clean.
-- CI (`.github/workflows/ci.yml`) runs fmt on Linux, and build, test and
-  clippy with `-D warnings` on Linux and Windows, for every pull request
-  and every push to `main`.
+- CI (`.github/workflows/ci.yml`) runs fmt, build and test, clippy and
+  docs with `-D warnings`, and a check on the `rust-version` (1.95), for
+  every pull request and every push to `main`. A cold run took 40 min on
+  Linux and 64 min on Windows before CI dropped optimization and debug
+  info and split clippy into its own job.
 - Performance pass (2026-11-24), measured in demo mode on a debug build:
   title bar, nav and menu frames reuse the cached page (19 to 46 ms down to
   1 to 2.5 ms); the Champions stats table builds only visible rows (29 to

@@ -4,7 +4,7 @@
 
 <br>
 
-<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.88%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.88 or newer, edition 2024"></a>
+<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.95%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.95 or newer, edition 2024"></a>
 <a href="https://gpui.rs"><img src="https://img.shields.io/badge/UI-gpui%200.2.2-F5003D?style=flat-square&labelColor=16181D" alt="gpui 0.2.2"></a>
 <img src="https://img.shields.io/badge/platform-Linux-30D9D3?style=flat-square&logo=linux&logoColor=white&labelColor=16181D" alt="Linux">
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-7E88F7?style=flat-square&labelColor=16181D" alt="MIT or Apache-2.0"></a>
@@ -209,7 +209,7 @@ RIFTLIGHT_DEMO=1 cargo run --release
 
 <br>
 
-- Rust 1.88 or newer (edition 2024). Install it with
+- Rust 1.95 or newer (edition 2024). Install it with
   [rustup](https://rustup.rs).
 - A C compiler. `rusqlite` (bundled SQLite) and `aws-lc-rs` (TLS) build C
   code.
@@ -226,8 +226,9 @@ RIFTLIGHT_DEMO=1 cargo run --release
   package names.
 - The Inter font is optional. Without it gpui falls back to a system font.
 
-Riftlight has only been built and run on Arch Linux so far. gpui also
-supports macOS and Windows, but nobody has built Riftlight there.
+Riftlight has been run on Arch Linux and Windows 11, and CI builds and
+tests it on Ubuntu and Windows. gpui also supports macOS, but nobody has
+built Riftlight there.
 
 </details>
 

@@ -45,7 +45,7 @@ fn main() {
 }
 
 /// Times `runs` client scans, first with a fresh process table each time
-/// (`discover`), then with one kept [`ProcessScanner`] the way the engine
+/// (`discover`), then with one kept [`ProcessScanner`](rl_engine::lcu::ProcessScanner) the way the engine
 /// runs it. Prints the spread and the idle load at one scan every
 /// [`rl_engine::RETRY_INTERVAL`].
 fn discover(runs: usize) {

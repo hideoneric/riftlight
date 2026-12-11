@@ -6,7 +6,7 @@ contracts, settings, palette, policies) and [HANDOFF.md](HANDOFF.md) (current
 state, known bugs). For UI work also read
 [docs/UI_REFERENCE.md](docs/UI_REFERENCE.md).
 
-Riftlight is a Rust (edition 2024, Rust 1.88+) and gpui 0.2.2 desktop app that
+Riftlight is a Rust (edition 2024, Rust 1.95+) and gpui 0.2.2 desktop app that
 implements the Blitz.gg League app feature set under its own name.
 
 ## Hard rules
@@ -118,9 +118,12 @@ Use `-p <crate>` to check one crate. Before you finish, the crates you touched
 must pass build, test and clippy with `-D warnings`, and the files you changed
 must be formatted.
 
-CI (`.github/workflows/ci.yml`) runs `cargo fmt --all --check`, then build,
-test and clippy with `-D warnings` on Linux and Windows, for every pull
-request and every push to `main`.
+CI (`.github/workflows/ci.yml`) runs on every pull request and every push
+to `main`: `cargo fmt --all --check`; build and test, and clippy with
+`-D warnings`, on Linux and Windows; `cargo doc` with `-D warnings` on
+Linux; and `cargo check` on the `rust-version` from Cargo.toml. CI builds
+without optimization or debug info. When a dependency update needs a newer
+Rust, raise `rust-version` (here, in Cargo.toml and in README.md).
 
 ## Demo mode and screenshots
 
