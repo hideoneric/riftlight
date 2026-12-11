@@ -66,9 +66,13 @@ impl ArticlesPage {
 
 impl Render for ArticlesPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.state.read(cx).page {
-            Page::Article(index) => self.article(index, cx),
-            Page::Articles(filter) => self.list(filter, cx),
+        let route = self
+            .state
+            .read(cx)
+            .route(|p| matches!(p, Page::Article(_) | Page::Articles(_)).then_some(p));
+        let body = match route {
+            Some(Page::Article(index)) => self.article(index, cx),
+            Some(Page::Articles(filter)) => self.list(filter, cx),
             _ => self.list(ArticleFilter::All, cx),
         };
         div().flex().flex_col().gap(px(20.)).pb(px(48.)).child(body)

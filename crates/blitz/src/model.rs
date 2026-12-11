@@ -115,6 +115,17 @@ impl BuildTier {
             BuildTier::Pro => "Pro",
         }
     }
+
+    /// The build pool closest to a stats rank filter. The data API has
+    /// builds for Platinum+ and Master+ only, so Master and above use
+    /// Master+ builds and every lower rank the Platinum+ builds.
+    pub fn for_rank(rank: crate::meta::RankFilter) -> BuildTier {
+        use crate::meta::RankFilter as R;
+        match rank {
+            R::Challenger | R::Grandmaster | R::MasterPlus | R::Master => BuildTier::Pro,
+            _ => BuildTier::Standard,
+        }
+    }
 }
 
 /// What to fetch. Also the cache key.

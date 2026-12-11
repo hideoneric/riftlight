@@ -99,10 +99,13 @@ impl TierListPage {
     }
 
     fn mode(&self, cx: &App) -> GameMode {
-        match self.state.read(cx).page {
-            Page::TierList(mode) => mode,
-            _ => GameMode::Ranked,
-        }
+        self.state
+            .read(cx)
+            .route(|p| match p {
+                Page::TierList(mode) => Some(mode),
+                _ => None,
+            })
+            .unwrap_or(GameMode::Ranked)
     }
 
     fn query(&self, mode: GameMode, cx: &App) -> MetaQuery {
@@ -282,7 +285,11 @@ impl Render for TierListPage {
             .breadcrumb(breadcrumb)
             .portrait(common::mode_tile(mode))
             .description(description)
-            .when_some(ready, |h, (_, at)| h.updated(common::updated_text(at)));
+            .updated(match ready {
+                Some((_, at)) => common::updated_text(at),
+                // Holds the line's place so the page does not jump.
+                None => "Loading data...".to_owned(),
+            });
 
         let tab_index = TABS.iter().position(|(m, _, _)| *m == mode).unwrap_or(0);
         let tabs_view = common::mode_tabs(
@@ -308,9 +315,7 @@ impl Render for TierListPage {
         let filters = common::filter_row(self, &state_entity, parts, None, cx);
 
         let trios = mode == GameMode::Arena3v3;
-        let body = match common::not_ready(&meta, query, &self.state, || {
-            blocks_skeleton(trios).into_any_element()
-        }) {
+        let body = match common::not_ready(&meta, query, &self.state, || blocks_skeleton(trios)) {
             Some(body) => body,
             None => match ready {
                 Some((stats, _)) => {

@@ -881,7 +881,7 @@ fn combat_side(
         )),
     ]);
     let map = if loading {
-        skeleton(px(660.), px(290.))
+        div().child(skeleton(px(660.), px(290.)))
     } else if !has_timeline {
         div()
             .h(px(290.))

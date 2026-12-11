@@ -1791,7 +1791,11 @@ impl Actor {
                 self.on_ready_check(check);
             }
             uri::EOG if !deleted => match event.data_as::<EogStatsBlock>() {
-                Ok(block) => self.events.send(EngineEvent::EndOfGame(Box::new(block))),
+                Ok(block) => {
+                    self.events.send(EngineEvent::EndOfGame(Box::new(block)));
+                    // The finished game, for the summary's Match Details.
+                    self.refresh_history();
+                }
                 Err(e) => tracing::debug!(error = %e, "bad end of game stats"),
             },
             uri::SUMMONER if !deleted => match event.data_as::<Summoner>() {
@@ -2741,7 +2745,15 @@ impl Actor {
                 self.own_games = Some(games);
                 self.emit_profile();
             }
-            Internal::OwnGames(Err(e)) => self.events.send(EngineEvent::warning(e)),
+            Internal::OwnGames(Err(e)) => {
+                self.events.send(EngineEvent::warning(e));
+                // Show the profile without games rather than a page that
+                // loads forever; keep the games of an earlier load.
+                if self.own_games.is_none() {
+                    self.own_games = Some(Vec::new());
+                    self.emit_profile();
+                }
+            }
             Internal::LookedUp(Ok(mut profile)) => {
                 self.record_lp(&profile.puuid, &profile.ranks);
                 profile.lp_history = self.lp_history.of(&profile.puuid);
@@ -3057,10 +3069,9 @@ impl Actor {
             return;
         };
         let refs = self.blitz_refs.clone();
-        let tier = self.settings.blitz_build_tier.build_tier();
         let patch = self.static_patch();
         self.spawn(async move {
-            let result = crate::champion_page::load_part(client, refs, tier, patch, request).await;
+            let result = crate::champion_page::load_part(client, refs, patch, request).await;
             events.send(EngineEvent::ChampionPart { request, result });
         });
     }

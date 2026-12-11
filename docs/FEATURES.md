@@ -92,6 +92,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Live Game page: team damage, player cards (rank, W/L, mastery, champion win rate and KDA, premades), build panel | Built | LCU gameflow session, ranked stats, mastery, match history; Riot API fallback (spectator-v5, league-v4, champion-mastery-v4); Blitz.gg damage and builds | Summoner's Rift, ARAM and Arena layouts |
+| "Live Game" banner with a Return to game button on other pages during a game | Built | LCU gameflow phase | |
 | Arena item and augment tiers | Partial | None yet | Layout and demo data only; no public source for Arena tiers was found |
 | Loading screen overlay | Built | Same as the Live Game page | Lane matchup win rates show "--" until a source is wired; "Click to Hide" instead of a Space hotkey |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |
@@ -103,7 +104,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment tier overlay (Arena, ARAM Mayhem) | Partial | None yet | Offers are not in the API; demo data only |
-| Overlay windows | Partial | Same as above | One small window per widget. gpui has no click-through windows; Wayland cannot keep them on top or place them |
+| Overlay windows | Partial | Same as above | One small window per widget, kept on top (`WS_EX_TOPMOST` on Windows). The game must run Borderless or Windowed. gpui has no click-through windows |
 
 ## App
 

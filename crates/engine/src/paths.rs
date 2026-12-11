@@ -1,8 +1,10 @@
 //! Where Riftlight keeps its files.
 //!
 //! The default locations come from
-//! `directories::ProjectDirs::from("gg", "riftlight", "Riftlight")`. On Linux
-//! that is `~/.config/riftlight`, `~/.local/share/riftlight` and
+//! `directories::ProjectDirs::from("gg", "riftlight", "Riftlight")`. On Windows
+//! that is `%APPDATA%\riftlight\Riftlight\{config,data}` and
+//! `%LOCALAPPDATA%\riftlight\Riftlight\cache`; on Linux, where Riftlight is
+//! developed, `~/.config/riftlight`, `~/.local/share/riftlight` and
 //! `~/.cache/riftlight`. Tests use [`Paths::under`] to keep everything in a
 //! temporary directory.
 

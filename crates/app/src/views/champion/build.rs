@@ -318,7 +318,7 @@ impl ChampionPage {
             .first()
             .is_some_and(|b| b.build.queue == Queue::RankedSolo);
         let group = if ranked {
-            format!("{} Builds", ctx.rank_label())
+            format!("{} Builds", ctx.build_pool().0)
         } else {
             "Playstyle Builds".to_owned()
         };
@@ -338,16 +338,10 @@ impl ChampionPage {
             );
         if !variants.is_empty() {
             list = list.child(group_label(
-                ranked.then(|| {
-                    rank_emblem(
-                        super::tier_emblem(ctx.state.settings.blitz_build_tier),
-                        px(18.),
-                    )
-                    .into_any_element()
-                }),
+                ranked.then(|| rank_emblem(ctx.build_pool().1, px(18.)).into_any_element()),
                 group,
                 if ranked {
-                    theme::rank_colors(super::tier_emblem(ctx.state.settings.blitz_build_tier)).text
+                    theme::rank_colors(ctx.build_pool().1).text
                 } else {
                     theme::STATS_LABEL
                 },
@@ -1078,7 +1072,10 @@ fn pro_build(ctx: &Ctx, m: &ProMatch, no_runes: bool) -> ShownBuild {
 fn damage_breakdown(stats: &PageStats) -> Option<Div> {
     let [physical, magic, true_damage] = stats.damage.as_ref()?.shares()?;
     let segment = |share: f64, label: &str, color: gpui::Rgba| {
+        let percent = format!("{:.0}%", share * 100.);
+        let full = format!("{percent} {label}");
         div()
+            .id(SharedString::from(format!("damage-{label}")))
             .flex_grow()
             .flex_basis(relative(share as f32))
             .min_w(px(48.))
@@ -1093,10 +1090,10 @@ fn damage_breakdown(stats: &PageStats) -> Option<Div> {
             .text_size(theme::CAPTION)
             .font_weight(theme::SEMIBOLD)
             .text_color(color)
-            // A thin segment has no room for its label.
-            .when(share >= 0.08, |d| {
-                d.child(format!("{:.0}% {label}", share * 100.))
-            })
+            // A thin segment (48px) only has room for the number; its
+            // tooltip names the damage type.
+            .child(if share >= 0.08 { full.clone() } else { percent })
+            .tooltip(rich_tooltip(full, ""))
     };
     Some(
         card()

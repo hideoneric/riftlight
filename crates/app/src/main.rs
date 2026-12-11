@@ -17,7 +17,8 @@
 //!   detail panel of a demo champion), `live_game`, `search`, `settings` or
 //!   `overlay` (Live Game, plus the overlay window; in demo mode only).
 //! - `RIFTLIGHT_WINDOW_TITLE=<title>`: main window title instead of
-//!   "Riftlight". The overlay window is then titled "`<title> Overlay`".
+//!   "Riftlight". The overlay windows are then titled
+//!   "`<title> Overlay <Widget>`".
 
 mod app_view;
 mod assets;
@@ -26,6 +27,7 @@ mod content;
 mod demo;
 mod format;
 mod game_art;
+mod keychain;
 mod overlay;
 mod sized_image;
 mod state;
@@ -149,7 +151,7 @@ fn run(
     cx.on_action(|_: &Quit, cx| cx.quit());
 
     let commands = Commands::new(backend.commands);
-    let demo_events = demo_mode.then(|| demo::initial_events(&settings));
+    let demo_events = demo_mode.then(|| demo::initial_events(&settings, start_page));
     let state = cx.new(|cx| {
         let mut state = AppState::new(settings, commands, notes);
         for event in demo_events.into_iter().flatten() {
@@ -161,6 +163,7 @@ fn run(
         state
     });
     EngineBridge::spawn(&state, backend.events, cx);
+    keychain::load_at_startup(&state, cx);
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
     // takes at most about a second.
@@ -198,7 +201,7 @@ fn run(
         // Wayland ignores `TitlebarOptions::title`; set it explicitly.
         window.set_window_title(&title);
         let state = state.clone();
-        cx.new(|cx| AppView::new(state, cx))
+        cx.new(|cx| AppView::new(state, window, cx))
     }) {
         Ok(window) => window,
         Err(e) => {

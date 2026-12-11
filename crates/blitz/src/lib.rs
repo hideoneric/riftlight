@@ -67,6 +67,6 @@ pub use pages::{
     ArenaChampion, ArenaPick, Augment, AugmentMode, BuildFilter, BuildOptions, ChampionInsights,
     ClassicBuild, ClassicRune, DamageSplit, IdSet, ItemStat, KeystoneOption, Mastery, MasteryTree,
     MatchupStats, MayhemChampion, OtpBuildPlayer, OtpPlayer, PageBuild, PageStats, PreviousPatch,
-    ProMatch, Sample, SynergyStats, build_options,
+    ProMatch, RuneStats, Sample, SynergyStats, build_options,
 };
 pub use postmatch::{Benchmark, benchmarks};

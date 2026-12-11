@@ -122,18 +122,19 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
   last layout and paint. The champion stats table builds only the rows near
   the window and puts spacers of the same height in place of the others.
 - Each page draws its images through its own gpui image cache
-  (`image_cache(retain_all(..))` keyed by the page, in `PageHost`), and each
-  overlay window through one of its own. gpui's default cache keeps every
+  (`PageImages`, a retain-all cache keyed by the page, in `PageHost`), and
+  each overlay window through one of its own (`retain_all`). gpui's default cache keeps every
   decoded image for the life of the app; a page's cache is dropped, with
   its images in RAM and on the GPU, when another page is shown. Menus and
   tooltips still use the default cache.
 - Views draw image files with `sized_image::sized_img(path)`, which decodes
   PNG and JPEG files at the size the element is laid out at, in device
   pixels, instead of at full size. The element records its bounds in
-  prepaint and picks the decoded size in paint; until a new size is ready
-  it draws the last one. A
-  `sized_image::scope` next to each `retain_all` cache frees them with the
-  page or overlay window. On the Live Game page this cut private memory
+  prepaint, starts the decode there (a page that loads hidden is never
+  painted) and picks the decoded size in paint; until a new size is ready
+  it draws the last one. An image with no decoded size yet counts as
+  loading for the hidden next page. A `sized_image::scope` next to each
+  page or overlay cache frees them with the page or overlay window. On the Live Game page this cut private memory
   from about 142 MB to 110 MB.
 - UI code never calls `block_on`, never touches tokio and never reads files
   during render.
@@ -373,20 +374,25 @@ every caller and this document.
   and 4 rates, pick rate, games, one or three champion ids) or `Tiers`
   (`TierMeta`: tier and optional role only).
 - Champion page queries (`pages` module), all cached for 2 hours by URL:
-  `page_stats(champion, queue) -> Vec<PageStats>` (role stats plus lane win
-  rate, previous patch and `DamageSplit` totals), `matchups(champion, role) ->
-  Vec<MatchupStats>` (`pp()` is the win rate minus the champion's),
-  `synergies(champion, role, ally_role)`, `otp_players(champion, role)`,
-  `item_stats(champion, role) -> Vec<ItemStat>` (`impact()` is win rate
-  minus pre-buy win rate), `pro_matches(champion, Option<Role>)` (games over
+  `page_stats(champion, queue, rank) -> Vec<PageStats>` (role stats plus
+  lane win rate, previous patch and `DamageSplit` totals),
+  `matchups(champion, role, rank) -> Vec<MatchupStats>` (`pp()` is the win
+  rate minus the champion's), `synergies(champion, role, ally_role, rank)`,
+  `otp_players(champion, role)`, `item_stats(champion, role, rank) ->
+  Vec<ItemStat>` (`impact()` is win rate minus pre-buy win rate). `rank` is
+  a `RankFilter`; `pro_matches(champion, Option<Role>)` (games over
   20 minutes, newest first), `arena_champion(champion)`,
   `mayhem_champion(champion)`, `augments(AugmentMode, patch)`,
   `champion_insights(champion)`, `classic_builds(champion)`,
   `classic_masteries(url)`, `classic_runes(url)`, and
   `page_builds(BuildKey, BuildFilter { otp, vs }, refs) -> Vec<PageBuild>`
   (each variant with `BuildOptions`: keystone options with their own rune
-  pages, spell pairs, skill order sample, core paths and items after the
-  core, plus the one-trick players for `otp`).
+  pages, spell pairs, skill order sample, core paths, items after the core,
+  and `RuneStats` (games and wins per primary rune, secondary rune and
+  shard, and the variant's `total_games` for pick rates), plus the one-trick players for `otp`).
+- `BuildTier::for_rank(RankFilter)`: the build pool for a rank filter.
+  Builds only come as `Standard` (Platinum+) or `Pro` (Master+), so Master
+  and above use `Pro` and every other rank `Standard`.
 - `build_options(raw, refs, ranking)`: decodes the option lists of one raw
   build.
 - `DEFAULT_PRO_URL` (`https://lol.v2.iesdev.com`) and `DEFAULT_STATIC_URL`
@@ -423,6 +429,7 @@ every caller and this document.
   | `replace_selected_page_when_full` | false | Overwrite the selected editable page when no slot is free |
   | `platform` | NA1 | Riot platform for search and the crawler |
   | `riot_api_key` | none | Riot API key; `RIOT_API_KEY` in the environment wins and is never saved |
+  | `api_key_in_keychain` | false | The key lives in the system keychain (`crates/app/src/keychain.rs`); `save` leaves it out of the file. The app sets it after storing the key and reads the key back at startup |
   | `locale` | "en_US" | Data Dragon locale |
   | `overlay.enabled` | false | Show the in-game overlay windows |
   | `overlay.objective_timers` / `.camp_timers` | true / true | Objective notifications and minimap timers (the timer panel and the objective alert) |
@@ -552,11 +559,13 @@ every caller and this document.
   - `LoadChampionBuild { champion_id, role }`: Champions page data;
     `role: None` uses the most popular or most played role.
   - `LoadChampionPart(PartRequest)`: one block of the champion page.
-    `PartRequest { champion_id, role, key: PartKey }`; `PartKey` is
+    `PartRequest { champion_id, role, rank, key: PartKey }`; `rank` is the
+    page's `RankFilter` (stats, builds, matchups, synergies and item
+    stats use it). `PartKey` is
     `Stats(Queue)`, `Builds { queue, filter }`, `ItemStats`, `Insights`,
     `Matchups`, `Synergies(Role)`, `OneTricks`, `ProMatches`, `Arena`,
     `Mayhem` or `Classic`. `normalized()` drops the role for parts without
-    one. Answered with an error unless the build source is Blitz.gg.
+    one and resets the rank for parts that are not ranked. Answered with an error unless the build source is Blitz.gg.
   - `LoadChampionDetail(champion_id)`: a champion's Data Dragon detail
     (spells, passive), for the ability icons on the champ select and live
     game build cards. `AppState::ability_icons` sends it once per champion.
@@ -757,12 +766,15 @@ Rune tree colors: Precision `#D9B66F`, Domination `#D94444`, Sorcery
 
 ## Paths
 
-`directories::ProjectDirs::from("gg", "riftlight", "Riftlight")`. On Linux:
+`directories::ProjectDirs::from("gg", "riftlight", "Riftlight")`. On Windows:
 
-- config, `~/.config/riftlight`: `settings.toml`, `lp_history.json`,
-  `builds/`
-- data, `~/.local/share/riftlight`: `stats.sqlite`
-- cache, `~/.cache/riftlight`: `ddragon/`, `images/`
+- config, `%APPDATA%\riftlight\Riftlight\config`: `settings.toml`,
+  `lp_history.json`, `builds/`
+- data, `%APPDATA%\riftlight\Riftlight\data`: `stats.sqlite`
+- cache, `%LOCALAPPDATA%\riftlight\Riftlight\cache`: `ddragon/`, `images/`
+
+On Linux (development only) they are `~/.config/riftlight`,
+`~/.local/share/riftlight` and `~/.cache/riftlight`.
 
 Without a home directory the app uses `./riftlight-data/{config,data,cache}`
 and shows a warning.

@@ -6,8 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use rl_blitz::{
-    BlitzBuild, BlitzClient, BuildKey, BuildTier, ItemInfo, Queue, Role, RuneRows, StaticRefs,
-    exclusive_item_groups, validate_rune_page,
+    BlitzBuild, BlitzClient, BuildKey, BuildTier, ItemInfo, Queue, RankFilter, Role, RuneRows,
+    StaticRefs, exclusive_item_groups, validate_rune_page,
 };
 use serde_json::Value;
 
@@ -248,7 +248,7 @@ async fn live_champion_page_queries() {
     let refs = static_refs().await;
     let kat = 55;
     let stats = client
-        .page_stats(kat, Queue::RankedSolo)
+        .page_stats(kat, Queue::RankedSolo, RankFilter::EmeraldPlus)
         .await
         .expect("stats");
     let mid = stats
@@ -263,11 +263,14 @@ async fn live_champion_page_queries() {
         mid.damage.and_then(|d| d.shares())
     );
     assert!(mid.damage.is_some());
-    let matchups = client.matchups(kat, Role::Middle).await.expect("matchups");
+    let matchups = client
+        .matchups(kat, Role::Middle, RankFilter::EmeraldPlus)
+        .await
+        .expect("matchups");
     println!("matchups: {} first {:?}", matchups.len(), matchups.first());
     assert!(!matchups.is_empty());
     let synergies = client
-        .synergies(kat, Role::Middle, Role::Jungle)
+        .synergies(kat, Role::Middle, Role::Jungle, RankFilter::EmeraldPlus)
         .await
         .expect("synergies");
     println!(
@@ -279,7 +282,10 @@ async fn live_champion_page_queries() {
     let otps = client.otp_players(kat, Role::Middle).await.expect("otp");
     println!("otp players: {} first {:?}", otps.len(), otps.first());
     assert!(!otps.is_empty());
-    let items = client.item_stats(kat, Role::Middle).await.expect("items");
+    let items = client
+        .item_stats(kat, Role::Middle, RankFilter::EmeraldPlus)
+        .await
+        .expect("items");
     println!("item stats: {} first {:?}", items.len(), items.first());
     assert!(!items.is_empty());
     let pros = client

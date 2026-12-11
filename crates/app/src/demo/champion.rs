@@ -11,8 +11,8 @@ use rl_engine::blitz::{
     ArenaChampion, ArenaPick, Augment, BlitzBuild, BuildOptions, ChampionInsights,
     ChampionRoleStats, ClassicBuild, ClassicRune, DamageSplit, IdSet, ItemStat, KeystoneOption,
     Mastery, MasteryTree, MatchupStats, MayhemChampion, OtpBuildPlayer, OtpPlayer, PageBuild,
-    PageStats, PreviousPatch, ProMatch, Queue, RunePage as BlitzRunePage, Sample, SampleSizes,
-    SynergyStats,
+    PageStats, PreviousPatch, ProMatch, Queue, RunePage as BlitzRunePage, RuneStats, Sample,
+    SampleSizes, SynergyStats,
 };
 use rl_engine::stats::{Role, Skill};
 use rl_engine::{ChampionPart, PartKey, PartRequest};
@@ -287,7 +287,27 @@ pub(super) fn options(role: Role, games: u64) -> BuildOptions {
                 )
             })
             .collect(),
+        runes: rune_stats(&page.perks, games),
     }
+}
+
+/// Synthetic rune samples: the page's runes are common, the other options
+/// of each row show nothing.
+fn rune_stats(perks: &[i64], games: u64) -> RuneStats {
+    let mut stats = RuneStats::default();
+    for (i, &perk) in perks.iter().enumerate() {
+        let wr = 0.49 + (i % 4) as f64 * 0.015;
+        let share = 0.9 - i as f64 * 0.04;
+        let sample = sample((games as f64 * share) as u64, wr);
+        match i {
+            0..=3 => stats.primary.insert(perk, sample),
+            4 | 5 => stats.secondary.insert(perk, sample),
+            _ => stats.shards.insert((i - 6, perk), sample),
+        };
+    }
+    stats.primary.insert(8128, sample(games / 12, 0.55));
+    stats.total_games = games;
+    stats
 }
 
 fn builds(id: i64, role: Role, queue: Queue, otp: bool, vs: Option<i64>) -> Vec<PageBuild> {
@@ -716,6 +736,7 @@ mod tests {
                 champion_id: 103,
                 role: Some(Role::Middle),
                 key,
+                rank: Default::default(),
             };
             assert!(matches!(answer(PartsMode::Data, request), Some(Ok(_))));
             assert!(matches!(answer(PartsMode::Error, request), Some(Err(_))));

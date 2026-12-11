@@ -123,8 +123,13 @@ impl SettingsPage {
                  saved here.",
                 theme::YELLOW,
             )
+        } else if settings.riot_api_key.is_some() && settings.api_key_in_keychain {
+            ("Key saved in the system keychain.", theme::ONLINE)
         } else if settings.riot_api_key.is_some() {
-            ("Key saved.", theme::ONLINE)
+            (
+                "Key saved in the settings file. The system keychain was not available.",
+                theme::YELLOW,
+            )
         } else {
             (
                 "No key saved. Summoner search and the match crawler need one.",
