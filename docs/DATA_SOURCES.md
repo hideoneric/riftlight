@@ -67,8 +67,7 @@ REST calls the engine makes:
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per player with a PUUID (recent record per champion) | Stats stay "--" (logged at debug) |
 | `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
-| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}` | User clicks a ban or pick suggestion, tier list row or favorite | Warning toast |
-| `POST /lol-champ-select/v1/session/actions/{id}/complete` | The same click when it bans or locks in, and the Lock in button | Warning toast |
+| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite, or the Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
 | `POST /lol-champ-select/v1/session/trades/{id}/request` | User clicks a teammate whose trade is `AVAILABLE` | Warning toast |
 | `GET /lol-chat/v1/conversations`, `POST /lol-chat/v1/conversations/{id}/messages` with `{"body", "type": "chat"}` | User clicks a team damage bar (posts "Our team damage: 50% AD, 40% AP, 10% true") | Warning toast |

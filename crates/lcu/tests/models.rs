@@ -286,9 +286,21 @@ fn chat_message_and_action_bodies() {
         serde_json::to_string(&message).unwrap(),
         r#"{"body":"Team damage: 60% AD","type":"chat"}"#
     );
+    let hover = ActionPatch {
+        champion_id: 64,
+        completed: false,
+    };
     assert_eq!(
-        serde_json::to_string(&ActionPatch { champion_id: 64 }).unwrap(),
+        serde_json::to_string(&hover).unwrap(),
         r#"{"championId":64}"#
+    );
+    let lock_in = ActionPatch {
+        champion_id: 64,
+        completed: true,
+    };
+    assert_eq!(
+        serde_json::to_string(&lock_in).unwrap(),
+        r#"{"championId":64,"completed":true}"#
     );
 }
 

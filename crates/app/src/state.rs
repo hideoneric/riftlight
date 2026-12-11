@@ -459,6 +459,17 @@ impl AppState {
                         GameflowPhase::InProgress | GameflowPhase::EndOfGame => {
                             self.navigate(Page::LiveGame, cx)
                         }
+                        // A dodge or a cancelled draft goes back to the lobby
+                        // or to matchmaking.
+                        GameflowPhase::None
+                        | GameflowPhase::Lobby
+                        | GameflowPhase::Matchmaking
+                        | GameflowPhase::ReadyCheck
+                        | GameflowPhase::CheckedIntoTournament
+                            if self.phase == GameflowPhase::ChampSelect =>
+                        {
+                            self.leave_champ_select();
+                        }
                         _ => {}
                     }
                 }
@@ -607,6 +618,19 @@ impl AppState {
         let offset = (!page.same_view(self.page)).then(|| point(px(0.), px(0.)));
         self.set_page(page, offset);
         cx.notify();
+    }
+
+    /// After a draft ended without a game, leaves the Champion Select page
+    /// for the page shown before it, so the empty "Not in champion select"
+    /// page does not stay on screen. The caller notifies.
+    fn leave_champ_select(&mut self) {
+        if self.page != Page::ChampSelect {
+            return;
+        }
+        let (page, offset) = std::iter::from_fn(|| self.back.pop())
+            .find(|&(page, _)| page != Page::ChampSelect)
+            .unwrap_or((Page::HOME, point(px(0.), px(0.))));
+        self.set_page(page, Some(offset));
     }
 
     /// The route of a page view: `pick` applied to the page on screen,
@@ -949,27 +973,8 @@ impl AppState {
     }
 
     fn import_toast(&mut self, report: &ImportReport) {
-        let mut parts = Vec::new();
-        if report.runes {
-            parts.push("runes");
-        }
-        if report.items {
-            parts.push("items");
-        }
-        if report.spells {
-            parts.push("spells");
-        }
-        let who = if report.champion_name.is_empty() {
-            "the build".to_owned()
-        } else {
-            report.champion_name.clone()
-        };
-        if !parts.is_empty() {
-            self.push_toast(
-                NotificationLevel::Info,
-                format!("Imported {} for {who}", parts.join(", ")),
-            );
-        }
+        // A successful import shows in the Builds tab's import row. A toast
+        // for every import popped up each time the runes or spells changed.
         for problem in &report.problems {
             self.push_toast(NotificationLevel::Warning, problem.clone());
         }
@@ -1278,6 +1283,31 @@ impl EngineBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_champ_select_returns_to_the_page_before() {
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut state = AppState::new(Settings::default(), Commands::new(sender), Vec::new());
+        let top = point(px(0.), px(0.));
+        state.back = vec![
+            (Page::HOME, top),
+            (Page::LiveGame, top),
+            (Page::ChampSelect, top),
+        ];
+        state.page = Page::ChampSelect;
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::LiveGame);
+
+        state.page = Page::ChampSelect;
+        state.back.clear();
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::HOME);
+
+        // Another page stays where it is.
+        state.page = Page::LiveGame;
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::LiveGame);
+    }
 
     fn view(champion_id: i64, role: Option<Role>) -> ChampionBuildView {
         ChampionBuildView {

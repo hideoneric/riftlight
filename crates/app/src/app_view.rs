@@ -36,8 +36,8 @@ use gpui::{
     ImageCacheError, ImageCacheProvider, InspectorElementId, IntoElement, KeyBinding, LayoutId,
     MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
     RetainAllImageCache, ScrollDelta, ScrollWheelEvent, SharedString, StyleRefinement,
-    Subscription, Visibility, Window, actions, canvas, deferred, div, image_cache,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    Subscription, Visibility, Window, WindowControlArea, actions, canvas, deferred, div,
+    image_cache, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -381,21 +381,30 @@ impl AppView {
     fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let (can_back, can_forward) = (state.can_go_back(), state.can_go_forward());
+        // On Windows gpui hides the system title bar but reports server
+        // decorations, so the window controls are drawn there too. Windows
+        // moves the window and runs the controls itself through their
+        // `window_control_area`; Linux needs `start_window_move`.
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
+        let own_controls = client_decorations || cfg!(target_os = "windows");
         let back_state = self.state.clone();
         let forward_state = self.state.clone();
         let refresh_commands = state.commands.clone();
 
         let drag_area = move || {
-            div().flex_1().h_full().when(client_decorations, |d| {
-                d.on_mouse_down(MouseButton::Left, |e, window, _| {
-                    if e.click_count >= 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
+            div()
+                .flex_1()
+                .h_full()
+                .window_control_area(WindowControlArea::Drag)
+                .when(client_decorations, |d| {
+                    d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if e.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
                 })
-            })
         };
 
         let search_field = div()
@@ -561,16 +570,23 @@ impl AppView {
                         ),
                     )
                     .child(drag_area())
-                    .when(client_decorations, |bar| {
-                        bar.child(window_control("win-min", icons::MINIMIZE, |w| {
-                            w.minimize_window()
-                        }))
-                        .child(window_control("win-max", icons::MAXIMIZE, |w| {
-                            w.zoom_window()
-                        }))
+                    .when(own_controls, |bar| {
+                        bar.child(window_control(
+                            "win-min",
+                            icons::MINIMIZE,
+                            WindowControlArea::Min,
+                            |w| w.minimize_window(),
+                        ))
+                        .child(window_control(
+                            "win-max",
+                            icons::MAXIMIZE,
+                            WindowControlArea::Max,
+                            |w| w.zoom_window(),
+                        ))
                         .child(window_control(
                             "win-close",
                             icons::CLOSE_THIN,
+                            WindowControlArea::Close,
                             |w| w.remove_window(),
                         ))
                     }),
@@ -1038,13 +1054,19 @@ fn title_button(
 }
 
 /// A minimize, maximize or close button at the right end of the title bar.
+///
+/// Windows runs `area` itself. gpui skips that when an element handles the
+/// mouse down, and its `zoom_window` there can only maximize, so on Windows
+/// the button has no click handler. Other platforms call `action`.
 fn window_control(
     id: &'static str,
     icon_path: &'static str,
+    area: WindowControlArea,
     action: fn(&mut Window),
 ) -> impl IntoElement {
-    div()
+    let control = div()
         .id(id)
+        .window_control_area(area)
         .w(px(36.))
         .h_full()
         .flex()
@@ -1052,9 +1074,14 @@ fn window_control(
         .justify_center()
         .cursor_pointer()
         .hover(|s| s.bg(theme::SHADE6))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, _| action(window))
-        .child(icon(icon_path, px(10.), theme::alpha(theme::SHADE2, 0.6)))
+        .child(icon(icon_path, px(10.), theme::alpha(theme::SHADE2, 0.6)));
+    if cfg!(target_os = "windows") {
+        control
+    } else {
+        control
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, window, _| action(window))
+    }
 }
 
 /// A key chip ("Ctrl", "K") inside the search field.

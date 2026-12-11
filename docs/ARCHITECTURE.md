@@ -196,8 +196,8 @@ every caller and this document.
   `game_timeline(game_id)` (frames and events), `eog_stats_block`,
   `lobby`, `champion_masteries(summoner_id)`. Champ select actions, each sent only after
   a user click: `pickable_champion_ids`,
-  `hover_champ_select_action(action_id, champion_id)`,
-  `complete_champ_select_action(action_id)`, `bench_swap(champion_id)`,
+  `set_champ_select_action(action_id, champion_id, completed)`,
+  `bench_swap(champion_id)`,
   `request_trade(trade_id)`, `chat_conversations`,
   `send_chat_message(conversation_id, body)`.
 - `LcuEvents::connect(creds) -> Result<impl Stream<Item = LcuEvent>>`: WSS to

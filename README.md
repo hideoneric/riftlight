@@ -224,7 +224,7 @@ RIFTLIGHT_DEMO=1 cargo run --release
       wayland libxkbcommon libxkbcommon-x11 libxcb fontconfig freetype2
   ```
 
-- The Inter font is optional. Without it gpui falls back to a system font.
+- Riftlight embeds the Inter font, so it does not need to be installed.
 
 Riftlight runs on Windows and macOS. Linux is only for debugging and rough
 testing: League does not run there, so on Linux Riftlight is useful in demo

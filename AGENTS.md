@@ -66,6 +66,7 @@ crates/app/             riftlight: gpui binary
   src/overlay.rs        overlay window open and close
   src/sized_image.rs    images decoded at the size they are drawn
   assets/icons/         Riftlight's own SVG icons
+  assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)
 vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
@@ -324,7 +325,9 @@ instead of guessing the API. These quirks are handled in this code base:
   (Data Dragon images in the cache).
 - Inter's `tnum` feature also widens the hyphen. Apply tabular figures only
   to number cells with `components::tabular`, never to whole windows.
-- When Inter is not installed, gpui falls back to a system font.
+- Inter (four weights, OFL) is embedded from `assets/fonts/` and registered
+  at startup by `assets::load_fonts`. Without it Windows fell back to Segoe
+  UI, which has no medium weight and spaces text differently.
 - The GPU crates log every shader at info level; the default log filter sets
   `naga` and `blade_graphics` to `warn`.
 - `AppState` image helpers run inside `render`, which only has `&self`, so

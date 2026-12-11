@@ -2346,18 +2346,11 @@ impl Actor {
         let name = self.champion_name(champion_id);
         let events = self.events.clone();
         tokio::spawn(async move {
-            let result: rl_lcu::Result<()> = async {
-                client
-                    .hover_champ_select_action(action.action_id, champion_id)
-                    .await?;
-                if complete {
-                    client
-                        .complete_champ_select_action(action.action_id)
-                        .await?;
-                }
-                Ok(())
-            }
-            .await;
+            // One request hovers and locks in. A hover followed by a POST to
+            // `.../complete` left the champion only hovered in the client.
+            let result = client
+                .set_champ_select_action(action.action_id, champion_id, complete)
+                .await;
             if let Err(e) = result {
                 let verb = match (action.kind, complete) {
                     (TurnKind::Ban, true) => "ban",

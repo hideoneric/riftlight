@@ -593,11 +593,13 @@ uses a negative margin to keep neighbors in place. The badge circle is
    suggestion, tier list row or favorite bans that champion in the client.
    In the pick turn a click hovers the champion, and locks it in while
    "1-Click Champion Picks" is on.
-3. After the player locks a champion, the panel switches to Builds, fills the
-   champion and role dropdowns from the session, and selects the first build
-   in the list.
+3. As soon as the player hovers or locks a champion, the panel switches to
+   Builds (except during the player's own ban turn), fills the champion and
+   role dropdowns from the session, and selects the first build in the list.
 4. With the import toggles on, Riftlight writes runes, spells and the item set
-   to the client after each build change, and shows a toast "Runes imported".
+   to the client once the pick is locked and after each build change. The
+   result shows in the import row under the build list ("Imported runes and
+   spells"); only problems raise a toast.
 5. Changing any dropdown or chip reloads the three columns; while loading,
    the columns show skeletons and the list keeps its scroll position.
 
