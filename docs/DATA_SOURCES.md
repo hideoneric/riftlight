@@ -243,7 +243,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET {base}/aram_mayhem_champions` | none | ARAM Mayhem tier list (tier only) |
 | `GET {base}/champion_cms_tierlist` | `queue_id=CLASSIC_5x5` | League Classic tier list; ids are 60000 plus the champion key, with a tier per role and no patch |
 | `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier` (the champion page's rank filter, `EMERALD+` by default), `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
-| `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab |
+| `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab; champ select synergy lists (the ally's champion and role, with the local role as the ally role, `tier=EMERALD+`) |
 | `GET {base}/otp_players` | `champion_id`, `individual_position` | One Tricks tab |
 | `GET {base}/champion_item_stats` | `champion_id`, `individual_position`, `queue_id`, `tier` | Item performance table |
 | `GET {base}/arena_champion` | `champion_id` | Arena tab |

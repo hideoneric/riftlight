@@ -1,17 +1,19 @@
 //! Champ select helpers beyond the import planner: the game mode, the local
 //! player's turn, what recent games say about each player, team damage,
-//! favorite champions and the ban and pick suggestion scores.
+//! favorite champions, synergies with allied picks and the ban and pick
+//! suggestion scores.
 //!
 //! Everything here is pure and tested in `tests/champ_select.rs`. The
 //! runtime fills [`crate::ChampSelectView`] with it; the app only renders.
 
 use std::collections::{HashMap, HashSet};
 
-use rl_blitz::{ChampionDamage, DamageShare};
+use rl_blitz::{ChampionDamage, DamageShare, SynergyStats};
 use rl_lcu::models::{ActionType, ChampSelectSession, MatchHistory};
 use rl_stats::{Role, Skill, TierGrade};
 
 use crate::builds::stats_role;
+use crate::planner::{champion_choice, position_role};
 
 // ---------------------------------------------------------------- mode
 
@@ -671,7 +673,45 @@ pub fn rank_candidates(
     scored
 }
 
-// ---------------------------------------------------------------- lists without a source yet
+// ---------------------------------------------------------------- synergies
+
+/// The allies whose synergies the local player needs: `(champion, role)`
+/// of each teammate with a champion and an assigned role other than
+/// `my_role`, in team order. Empty without a role (blind pick).
+pub fn synergy_allies(session: &ChampSelectSession, my_role: Option<Role>) -> Vec<(i64, Role)> {
+    let Some(my_role) = my_role else {
+        return Vec::new();
+    };
+    session
+        .my_team
+        .iter()
+        .filter(|p| p.cell_id != session.local_player_cell_id)
+        .filter_map(|p| {
+            let champion = champion_choice(session, p).champion_id;
+            let role = position_role(&p.assigned_position)?;
+            (champion > 0 && role != my_role).then_some((champion, role))
+        })
+        .collect()
+}
+
+/// Blitz.gg synergy rows as list entries: best synergy tier first, then
+/// the higher win rate. Rows without games are dropped.
+pub fn synergy_entries(rows: &[SynergyStats]) -> Vec<SynergyEntry> {
+    let mut rows: Vec<&SynergyStats> = rows.iter().filter(|r| r.games > 0).collect();
+    rows.sort_by(|a, b| {
+        a.tier
+            .unwrap_or(u8::MAX)
+            .cmp(&b.tier.unwrap_or(u8::MAX))
+            .then(b.win_rate.total_cmp(&a.win_rate))
+    });
+    rows.into_iter()
+        .map(|r| SynergyEntry {
+            champion_id: r.ally_id,
+            games: r.games,
+            win_rate: r.win_rate,
+        })
+        .collect()
+}
 
 /// A champion that does well with an ally's champion.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -692,6 +732,8 @@ pub struct SynergyList {
     /// Champions that pair well with it.
     pub entries: Vec<SynergyEntry>,
 }
+
+// ---------------------------------------------------------------- arena, no source yet
 
 /// An Arena champion row.
 #[derive(Debug, Clone, Copy, PartialEq)]

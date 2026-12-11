@@ -239,11 +239,9 @@ Engine and data:
 - In a summoner search, failed league entries, masteries or matches look like
   "no data". The UI cannot tell them apart.
 - Camp timers are per camp type, not per side (one Blue timer, not two).
-- Champ select has no "your turn" flag, and the UI cannot tell a rank that
-  has not loaded yet from an unranked player (`ChampSelectMember::rank` is
-  `None` for both).
-- The Ban button in champ select only shows a hint. There is no command to
-  hover a ban in the client.
+- Champ select has no matchup, one-trick or pro builds. Blitz.gg has the
+  data (`page_builds` with a `BuildFilter`, `pro_matches`), but champ
+  select only requests the default build variants.
 - Arena and other queues without Blitz.gg data get no Blitz.gg build.
 - `crates/engine/tests/settings.rs` uses fixed folder names under the target
   directory, so two overlapping test runs can fail `round_trip`,
@@ -307,9 +305,8 @@ In priority order:
 5. Add request ids to `Command::LoadChampionBuild` and
    `Command::LookupSummoner` and echo them in the events. Then remove the
    lookup serialization in `AppState`.
-6. Champ select: add a pick-turn flag, keep "rank not loaded" apart from
-   "unranked", and consider a user-clicked ban hover through the LCU
-   actions endpoint (only on a click, never automatic).
+6. Champ select: add matchup and one-trick build variants (Blitz.gg
+   `page_builds` with a `BuildFilter`) to the Builds tab.
 7. Report partial summoner search failures instead of showing empty data.
 8. Track camp timers per side.
 9. Give the settings tests unique temp folders.

@@ -194,6 +194,30 @@ impl RankView {
     }
 }
 
+/// What Riftlight knows about a champ select player's ranked solo standing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum MemberRank {
+    /// The lookup has not answered yet.
+    #[default]
+    Loading,
+    /// Looked up: the player has no ranked solo standing.
+    Unranked,
+    /// Looked up: the player's standing.
+    Ranked(RankView),
+    /// No standing to show: a hidden player, or the lookup failed.
+    Unknown,
+}
+
+impl MemberRank {
+    /// The standing, when the player is ranked.
+    pub fn ranked(&self) -> Option<&RankView> {
+        match self {
+            MemberRank::Ranked(rank) => Some(rank),
+            _ => None,
+        }
+    }
+}
+
 /// One player in champ select.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChampSelectMember {
@@ -209,8 +233,8 @@ pub struct ChampSelectMember {
     pub display_name: Option<String>,
     /// PUUID, empty for hidden players.
     pub puuid: String,
-    /// Ranked solo standing, `None` while unknown or unranked.
-    pub rank: Option<RankView>,
+    /// Ranked solo standing, or why there is none.
+    pub rank: MemberRank,
     /// Summoner spell keys (D, F). 0 when not chosen or hidden.
     pub spells: (u64, u64),
     /// True for the local player.
@@ -269,8 +293,9 @@ pub struct ChampSelectView {
     pub meta: Arc<SelectMeta>,
     /// The local player's recent games and masteries.
     pub local_insight: Option<Arc<PlayerInsight>>,
-    /// Champions that pair well with allied picks. Riftlight has no source
-    /// for these yet, so the engine leaves it empty.
+    /// Champions in the local lane that pair well with allied picks, one
+    /// list per ally with a champion and a role (Blitz.gg ranked solo data,
+    /// draft queues only).
     pub synergies: Vec<SynergyList>,
     /// Arena suggestions and build. No source yet; the engine leaves it
     /// empty.
@@ -282,8 +307,8 @@ pub struct ChampSelectView {
 pub struct PlayerCache {
     /// Display names.
     pub names: HashMap<String, String>,
-    /// Ranked solo standing; `None` means unranked (looked up already).
-    pub ranks: HashMap<String, Option<RankView>>,
+    /// Ranked solo standing of the players looked up already.
+    pub ranks: HashMap<String, MemberRank>,
     /// Recent games and masteries.
     pub insights: HashMap<String, Arc<PlayerInsight>>,
 }
@@ -318,7 +343,11 @@ impl ChampSelectView {
                 assigned_position: position_role(&p.assigned_position),
                 display_name,
                 puuid: p.puuid.clone(),
-                rank: players.ranks.get(&p.puuid).cloned().flatten(),
+                rank: if p.puuid.is_empty() {
+                    MemberRank::Unknown
+                } else {
+                    players.ranks.get(&p.puuid).cloned().unwrap_or_default()
+                },
                 spells: (p.spell1_id, p.spell2_id),
                 is_local: p.cell_id == session.local_player_cell_id && !session.is_spectating,
                 mastery: insight.and_then(|i| {

@@ -33,7 +33,7 @@ use rl_engine::champ_select::{
 use rl_engine::lcu::models::ChampSelectTrade;
 use rl_engine::planner::MyPick;
 use rl_engine::stats::{Role, TierGrade};
-use rl_engine::{ChampSelectMember, ChampSelectView, Settings};
+use rl_engine::{ChampSelectMember, ChampSelectView, MemberRank, Settings};
 
 use super::{CHAMPIONS, ME_TAG, MY_TEAM, NAMES, THEIR_TEAM, rank, role_build, sourced};
 use crate::views::champ_select::{BuildSort, Hover, Menu, PresetState, Tab};
@@ -276,8 +276,6 @@ fn classic(stage: Stage) -> ChampSelectView {
         rank("PLATINUM", "II", 42),
         rank("GOLD", "III", 17),
         rank("DIAMOND", "IV", 63),
-        rank("SILVER", "I", 88),
-        rank("GOLD", "III", 5),
     ];
     // Which allies picked, and how many enemies (in order).
     let (ally_picked, enemy_picks): (&[usize], usize) = match stage {
@@ -306,7 +304,12 @@ fn classic(stage: Stage) -> ChampSelectView {
                     if local { ME_TAG } else { "EUW" }
                 )),
                 puuid: format!("demo-puuid-{i}"),
-                rank: (i < 3).then(|| ranks[i].clone()),
+                // Three ranked players, one unranked, one still loading.
+                rank: match i {
+                    0..3 => MemberRank::Ranked(ranks[i].clone()),
+                    3 => MemberRank::Unranked,
+                    _ => MemberRank::Loading,
+                },
                 spells: spells(role),
                 is_local: local,
                 mastery: Some(if champion > 0 {
@@ -334,7 +337,7 @@ fn classic(stage: Stage) -> ChampSelectView {
                 assigned_position: matches!(stage, Stage::Builds | Stage::Stats).then_some(role),
                 display_name: (stage == Stage::Stats).then(|| NAMES[name].to_owned()),
                 puuid: String::new(),
-                rank: None,
+                rank: MemberRank::Unknown,
                 spells: (0, 0),
                 is_local: false,
                 mastery: (champion > 0).then_some([17, 3, 9, 21, 6][i]),
@@ -454,7 +457,11 @@ fn aram(mode: SelectMode, builds: bool) -> ChampSelectView {
                 if i == 4 { ME_TAG } else { "EUW" }
             )),
             puuid: format!("demo-puuid-aram-{i}"),
-            rank: (i % 2 == 1).then(|| rank("GOLD", ["IV", "III"][i / 3], 22)),
+            rank: if i % 2 == 1 {
+                MemberRank::Ranked(rank("GOLD", ["IV", "III"][i / 3], 22))
+            } else {
+                MemberRank::Unranked
+            },
             spells: (4, 32),
             is_local: i == 4,
             mastery: Some([4, 0, 7, 3, 0][i]),
@@ -470,7 +477,7 @@ fn aram(mode: SelectMode, builds: bool) -> ChampSelectView {
             assigned_position: None,
             display_name: None,
             puuid: String::new(),
-            rank: None,
+            rank: MemberRank::Unknown,
             spells: (0, 0),
             is_local: false,
             mastery: None,
@@ -550,7 +557,7 @@ fn arena(builds: bool) -> ChampSelectView {
             assigned_position: None,
             display_name: None,
             puuid: String::new(),
-            rank: None,
+            rank: MemberRank::Unknown,
             spells: (0, 0),
             is_local: i == 0,
             mastery: None,
@@ -566,7 +573,7 @@ fn arena(builds: bool) -> ChampSelectView {
             assigned_position: None,
             display_name: None,
             puuid: String::new(),
-            rank: None,
+            rank: MemberRank::Unknown,
             spells: (0, 0),
             is_local: false,
             mastery: None,
