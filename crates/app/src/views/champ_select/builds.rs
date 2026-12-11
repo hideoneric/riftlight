@@ -530,11 +530,7 @@ fn build_columns(
         // The shared rune page is 451px wide; the side column gives up room
         // so it stays on one row. Blitz.gg keystone options sit between the
         // title and the page; they only show the numbers here.
-        let keystone = extras
-            .keystones
-            .iter()
-            .position(|k| k.0 == build.runes.perks[0])
-            .unwrap_or(0);
+        let keystone = keystone_chip(&extras.keystones, &build.runes);
         let chips = (!extras.keystones.is_empty()).then(|| {
             keystone_chips(
                 PREFIX,
@@ -639,9 +635,36 @@ fn import_title(
         )
 }
 
+/// The keystone chip that matches `page`, else the first. One keystone can
+/// come with several secondary trees, so both must match.
+fn keystone_chip(keystones: &[(i64, i64, f64, u64)], page: &RunePage) -> usize {
+    keystones
+        .iter()
+        .position(|k| k.0 == page.perks[0] && (k.1 == 0 || k.1 == page.sub_style))
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keystone_chip_matches_the_secondary_tree() {
+        let chips = [
+            (8010, 8100, 0.52, 900),
+            (8010, 8400, 0.55, 300),
+            (8021, 0, 0.5, 100),
+        ];
+        let page = |keystone, sub_style| RunePage {
+            primary_style: 8000,
+            sub_style,
+            perks: [keystone, 0, 0, 0, 0, 0, 0, 0, 0],
+        };
+        assert_eq!(keystone_chip(&chips, &page(8010, 8100)), 0);
+        assert_eq!(keystone_chip(&chips, &page(8010, 8400)), 1);
+        assert_eq!(keystone_chip(&chips, &page(8021, 8200)), 2);
+        assert_eq!(keystone_chip(&chips, &page(9999, 8200)), 0);
+    }
 
     #[test]
     fn joins_words() {

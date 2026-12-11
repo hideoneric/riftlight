@@ -93,7 +93,6 @@ fn invalid_file_is_an_error() {
     assert!(Settings::load(&file).is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn keychain_key_is_not_written() {
     let file = temp_dir("keychain").join("settings.toml");

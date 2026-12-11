@@ -435,6 +435,15 @@ impl AppState {
                 self.ranked = Some(ranked);
             }
             EngineEvent::GameflowPhase(phase) => {
+                // The last game's summary shows until the next game starts.
+                if matches!(
+                    phase,
+                    GameflowPhase::ChampSelect
+                        | GameflowPhase::GameStart
+                        | GameflowPhase::InProgress
+                ) {
+                    self.end_of_game = None;
+                }
                 if phase != self.phase {
                     // Auto-navigation: the engine has no setting for this,
                     // so it always happens, once per phase change.

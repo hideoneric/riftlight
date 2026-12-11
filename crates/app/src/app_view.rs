@@ -1384,6 +1384,8 @@ impl Render for PageHost {
                 _ => {
                     let now = Instant::now();
                     self.waiting_since = Some((page, now));
+                    // A probe from an earlier wait says nothing about now.
+                    self.probe.set(None);
                     now
                 }
             };

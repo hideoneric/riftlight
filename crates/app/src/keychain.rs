@@ -38,6 +38,10 @@ pub fn load_at_startup(state: &Entity<AppState>, cx: &mut App) {
         cx.spawn(async move |cx| {
             let result = task.await;
             let _ = state.update(cx, |state, cx| match result {
+                // The user saved or removed a key while the keychain was
+                // being read: theirs wins.
+                _ if !state.settings.api_key_in_keychain
+                    || state.settings.riot_api_key.is_some() => {}
                 Ok(Some(key)) => state.update_settings(|s| s.riot_api_key = Some(ApiKey(key)), cx),
                 Ok(None) => {
                     state.notify_user(
