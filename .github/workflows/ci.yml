@@ -64,7 +64,7 @@ jobs:
       # Builds take about 40% less time and the cache is smaller.
       - name: Use unoptimized builds without debug info
         shell: bash
-        run: |
+        run: &fast-profile |
           cat >> "${CARGO_HOME:-$HOME/.cargo}/config.toml" <<'EOF'
           [profile.dev]
           opt-level = 0
@@ -101,6 +101,11 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy
           rustup default stable
+
+      # Build scripts and proc macros are still compiled in check mode.
+      - name: Use unoptimized builds without debug info
+        shell: bash
+        run: *fast-profile
 
       - uses: Swatinem/rust-cache@v2
 
