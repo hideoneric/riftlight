@@ -1,0 +1,62 @@
+# Builds Riftlight.app for Intel Macs and uploads it as a zip. GitHub's Mac
+# runners have Apple Silicon, so the build cross-compiles for x86_64.
+# Runs by hand (Actions, "macOS build", "Run workflow") and on version
+# tags. The app is not signed with an Apple Developer ID, so macOS asks
+# before the first start (see README, "macOS build").
+name: macOS build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    env:
+      # Oldest macOS the app starts on.
+      MACOSX_DEPLOYMENT_TARGET: "10.15"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-apple-darwin
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build for Intel
+        run: cargo build --release --locked -p riftlight --target x86_64-apple-darwin
+
+      - name: Bundle Riftlight.app
+        run: |
+          version=$(cargo pkgid -p riftlight | sed 's/.*[#@]//')
+          app=dist/Riftlight.app
+          mkdir -p "$app/Contents/MacOS"
+          cp target/x86_64-apple-darwin/release/riftlight "$app/Contents/MacOS/riftlight"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Riftlight</string>
+            <key>CFBundleDisplayName</key><string>Riftlight</string>
+            <key>CFBundleIdentifier</key><string>gg.riftlight.Riftlight</string>
+            <key>CFBundleExecutable</key><string>riftlight</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET}</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          # Ad-hoc signature, so macOS offers "Open Anyway" for the bundle.
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" dist/Riftlight-macos-intel.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Riftlight-macos-intel
+          path: dist/Riftlight-macos-intel.zip

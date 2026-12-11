@@ -30,7 +30,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | --- | --- | --- | --- |
 | Build panel (runes, spells, items, skill order) | Built | Blitz.gg (default), local stats, or your overrides | Per-part auto-import toggles next to each section |
 | Build variants (playstyles) | Built | Blitz.gg | Best, Win Rate and Common order; clicking a variant shows and imports it |
-| Teammate names and ranks | Built | LCU summoner and ranked endpoints | Enemies stay hidden until the client reveals them |
+| Teammate names and ranks | Built | LCU summoner and ranked endpoints | Enemies stay hidden until the client reveals them; cards show "Unranked" and a loading placeholder apart |
 | Player cards: mastery, recent record, most played | Built | LCU match history per player, Riot API masteries (needs a key) | Mastery shows "0" without masteries for the champion |
 | Bans and picks tier lists with champion popups | Built | Tier list of the chosen role; WR change from Blitz.gg | Click bans or picks through the LCU |
 | Ban and pick suggestions with weights | Built | Tier list, Blitz.gg counters and damage, your masteries and recent games | Seven presets, locks, counter balance, mastery floor |
@@ -39,7 +39,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Lock in button | Built | LCU champ select actions | Shows while your turn runs and a champion is hovered |
 | Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
 | ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
-| Synergy lists | Partial | None yet | Layout built; the engine sends no synergy data, so the lists stay hidden |
+| Synergy lists | Built | Blitz.gg `champion_synergies_stats_unlimited` | One list per ally with a champion and a role, outside the ban turn of draft queues; uses ranked solo data; needs Blitz.gg as the build source |
 | Arena suggestions and build | Partial | None yet | Layout built and shown in demo mode; live Arena shows an empty state |
 | Matchup, one-trick and pro builds | Not built | None | Premium on Blitz.gg; no source wired in |
 
@@ -79,7 +79,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | --- | --- | --- | --- |
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats, last 20 games (each loaded in full) | Overview, Champion Pool and LP History tabs; champion performance, queues, recently played with and ARAM Mayhem cards come from those 20 games |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
-| Match details after a game | Built | LCU end of game stats, then the game from match history (Riot API as fallback) | When the end of game stats arrive, Match Details opens for that game; never seen with real data; demo mode shows it with `RIFTLIGHT_PAGE=end_of_game` |
+| End of game summary | Built | LCU end of game stats | Never seen with real data; demo mode does not include it |
 | Summoner search (any player) | Built | Riot API with your key | Same profile layout as your own, with 10 matches; no masteries |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
@@ -92,6 +92,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Live Game page: team damage, player cards (rank, W/L, mastery, champion win rate and KDA, premades), build panel | Built | LCU gameflow session, ranked stats, mastery, match history; Riot API fallback (spectator-v5, league-v4, champion-mastery-v4); Blitz.gg damage and builds | Summoner's Rift, ARAM and Arena layouts |
+| "Live Game" banner with a Return to game button on other pages during a game | Built | LCU gameflow phase | |
 | Arena item and augment tiers | Partial | None yet | Layout and demo data only; no public source for Arena tiers was found |
 | Loading screen overlay | Built | Same as the Live Game page | Lane matchup win rates show "--" until a source is wired; "Click to Hide" instead of a Space hotkey |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |
@@ -103,7 +104,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment tier overlay (Arena, ARAM Mayhem) | Partial | None yet | Offers are not in the API; demo data only |
-| Overlay windows | Partial | Same as above | One small window per widget. gpui has no click-through windows; Wayland cannot keep them on top or place them |
+| Overlay windows | Partial | Same as above | One small window per widget, kept on top (`WS_EX_TOPMOST` on Windows). The game must run Borderless or Windowed. gpui has no click-through windows |
 
 ## App
 

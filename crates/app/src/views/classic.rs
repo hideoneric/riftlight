@@ -101,10 +101,14 @@ const DEMO_QUINT: i64 = 775337;
 
 impl Render for ClassicPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab = match self.state.read(cx).page {
-            Page::Classic(tab) => tab,
-            _ => ClassicTab::Champions,
-        };
+        let tab = self
+            .state
+            .read(cx)
+            .route(|p| match p {
+                Page::Classic(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(ClassicTab::Champions);
         let state = self.state.read(cx);
         let patch = state
             .patch()

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, Entity, EventEmitter, ScrollHandle};
+use gpui::{App, Context, Entity, EventEmitter, Pixels, Point, ScrollHandle, point, px};
 use rl_engine::blitz::{MetaQuery, MetaStats, RankFilter, StatsRegion};
 use rl_engine::ddragon::{ChampionDetail, ImageKind, StaticData};
 use rl_engine::lcu::GameflowPhase;
@@ -134,12 +134,7 @@ pub enum PartState {
 /// The match shown on the match details page.
 #[derive(Debug, Clone, Default)]
 pub struct MatchState {
-    /// Platform of the requested game, such as `EUW1`.
-    pub platform: String,
-    /// Id of the requested game.
-    pub game_id: u64,
     /// The game as the profile listed it (shown while details load).
-    /// `None` when the page was opened from end of game stats.
     pub game: Option<MatchView>,
     /// PUUID of the player the page is about.
     pub puuid: String,
@@ -219,14 +214,26 @@ pub struct OverlayUi {
     pub unlocked: bool,
 }
 
+/// How long a requested image counts as still loading (see
+/// [`AppState::image`]).
+const IMAGE_WAIT: Duration = Duration::from_secs(2);
+
 /// Everything the views show. Fields are public for reading; change them
 /// only through the methods so requests and navigation stay consistent.
 pub struct AppState {
     /// Handle for sending commands to the engine.
     pub commands: Commands,
 
-    /// Page shown in the main window.
+    /// The page the user went to. Navigation changes it right away.
     pub page: Page,
+    /// The page on screen. When `page` needs another page view, the root
+    /// view keeps this one on screen and draws `page` hidden until it shows
+    /// no loading placeholders (for at most two seconds), then calls
+    /// [`AppState::show_page`]. Pages read their tab with
+    /// [`AppState::route`].
+    pub shown: Page,
+    /// Scroll offset to apply when `page` goes on screen.
+    next_offset: Option<Point<Pixels>>,
     /// Dialog drawn over the page, if any.
     pub modal: Option<Modal>,
     /// Scroll position of the page area in the main window. Pages that
@@ -239,8 +246,9 @@ pub struct AppState {
     pub recent_profiles: Vec<RecentProfile>,
     /// Champions opened this session, newest first.
     pub recent_champions: Vec<i64>,
-    back: Vec<Page>,
-    forward: Vec<Page>,
+    /// Earlier and later pages with the scroll offset they had.
+    back: Vec<(Page, Point<Pixels>)>,
+    forward: Vec<(Page, Point<Pixels>)>,
 
     /// League Client connection.
     pub connection: ConnectionState,
@@ -264,9 +272,6 @@ pub struct AppState {
     pub benchmarks: HashMap<BenchmarkKey, BenchmarkState>,
     /// End of game stats of the last game.
     pub end_of_game: Option<Box<EogStatsBlock>>,
-    /// Game id whose match details the end of game stats opened, so stats
-    /// sent again for that game do not navigate again.
-    end_of_game_opened: u64,
     /// Live game data, objective timers and manual camp timers while a game
     /// runs.
     pub live_game: Option<LiveGameSnapshot>,
@@ -324,7 +329,7 @@ pub struct AppState {
     images: HashMap<ImageKey, PathBuf>,
     // Requests already sent. A `RefCell` so the image helpers work from
     // `&self` inside `render`, where views only have a shared borrow.
-    requested_images: RefCell<HashSet<ImageKey>>,
+    requested_images: RefCell<HashMap<ImageKey, Instant>>,
     /// League Classic data, augments and articles.
     pub content: crate::content::ContentStore,
 }
@@ -336,6 +341,8 @@ impl AppState {
         let mut state = AppState {
             commands,
             page: Page::HOME,
+            shown: Page::HOME,
+            next_offset: None,
             modal: None,
             page_scroll: ScrollHandle::new(),
             profile_looked_up: false,
@@ -354,7 +361,6 @@ impl AppState {
             selected_match: MatchState::default(),
             benchmarks: HashMap::new(),
             end_of_game: None,
-            end_of_game_opened: 0,
             live_game: None,
             live_roster: None,
             live_build: (None, None),
@@ -378,7 +384,7 @@ impl AppState {
             notifications: VecDeque::new(),
             next_toast_id: 0,
             images: HashMap::new(),
-            requested_images: RefCell::new(HashSet::new()),
+            requested_images: RefCell::new(HashMap::new()),
             content: Default::default(),
         };
         for note in startup_notes {
@@ -429,6 +435,15 @@ impl AppState {
                 self.ranked = Some(ranked);
             }
             EngineEvent::GameflowPhase(phase) => {
+                // The last game's summary shows until the next game starts.
+                if matches!(
+                    phase,
+                    GameflowPhase::ChampSelect
+                        | GameflowPhase::GameStart
+                        | GameflowPhase::InProgress
+                ) {
+                    self.end_of_game = None;
+                }
                 if phase != self.phase {
                     // Auto-navigation: the engine has no setting for this,
                     // so it always happens, once per phase change.
@@ -439,7 +454,22 @@ impl AppState {
                                 cx.activate(true);
                             }
                         }
-                        GameflowPhase::InProgress => self.navigate(Page::LiveGame, cx),
+                        // The Live Game page shows the game, then its
+                        // summary.
+                        GameflowPhase::InProgress | GameflowPhase::EndOfGame => {
+                            self.navigate(Page::LiveGame, cx)
+                        }
+                        // A dodge or a cancelled draft goes back to the lobby
+                        // or to matchmaking.
+                        GameflowPhase::None
+                        | GameflowPhase::Lobby
+                        | GameflowPhase::Matchmaking
+                        | GameflowPhase::ReadyCheck
+                        | GameflowPhase::CheckedIntoTournament
+                            if self.phase == GameflowPhase::ChampSelect =>
+                        {
+                            self.leave_champ_select();
+                        }
                         _ => {}
                     }
                 }
@@ -450,12 +480,10 @@ impl AppState {
                 self.import_toast(&report);
                 self.last_import = Some(report);
             }
-            EngineEvent::Profile(profile) => {
-                self.retry_match_from(&profile);
-                self.profile = Some(profile);
-            }
+            EngineEvent::Profile(profile) => self.profile = Some(profile),
             EngineEvent::MatchDetail { game_id, result } => {
-                if self.selected_match.game_id == game_id {
+                let current = self.selected_match.game.as_ref().map(|g| g.game_id);
+                if current == Some(game_id) {
                     self.selected_match.loading = false;
                     self.selected_match.detail = Some(result);
                 }
@@ -467,10 +495,7 @@ impl AppState {
                 };
                 self.benchmarks.insert(key, state);
             }
-            EngineEvent::EndOfGame(eog) => {
-                self.open_end_of_game(&eog, cx);
-                self.end_of_game = Some(eog);
-            }
+            EngineEvent::EndOfGame(eog) => self.end_of_game = Some(eog),
             EngineEvent::LiveRoster(roster) => self.live_roster = roster,
             EngineEvent::StaticDataReady(data) => {
                 let version_changed = self
@@ -586,10 +611,75 @@ impl AppState {
         if page == self.page {
             return;
         }
-        self.back.push(self.page);
+        self.back.push((self.page, self.page_offset()));
         self.forward.clear();
-        self.page = page;
+        // Tabs of one page keep the scroll position; a new page starts at
+        // the top.
+        let offset = (!page.same_view(self.page)).then(|| point(px(0.), px(0.)));
+        self.set_page(page, offset);
         cx.notify();
+    }
+
+    /// After a draft ended without a game, leaves the Champion Select page
+    /// for the page shown before it, so the empty "Not in champion select"
+    /// page does not stay on screen. The caller notifies.
+    fn leave_champ_select(&mut self) {
+        if self.page != Page::ChampSelect {
+            return;
+        }
+        let (page, offset) = std::iter::from_fn(|| self.back.pop())
+            .find(|&(page, _)| page != Page::ChampSelect)
+            .unwrap_or((Page::HOME, point(px(0.), px(0.))));
+        self.set_page(page, Some(offset));
+    }
+
+    /// The route of a page view: `pick` applied to the page on screen,
+    /// else to the page the user went to. Inside the hidden copy of the next
+    /// page (`components::drawing_hidden`) the order is reversed. While the
+    /// next page or tab loads hidden, both are drawn, and each copy finds
+    /// its own tab this way; click handlers see the tab on screen.
+    pub fn route<T>(&self, pick: impl Fn(Page) -> Option<T>) -> Option<T> {
+        let (first, second) = if crate::components::drawing_hidden() {
+            (self.page, self.shown)
+        } else {
+            (self.shown, self.page)
+        };
+        pick(first).or_else(|| pick(second))
+    }
+
+    /// Puts the page the user went to on screen, if it is still `page`.
+    pub fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page == page && self.shown != page {
+            self.shown = page;
+            if let Some(offset) = self.next_offset.take() {
+                self.page_scroll.set_offset(offset);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Sets `page`. Unless it is the page on screen, it waits for
+    /// [`AppState::show_page`], also when it is only another tab. `offset`
+    /// is the scroll position to show it at; `None` keeps the current one.
+    fn set_page(&mut self, page: Page, offset: Option<Point<Pixels>>) {
+        self.page = page;
+        if page == self.shown {
+            self.next_offset = None;
+            if let Some(offset) = offset {
+                self.page_scroll.set_offset(offset);
+            }
+        } else {
+            self.next_offset = offset;
+        }
+    }
+
+    /// Scroll offset of `page`: the drawn one, or the one it will show at.
+    fn page_offset(&self) -> Point<Pixels> {
+        if self.page == self.shown {
+            self.page_scroll.offset()
+        } else {
+            self.next_offset.unwrap_or_default()
+        }
     }
 
     /// Opens a dialog over the page, or closes it with `None`.
@@ -630,18 +720,18 @@ impl AppState {
 
     /// Goes to the previous page.
     pub fn go_back(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.back.pop() {
-            self.forward.push(self.page);
-            self.page = page;
+        if let Some((page, offset)) = self.back.pop() {
+            self.forward.push((self.page, self.page_offset()));
+            self.set_page(page, Some(offset));
             cx.notify();
         }
     }
 
     /// Goes to the next page after [`AppState::go_back`].
     pub fn go_forward(&mut self, cx: &mut Context<Self>) {
-        if let Some(page) = self.forward.pop() {
-            self.back.push(self.page);
-            self.page = page;
+        if let Some((page, offset)) = self.forward.pop() {
+            self.back.push((self.page, self.page_offset()));
+            self.set_page(page, Some(offset));
             cx.notify();
         }
     }
@@ -725,118 +815,38 @@ impl AppState {
     /// Opens the match details page for `game`, about the player `puuid`,
     /// and loads the details.
     pub fn open_match(&mut self, game: &MatchView, puuid: &str, cx: &mut Context<Self>) {
-        self.request_match(&game.platform, game.game_id, puuid, Some(game.clone()));
+        let same = self
+            .selected_match
+            .game
+            .as_ref()
+            .is_some_and(|g| g.game_id == game.game_id)
+            && self.selected_match.puuid == puuid;
+        if !same || matches!(self.selected_match.detail, Some(Err(_))) {
+            self.selected_match = MatchState {
+                game: Some(game.clone()),
+                puuid: puuid.to_owned(),
+                loading: true,
+                detail: None,
+            };
+            self.commands.send(Command::LoadMatch {
+                platform: game.platform.clone(),
+                game_id: game.game_id,
+                puuid: puuid.to_owned(),
+            });
+        }
         self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
         cx.notify();
     }
 
-    /// Opens the match details page for the game the end of game stats
-    /// describe, about the logged-in player. Runs once per game, and only
-    /// while the client is after a game, so late stats do not pull the user
-    /// out of the next champ select.
-    fn open_end_of_game(&mut self, eog: &EogStatsBlock, cx: &mut Context<Self>) {
-        let after_game = matches!(
-            self.phase,
-            GameflowPhase::WaitingForStats | GameflowPhase::PreEndOfGame | GameflowPhase::EndOfGame
-        );
-        if !after_game || eog.game_id == 0 || self.end_of_game_opened == eog.game_id {
-            return;
-        }
-        let puuid = eog
-            .local_player
-            .as_ref()
-            .map(|p| p.puuid.clone())
-            .filter(|p| !p.is_empty())
-            .or_else(|| self.summoner.as_ref().map(|s| s.puuid.clone()));
-        let Some(puuid) = puuid else {
-            return;
-        };
-        // The logged-in player's games are on the platform of their profile.
-        let platform = self.profile.as_ref().map_or_else(
-            || self.settings.platform.as_str().to_owned(),
-            |p| p.platform.clone(),
-        );
-        let game = self
-            .profile
-            .as_ref()
-            .and_then(|p| p.matches.iter().find(|m| m.game_id == eog.game_id))
-            .cloned();
-        self.request_match(&platform, eog.game_id, &puuid, game);
-        self.end_of_game_opened = eog.game_id;
-        self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
-    }
-
-    /// Fills in the selected game from a new own profile, and loads its
-    /// details again if they failed. Right after a game the match history
-    /// may not have the game yet, so the load that the end of game stats
-    /// started can fail until the history refresh lists it.
-    fn retry_match_from(&mut self, profile: &ProfileView) {
-        let selected = &mut self.selected_match;
-        if selected.puuid != profile.puuid {
-            return;
-        }
-        let Some(game) = profile
-            .matches
-            .iter()
-            .find(|m| m.game_id == selected.game_id)
-        else {
-            return;
-        };
-        if selected.game.is_none() {
-            selected.game = Some(game.clone());
-        }
-        if matches!(selected.detail, Some(Err(_))) {
-            selected.detail = None;
-            selected.loading = true;
+    /// Loads the selected match again (after a failure).
+    pub fn reload_match(&mut self, cx: &mut Context<Self>) {
+        if let Some(game) = self.selected_match.game.clone() {
+            self.selected_match.detail = None;
+            self.selected_match.loading = true;
             self.commands.send(Command::LoadMatch {
                 platform: game.platform.clone(),
                 game_id: game.game_id,
-                puuid: profile.puuid.clone(),
-            });
-        }
-    }
-
-    /// Selects a game and loads its details, unless they are loaded or
-    /// loading already.
-    fn request_match(
-        &mut self,
-        platform: &str,
-        game_id: u64,
-        puuid: &str,
-        game: Option<MatchView>,
-    ) {
-        let same = self.selected_match.game_id == game_id && self.selected_match.puuid == puuid;
-        if same && !matches!(self.selected_match.detail, Some(Err(_))) {
-            if self.selected_match.game.is_none() {
-                self.selected_match.game = game;
-            }
-            return;
-        }
-        self.selected_match = MatchState {
-            platform: platform.to_owned(),
-            game_id,
-            game,
-            puuid: puuid.to_owned(),
-            loading: true,
-            detail: None,
-        };
-        self.commands.send(Command::LoadMatch {
-            platform: platform.to_owned(),
-            game_id,
-            puuid: puuid.to_owned(),
-        });
-    }
-
-    /// Loads the selected match again (after a failure).
-    pub fn reload_match(&mut self, cx: &mut Context<Self>) {
-        let selected = &mut self.selected_match;
-        if selected.game_id != 0 {
-            selected.detail = None;
-            selected.loading = true;
-            self.commands.send(Command::LoadMatch {
-                platform: selected.platform.clone(),
-                game_id: selected.game_id,
-                puuid: selected.puuid.clone(),
+                puuid: self.selected_match.puuid.clone(),
             });
             cx.notify();
         }
@@ -963,27 +973,8 @@ impl AppState {
     }
 
     fn import_toast(&mut self, report: &ImportReport) {
-        let mut parts = Vec::new();
-        if report.runes {
-            parts.push("runes");
-        }
-        if report.items {
-            parts.push("items");
-        }
-        if report.spells {
-            parts.push("spells");
-        }
-        let who = if report.champion_name.is_empty() {
-            "the build".to_owned()
-        } else {
-            report.champion_name.clone()
-        };
-        if !parts.is_empty() {
-            self.push_toast(
-                NotificationLevel::Info,
-                format!("Imported {} for {who}", parts.join(", ")),
-            );
-        }
+        // A successful import shows in the Builds tab's import row. A toast
+        // for every import popped up each time the runes or spells changed.
         for problem in &report.problems {
             self.push_toast(NotificationLevel::Warning, problem.clone());
         }
@@ -1011,6 +1002,12 @@ impl AppState {
             self.phase,
             GameflowPhase::GameStart | GameflowPhase::InProgress | GameflowPhase::Reconnect
         )
+    }
+
+    /// True when the "Live Game" return banner shows: a game runs and the
+    /// Live Game page is not on screen.
+    pub fn shows_live_banner(&self) -> bool {
+        self.in_game() && self.shown != Page::LiveGame
     }
 
     /// True when connected to the League Client.
@@ -1088,11 +1085,23 @@ impl AppState {
         if let Some(path) = self.images.get(&key) {
             return Some(path.clone());
         }
-        if self.static_data.is_some() && self.requested_images.borrow_mut().insert(key) {
-            self.commands.send(Command::FetchImage {
-                kind,
-                name: name.to_owned(),
-            });
+        if self.static_data.is_some() {
+            let mut requested = self.requested_images.borrow_mut();
+            match requested.get(&key) {
+                None => {
+                    requested.insert(key, Instant::now());
+                    self.commands.send(Command::FetchImage {
+                        kind,
+                        name: name.to_owned(),
+                    });
+                    crate::components::note_loading();
+                }
+                // A new page waits for its images to arrive. The engine
+                // sends nothing for an image it cannot get, so after two
+                // seconds the image counts as missing.
+                Some(at) if at.elapsed() < IMAGE_WAIT => crate::components::note_loading(),
+                Some(_) => {}
+            }
         }
         None
     }
@@ -1274,6 +1283,31 @@ impl EngineBridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_champ_select_returns_to_the_page_before() {
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut state = AppState::new(Settings::default(), Commands::new(sender), Vec::new());
+        let top = point(px(0.), px(0.));
+        state.back = vec![
+            (Page::HOME, top),
+            (Page::LiveGame, top),
+            (Page::ChampSelect, top),
+        ];
+        state.page = Page::ChampSelect;
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::LiveGame);
+
+        state.page = Page::ChampSelect;
+        state.back.clear();
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::HOME);
+
+        // Another page stays where it is.
+        state.page = Page::LiveGame;
+        state.leave_champ_select();
+        assert_eq!(state.page, Page::LiveGame);
+    }
 
     fn view(champion_id: i64, role: Option<Role>) -> ChampionBuildView {
         ChampionBuildView {

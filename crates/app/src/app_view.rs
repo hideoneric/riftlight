@@ -12,20 +12,35 @@
 //!                   Tier List, League Classic, ARAM Mayhem, New Dawn, Arena,
 //!                   Articles, Overlays, Settings). Menus open on hover.
 //!   content   scrolls; the page is centered at theme::PAGE_MAX_WIDTH
+//! live banner bottom center while a game runs and another page is open
 //! dialogs     over everything, with a dark backdrop (views::dialogs)
 //! toasts      bottom right
 //! ```
 //! The search field in the title bar opens the search dialog; Ctrl K (Cmd
-//! K on macOS) opens it from anywhere and Escape closes any dialog.
+//! K on macOS) opens it from anywhere and Escape closes any dialog. The
+//! root holds keyboard focus whenever nothing inside it does, because gpui
+//! sends key bindings only along the path to the focused element. The
+//! mouse's back and forward buttons move through the page history.
 //!
 //! The root view also opens and closes the overlay window when "overlay
 //! enabled" and "in a game" change.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use gpui::{
-    AnyElement, AnyView, Context, Decorations, Entity, IntoElement, KeyBinding, MouseButton,
-    Render, SharedString, StyleRefinement, Subscription, Window, actions, deferred, div,
-    image_cache, linear_color_stop, linear_gradient, prelude::*, px, retain_all,
+    Animation, AnimationExt, AnyElement, AnyImageCache, AnyView, App, Context, Decorations,
+    DispatchPhase, Element, ElementId, Entity, FocusHandle, GlobalElementId, ImageCache,
+    ImageCacheError, ImageCacheProvider, InspectorElementId, IntoElement, KeyBinding, LayoutId,
+    MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
+    RetainAllImageCache, ScrollDelta, ScrollWheelEvent, SharedString, StyleRefinement,
+    Subscription, Visibility, Window, WindowControlArea, actions, canvas, deferred, div,
+    image_cache, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
+
+use rl_engine::lcu::GameflowPhase;
 
 use crate::assets::icons;
 use crate::components::{
@@ -253,6 +268,24 @@ fn nav_owner(page: Page, modal: Option<Modal>) -> Option<usize> {
     })
 }
 
+/// The nav entry that leads back to a running draft or game, if any.
+fn live_entry(state: &AppState) -> Option<(&'static str, Page)> {
+    if state.in_game() || state.live_game.is_some() || state.live_roster.is_some() {
+        Some(("Live Game", Page::LiveGame))
+    } else if state.champ_select.is_some() {
+        Some(("Champ Select", Page::ChampSelect))
+    } else if state.end_of_game.is_some()
+        && matches!(
+            state.phase,
+            GameflowPhase::WaitingForStats | GameflowPhase::PreEndOfGame | GameflowPhase::EndOfGame
+        )
+    {
+        Some(("Post Game", Page::LiveGame))
+    } else {
+        None
+    }
+}
+
 /// Height of a menu row.
 const MENU_ROW_HEIGHT: f32 = 33.5;
 /// Version shown next to the wordmark.
@@ -274,12 +307,16 @@ pub struct AppView {
     profiles_open: bool,
     /// Game switcher (behind the game badge) is open.
     games_open: bool,
+    /// Keyboard focus of the root, so Ctrl K and Escape always arrive.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AppView {
     /// Creates the root view and every page.
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus);
         cx.bind_keys([
             KeyBinding::new("secondary-k", OpenSearch, None),
             KeyBinding::new("escape", CloseDialog, None),
@@ -314,6 +351,7 @@ impl AppView {
             menu_hover: None,
             profiles_open,
             games_open,
+            focus,
             _subscriptions: vec![observe, live, search_events],
         }
     }
@@ -343,21 +381,30 @@ impl AppView {
     fn title_bar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let (can_back, can_forward) = (state.can_go_back(), state.can_go_forward());
+        // On Windows gpui hides the system title bar but reports server
+        // decorations, so the window controls are drawn there too. Windows
+        // moves the window and runs the controls itself through their
+        // `window_control_area`; Linux needs `start_window_move`.
         let client_decorations = matches!(window.window_decorations(), Decorations::Client { .. });
+        let own_controls = client_decorations || cfg!(target_os = "windows");
         let back_state = self.state.clone();
         let forward_state = self.state.clone();
         let refresh_commands = state.commands.clone();
 
         let drag_area = move || {
-            div().flex_1().h_full().when(client_decorations, |d| {
-                d.on_mouse_down(MouseButton::Left, |e, window, _| {
-                    if e.click_count >= 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
+            div()
+                .flex_1()
+                .h_full()
+                .window_control_area(WindowControlArea::Drag)
+                .when(client_decorations, |d| {
+                    d.on_mouse_down(MouseButton::Left, |e, window, _| {
+                        if e.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
                 })
-            })
         };
 
         let search_field = div()
@@ -523,16 +570,23 @@ impl AppView {
                         ),
                     )
                     .child(drag_area())
-                    .when(client_decorations, |bar| {
-                        bar.child(window_control("win-min", icons::MINIMIZE, |w| {
-                            w.minimize_window()
-                        }))
-                        .child(window_control("win-max", icons::MAXIMIZE, |w| {
-                            w.zoom_window()
-                        }))
+                    .when(own_controls, |bar| {
+                        bar.child(window_control(
+                            "win-min",
+                            icons::MINIMIZE,
+                            WindowControlArea::Min,
+                            |w| w.minimize_window(),
+                        ))
+                        .child(window_control(
+                            "win-max",
+                            icons::MAXIMIZE,
+                            WindowControlArea::Max,
+                            |w| w.zoom_window(),
+                        ))
                         .child(window_control(
                             "win-close",
                             icons::CLOSE_THIN,
+                            WindowControlArea::Close,
                             |w| w.remove_window(),
                         ))
                     }),
@@ -547,6 +601,8 @@ impl AppView {
         let open = self.nav_hover.or(self.menu_hover);
         let connected = state.connected();
         let overlay_on = state.settings.overlay.enabled;
+        let page_now = state.page;
+        let live = live_entry(state);
 
         let game_badge = div()
             .id("nav-game")
@@ -631,6 +687,34 @@ impl AppView {
             .child(div().flex_none().w(px(12.)))
             .child(self.profile_switcher(cx))
             .child(div().flex_none().w(px(8.)));
+
+        if let Some((label, target)) = live {
+            let current = page_now == target;
+            row = row.child(
+                div()
+                    .id("nav-live")
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(12.))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| this.go(Target::Page(target), cx)))
+                    .child(div().size(px(7.)).rounded_full().bg(theme::ONLINE))
+                    .child(
+                        div()
+                            .text_size(theme::NAV)
+                            .font_weight(if current {
+                                theme::SEMIBOLD
+                            } else {
+                                theme::MEDIUM
+                            })
+                            .text_color(if current { theme::TEXT } else { theme::ONLINE })
+                            .child(label),
+                    ),
+            );
+        }
 
         for (index, entry) in NAV.iter().enumerate() {
             let current = owner == Some(index);
@@ -970,13 +1054,19 @@ fn title_button(
 }
 
 /// A minimize, maximize or close button at the right end of the title bar.
+///
+/// Windows runs `area` itself. gpui skips that when an element handles the
+/// mouse down, and its `zoom_window` there can only maximize, so on Windows
+/// the button has no click handler. Other platforms call `action`.
 fn window_control(
     id: &'static str,
     icon_path: &'static str,
+    area: WindowControlArea,
     action: fn(&mut Window),
 ) -> impl IntoElement {
-    div()
+    let control = div()
         .id(id)
+        .window_control_area(area)
         .w(px(36.))
         .h_full()
         .flex()
@@ -984,9 +1074,14 @@ fn window_control(
         .justify_center()
         .cursor_pointer()
         .hover(|s| s.bg(theme::SHADE6))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, _| action(window))
-        .child(icon(icon_path, px(10.), theme::alpha(theme::SHADE2, 0.6)))
+        .child(icon(icon_path, px(10.), theme::alpha(theme::SHADE2, 0.6)));
+    if cfg!(target_os = "windows") {
+        control
+    } else {
+        control
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, window, _| action(window))
+    }
 }
 
 /// A key chip ("Ctrl", "K") inside the search field.
@@ -1006,10 +1101,14 @@ fn key_chip(text: &'static str) -> impl IntoElement {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (page, modal) = {
+        let (page, modal, show_banner) = {
             let s = self.state.read(cx);
-            (s.page, s.modal)
+            (s.page, s.modal, s.shows_live_banner())
         };
+        // A closed dialog or a page change can drop the focused element.
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus);
+        }
         // Cached: a frame that only changes the title bar, nav row, menus,
         // dialogs or toasts reuses the page's last layout and paint. The
         // page still re-renders when it or the host is notified.
@@ -1027,13 +1126,22 @@ impl Render for AppView {
             .text_size(theme::BODY)
             .text_color(theme::TEXT)
             .bg(theme::SHADE9)
+            .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| this.open_search(window, cx)))
             .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
                 this.profiles_open = false;
                 this.games_open = false;
                 this.state.update(cx, |s, cx| s.set_modal(None, cx));
-                window.blur();
+                window.focus(&this.focus);
             }))
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.go_back(cx))),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.go_forward(cx))),
+            )
             .child(
                 div()
                     .flex()
@@ -1058,28 +1166,161 @@ impl Render for AppView {
                     })
                     .child(page_view),
             )
+            .when(show_banner, |d| d.child(live_banner(cx)))
             .children(dialog)
-            .child(toast_stack(&self.state, cx))
+            // Toasts sit above the banner so they never cover its button.
+            .child(toast_stack(&self.state, cx).when(show_banner, |d| {
+                d.bottom(theme::SPACE_4 + LIVE_BANNER_HEIGHT + theme::SPACE_2)
+            }))
     }
+}
+
+/// Height of the live game banner.
+const LIVE_BANNER_HEIGHT: Pixels = px(64.);
+
+/// The "Live Game" banner at the bottom of the window. It shows while a game
+/// runs and another page is open, and its button opens the Live Game page.
+fn live_banner(cx: &mut Context<AppView>) -> impl IntoElement {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom(theme::SPACE_4)
+        .px(theme::SPACE_4)
+        .flex()
+        .justify_center()
+        .child(
+            div()
+                .id("live-banner")
+                // Clicks stop here; the wheel still scrolls the page.
+                .block_mouse_except_scroll()
+                .w_full()
+                .max_w(px(668.))
+                .h(LIVE_BANNER_HEIGHT)
+                .flex()
+                .items_center()
+                .gap(theme::SPACE_3)
+                .pl(px(20.))
+                .pr(theme::SPACE_4)
+                .bg(theme::SHADE6)
+                .border_1()
+                .border_color(theme::SHADE5)
+                .rounded(theme::RADIUS_CARD)
+                .shadow_lg()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(40.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SMALL)
+                        .bg(theme::ACCENT)
+                        .child(icon(
+                            crate::components::league_icon(),
+                            px(28.),
+                            theme::SHADE10,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .text_size(theme::SECTION)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(theme::TEXT)
+                                .child("Live Game"),
+                        )
+                        .child(
+                            div()
+                                .text_size(theme::META)
+                                .font_weight(theme::MEDIUM)
+                                .text_color(theme::SHADE1)
+                                .child(
+                                    "You're currently in a game. Return to view teams and builds.",
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("live-banner-return")
+                        .flex_none()
+                        .h(px(35.))
+                        .px(theme::SPACE_4)
+                        .flex()
+                        .items_center()
+                        .rounded(theme::RADIUS_SMALL)
+                        .bg(theme::BLUE)
+                        .hover(|s| s.bg(theme::alpha(theme::BLUE, 0.85)))
+                        .cursor_pointer()
+                        .text_size(theme::TAB)
+                        .font_weight(theme::MEDIUM)
+                        .text_color(theme::SHADE10)
+                        .child("Return to game")
+                        .on_click(
+                            cx.listener(|this, _, _, cx| this.go(Target::Page(Page::LiveGame), cx)),
+                        ),
+                ),
+        )
+}
+
+/// How long a mouse wheel step takes to scroll.
+const WHEEL_SCROLL_TIME: Duration = Duration::from_millis(140);
+
+/// A running smooth scroll of the page area.
+#[derive(Debug, Clone, Copy)]
+struct WheelScroll {
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    start: Instant,
+}
+
+/// Smooth scrolling state shared with the wheel listener.
+#[derive(Default)]
+struct Smooth {
+    /// A mouse wheel step arrived since the last render.
+    wheel: bool,
+    /// The running animation.
+    running: Option<WheelScroll>,
 }
 
 /// The scrolling page area. It is its own view so the root view can draw
 /// it cached: hovering the nav row or opening a menu then does not rebuild
 /// the page. It re-renders when the page is notified (every page observes
 /// the state) and when the shown page changes.
+///
+/// gpui moves a scroll area by three lines per mouse wheel step at once.
+/// The page area eases to the new position over [`WHEEL_SCROLL_TIME`]
+/// instead; touchpads (pixel deltas) scroll directly.
 struct PageHost {
     state: Entity<AppState>,
     pages: Pages,
     /// Page drawn in the last render.
     shown: Page,
+    /// Whether the live game banner covered the bottom in the last render.
+    banner: bool,
+    /// The page drawn hidden in the last frame, and whether it built
+    /// loading placeholders ([`LoadProbe`]).
+    probe: Rc<Cell<Option<(Page, bool)>>>,
+    /// The page drawn hidden, and since when.
+    waiting_since: Option<(Page, Instant)>,
+    /// Scroll offset drawn in the last render.
+    drawn_offset: Point<Pixels>,
+    smooth: Rc<RefCell<Smooth>>,
     _observe: Subscription,
 }
 
 impl PageHost {
     fn new(state: Entity<AppState>, pages: Pages, cx: &mut Context<Self>) -> Self {
         let shown = state.read(cx).page;
+        let banner = state.read(cx).shows_live_banner();
         let _observe = cx.observe(&state, |this, state, cx| {
-            if state.read(cx).page != this.shown {
+            let state = state.read(cx);
+            if state.page != this.shown || state.shows_live_banner() != this.banner {
                 cx.notify();
             }
         });
@@ -1087,31 +1328,310 @@ impl PageHost {
             state,
             pages,
             shown,
+            banner,
+            probe: Rc::default(),
+            waiting_since: None,
+            drawn_offset: Point::default(),
+            smooth: Rc::default(),
             _observe,
         }
+    }
+
+    /// Turns a jump of the scroll offset made by a wheel step into an
+    /// eased scroll, and moves a running one forward.
+    fn ease_scroll(&mut self, handle: &gpui::ScrollHandle, window: &mut Window) {
+        let mut smooth = self.smooth.borrow_mut();
+        let wheel = std::mem::take(&mut smooth.wheel);
+        let offset = handle.offset();
+        if offset != self.drawn_offset {
+            smooth.running = wheel.then(|| {
+                // gpui clamps the offset only when it lays out the area.
+                let max = handle.max_offset();
+                let to = point(
+                    offset.x.clamp(-max.width, px(0.)),
+                    offset.y.clamp(-max.height, px(0.)),
+                );
+                WheelScroll {
+                    from: self.drawn_offset,
+                    to,
+                    start: Instant::now(),
+                }
+            });
+        }
+        if let Some(scroll) = smooth.running {
+            let t = scroll.start.elapsed().as_secs_f32() / WHEEL_SCROLL_TIME.as_secs_f32();
+            if t >= 1. {
+                handle.set_offset(scroll.to);
+                smooth.running = None;
+            } else {
+                // Ease out: fast start, slow end.
+                let k = 1. - (1. - t).powi(3);
+                handle.set_offset(point(
+                    scroll.from.x + (scroll.to.x - scroll.from.x) * k,
+                    scroll.from.y + (scroll.to.y - scroll.from.y) * k,
+                ));
+                window.request_animation_frame();
+            }
+        }
+        self.drawn_offset = handle.offset();
     }
 }
 
 impl Render for PageHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.shown = self.state.read(cx).page;
-        scroll_container("page-scroll")
-            .track_scroll(&self.state.read(cx).page_scroll)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (page, shown) = {
+            let s = self.state.read(cx);
+            (s.page, s.shown)
+        };
+        let handle = self.state.read(cx).page_scroll.clone();
+        if shown != self.shown {
+            // Navigation sets the offset itself; do not animate to it.
+            self.smooth.borrow_mut().running = None;
+            self.drawn_offset = handle.offset();
+        }
+        self.shown = shown;
+        self.banner = self.state.read(cx).shows_live_banner();
+        // The banner floats over the bottom of the page; extra padding lets
+        // the end of the page scroll above it.
+        let bottom = if self.banner {
+            theme::SPACE_6 + LIVE_BANNER_HEIGHT + theme::SPACE_4
+        } else {
+            theme::SPACE_6
+        };
+        // The next page loads hidden; show it once its last layout built
+        // no loading placeholders, or after `PAGE_WAIT`.
+        let waiting = page != shown;
+        if !waiting {
+            self.waiting_since = None;
+        } else {
+            // Timed from the first hidden frame: at startup the navigation
+            // comes before the window draws at all.
+            let since = match self.waiting_since {
+                Some((p, at)) if p == page => at,
+                _ => {
+                    let now = Instant::now();
+                    self.waiting_since = Some((page, now));
+                    // A probe from an earlier wait says nothing about now.
+                    self.probe.set(None);
+                    now
+                }
+            };
+            let loading = !matches!(self.probe.get(), Some((p, false)) if p == page);
+            if !loading || since.elapsed() >= PAGE_WAIT {
+                tracing::debug!(
+                    ?page,
+                    waited_ms = since.elapsed().as_millis() as u64,
+                    loading,
+                    "showing the next page"
+                );
+                let state = self.state.clone();
+                cx.defer(move |cx| state.update(cx, |s, cx| s.show_page(page, cx)));
+            } else {
+                window.request_animation_frame();
+            }
+        }
+        self.ease_scroll(&handle, window);
+        let smooth = self.smooth.clone();
+        let wheel_handle = handle.clone();
+        // Sees wheel steps before the scroll area moves: it marks them, and
+        // during an animation it puts the offset at the animation's end so
+        // quick steps add up.
+        let wheel_listener = canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, _| {
+                    // Only whole wheel steps animate. Trackpads send pixels
+                    // on macOS and small line fractions on Windows; they
+                    // already move smoothly and would only lag.
+                    let step = match event.delta {
+                        ScrollDelta::Lines(d) => d.x.abs().max(d.y.abs()),
+                        ScrollDelta::Pixels(_) => 0.0,
+                    };
+                    if phase != DispatchPhase::Capture
+                        || !bounds.contains(&event.position)
+                        || step < 1.0
+                    {
+                        return;
+                    }
+                    let mut smooth = smooth.borrow_mut();
+                    smooth.wheel = true;
+                    if let Some(scroll) = smooth.running {
+                        wheel_handle.set_offset(scroll.to);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .size_full();
+        div()
+            .relative()
+            .size_full()
+            .child(wheel_listener)
+            .when(waiting, |d| d.child(progress_bar()))
             .child(
-                div()
-                    .flex()
-                    .justify_center()
-                    .pt(theme::PAGE_PADDING)
-                    .pb(theme::SPACE_6)
-                    .px(theme::SPACE_4)
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(theme::PAGE_MAX_WIDTH)
-                            .child(page_images(self.pages.view(self.shown))),
-                    ),
+                scroll_container("page-scroll").track_scroll(&handle).child(
+                    div()
+                        .flex()
+                        .justify_center()
+                        .pt(theme::PAGE_PADDING)
+                        .pb(bottom)
+                        .px(theme::SPACE_4)
+                        .child(
+                            div()
+                                .relative()
+                                .w_full()
+                                .max_w(theme::PAGE_MAX_WIDTH)
+                                .child(self.page_area(page, shown, waiting)),
+                        ),
+                ),
             )
     }
+}
+
+impl PageHost {
+    /// The page on screen, and while `waiting`, `page` drawn hidden on top
+    /// of it.
+    ///
+    /// Another page view sits at the element path it will have on screen,
+    /// so its images and element state carry over when it shows. Another
+    /// tab of the page on screen is a second copy of the same view: it goes
+    /// inside the same image cache, so it shares the decoded images, under
+    /// its own id, so its element state stays apart from the copy on screen.
+    fn page_area(&self, page: Page, shown: Page, waiting: bool) -> AnyElement {
+        let visible = self.pages.view(shown);
+        if !waiting {
+            return page_images(visible).into_any_element();
+        }
+        let probe = |child: AnyElement| LoadProbe {
+            page,
+            out: self.probe.clone(),
+            child,
+        };
+        if page.same_view(shown) {
+            let next = self.pages.view(page);
+            let id = visible.entity_id();
+            let cache = PageImages(("page-images", id).into());
+            crate::sized_image::scope(
+                ("page-sized-images", id),
+                image_cache(cache)
+                    .relative()
+                    .child(visible)
+                    .child(hidden_layer(
+                        Some("next-tab"),
+                        probe(next.into_any_element()),
+                    )),
+            )
+            .into_any_element()
+        } else {
+            let next = page_images(self.pages.view(page)).into_any_element();
+            div()
+                .relative()
+                .child(page_images(visible))
+                .child(hidden_layer(None, probe(next)))
+                .into_any_element()
+        }
+    }
+}
+
+/// Longest time the page on screen stays while the next one loads.
+const PAGE_WAIT: Duration = Duration::from_secs(2);
+
+/// `content` laid out but not painted, on top of the page on screen. Its
+/// views render, so they request their data. Hidden elements take no
+/// clicks. `id` puts its element state under its own path.
+fn hidden_layer(id: Option<&'static str>, content: LoadProbe) -> AnyElement {
+    let mut layer = div().absolute().top_0().left_0().w_full();
+    layer.style().visibility = Some(Visibility::Hidden);
+    let layer = layer.child(content);
+    match id {
+        Some(id) => layer.id(id).into_any_element(),
+        None => layer.into_any_element(),
+    }
+}
+
+/// Records in `out` whether laying out `child` (which renders its views)
+/// built loading placeholders (`components::placeholders_built`).
+struct LoadProbe {
+    page: Page,
+    out: Rc<Cell<Option<(Page, bool)>>>,
+    child: AnyElement,
+}
+
+impl IntoElement for LoadProbe {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl Element for LoadProbe {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        let before = crate::components::placeholders_built();
+        let layout_id = crate::components::draw_hidden(|| self.child.request_layout(window, cx));
+        let loading = crate::components::placeholders_built() > before;
+        self.out.set(Some((self.page, loading)));
+        (layout_id, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: gpui::Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: gpui::Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
+/// A thin accent bar at the top of the page area while the next page
+/// loads. It shows only after 150 ms, so a fast switch draws nothing.
+fn progress_bar() -> impl IntoElement {
+    let delay = 0.15 / PAGE_WAIT.as_secs_f32();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .h(px(2.))
+        .bg(theme::ACCENT)
+        .with_animation("page-progress", Animation::new(PAGE_WAIT), move |bar, t| {
+            let k = ((t - delay) / (1. - delay)).max(0.);
+            bar.w(gpui::relative(0.9 * (1. - (1. - k).powi(2))))
+                .opacity(if t < delay { 0. } else { 1. })
+        })
 }
 
 /// Gives the page its own image caches. gpui's default cache keeps every
@@ -1119,13 +1639,57 @@ impl Render for PageHost {
 /// names the page, so when another page is shown these caches are no longer
 /// drawn: gpui drops them at the end of the frame, and that frees their
 /// images. Re-renders of the same page keep the caches and their images.
-/// `retain_all` holds the page's `img()` images, `sized_image::scope` its
+/// [`PageImages`] holds the page's `img()` images, `sized_image::scope` its
 /// `sized_img()` ones. Menus and tooltips (drawn deferred or as their own
 /// views) still use the default cache for `img()`.
+///
+/// Images still decoding count as loading (`components::note_loading`), so
+/// a hidden next page waits for them.
 fn page_images(page: AnyView) -> impl IntoElement {
     let id = page.entity_id();
-    image_cache(retain_all(("page-images", id)))
+    image_cache(PageImages(("page-images", id).into()))
         .child(crate::sized_image::scope(("page-sized-images", id), page))
+}
+
+/// Provides a [`PageImageCache`] kept in the element state under its id,
+/// like gpui's `retain_all`.
+struct PageImages(ElementId);
+
+impl ImageCacheProvider for PageImages {
+    fn provide(&mut self, window: &mut Window, cx: &mut App) -> AnyImageCache {
+        window
+            .with_global_id(self.0.clone(), |id, window| {
+                window.with_element_state::<Entity<PageImageCache>, _>(id, |cache, _| {
+                    let cache = cache.unwrap_or_else(|| {
+                        let inner = RetainAllImageCache::new(cx);
+                        cx.new(|_| PageImageCache(inner))
+                    });
+                    (cache.clone(), cache)
+                })
+            })
+            .into()
+    }
+}
+
+/// gpui's retain-all image cache that marks the page as loading while an
+/// image decodes.
+struct PageImageCache(Entity<RetainAllImageCache>);
+
+impl ImageCache for PageImageCache {
+    fn load(
+        &mut self,
+        resource: &Resource,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        let image = self
+            .0
+            .update(cx, |cache, cx| cache.load(resource, window, cx));
+        if image.is_none() {
+            crate::components::note_loading();
+        }
+        image
+    }
 }
 
 /// Demo only: `RIFTLIGHT_DEMO_STATE=menu-<label>` opens that nav menu (for

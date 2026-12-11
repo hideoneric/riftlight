@@ -63,6 +63,8 @@ pub struct ContentStore {
     images: HashMap<String, PathBuf>,
     /// Thumbnails by URL and requested size.
     thumbnails: HashMap<(String, u32, u32), PathBuf>,
+    /// Image and thumbnail requests the engine could not answer with a file.
+    missing: HashSet<ContentRequest>,
     requested: RefCell<HashSet<ContentRequest>>,
 }
 
@@ -102,8 +104,9 @@ impl ContentStore {
                 self.article_pages.insert(url, Slot::from_result(result));
             }
             ContentResponse::Image { url, path } => {
-                if let Some(path) = path {
-                    self.images.insert(url, path);
+                match path {
+                    Some(path) => _ = self.images.insert(url, path),
+                    None => _ = self.missing.insert(request),
                 }
                 // A failed image stays requested so it is not retried on
                 // every frame.
@@ -115,8 +118,9 @@ impl ContentStore {
                 height,
                 path,
             } => {
-                if let Some(path) = path {
-                    self.thumbnails.insert((url, width, height), path);
+                match path {
+                    Some(path) => _ = self.thumbnails.insert((url, width, height), path),
+                    None => _ = self.missing.insert(request),
                 }
                 // Stays requested, like an image.
                 return;
@@ -208,7 +212,7 @@ impl ContentStore {
         if let Some(path) = self.images.get(url) {
             return Some(path.clone());
         }
-        self.ensure(
+        self.pending(
             commands,
             ContentRequest::Image {
                 url: url.to_owned(),
@@ -235,7 +239,7 @@ impl ContentStore {
         if let Some(path) = self.thumbnails.get(&(url.to_owned(), width, height)) {
             return Some(path.clone());
         }
-        self.ensure(
+        self.pending(
             commands,
             ContentRequest::Thumbnail {
                 url: url.to_owned(),
@@ -244,5 +248,14 @@ impl ContentStore {
             },
         );
         None
+    }
+
+    /// Requests an image that is not on disk. Until the engine answers, the
+    /// page counts as loading, so a hidden next page waits for it.
+    fn pending(&self, commands: &Commands, request: ContentRequest) {
+        if !self.missing.contains(&request) {
+            crate::components::note_loading();
+        }
+        self.ensure(commands, request);
     }
 }

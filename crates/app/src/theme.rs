@@ -395,10 +395,9 @@ pub const OVERLAY_TEXT_SHADOW: Rgba = alpha(hex(0x000000), 0.6);
 
 // ---------------------------------------------------------------- type scale
 
-/// Font family. When Inter is not installed, gpui's text system falls back
-/// to its built-in stack (Helvetica, Segoe UI, Ubuntu, Cantarell, Noto Sans,
-/// DejaVu Sans, Arial; the first one present wins), so a missing Inter never
-/// fails to render.
+/// Font family. The app embeds Inter's regular, medium, semibold and bold
+/// files and registers them at startup (`assets::load_fonts`), so it does
+/// not depend on an installed copy.
 pub const FONT_FAMILY: &str = "Inter";
 
 /// OpenType features for numbers that line up in columns: tabular figures

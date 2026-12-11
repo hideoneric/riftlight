@@ -38,7 +38,7 @@ pub use champion_page::{ChampionPart, PartKey, PartRequest};
 pub use error::{Error, Result};
 pub use events::{
     ChampSelectMember, ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent,
-    ImportReport, LiveGameSnapshot, Notification, NotificationLevel, RankView,
+    ImportReport, LiveGameSnapshot, MemberRank, Notification, NotificationLevel, RankView,
 };
 pub use live_game::{
     ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RosterPlayer, TieredItem,

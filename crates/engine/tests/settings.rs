@@ -95,6 +95,25 @@ fn invalid_file_is_an_error() {
     assert!(Settings::load(&file).is_err());
 }
 
+#[test]
+fn keychain_key_is_not_written() {
+    let file = temp_dir("keychain").join("settings.toml");
+    let settings = Settings {
+        riot_api_key: Some(ApiKey("RGAPI-keychain-key".into())),
+        api_key_in_keychain: true,
+        ..Settings::default()
+    };
+    settings.save(&file).expect("save");
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(!text.contains("RGAPI-keychain-key"), "{text}");
+
+    let loaded = Settings::load(&file).expect("load");
+    assert!(loaded.api_key_in_keychain);
+    assert_eq!(loaded.riot_api_key, None);
+}
+
+/// Windows has no file modes; the settings folder under `%APPDATA%` is
+/// private to the user by default.
 #[cfg(unix)]
 #[test]
 fn file_is_private() {

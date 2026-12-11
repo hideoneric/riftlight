@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-use gpui::{AssetSource, Result, SharedString};
+use gpui::{App, AssetSource, Result, SharedString};
 
 /// Declares the icon constants and the embedded file table in one list.
 macro_rules! icons {
@@ -208,5 +208,24 @@ impl AssetSource for Assets {
             .filter(|(p, _)| p.starts_with(path))
             .map(|(p, _)| SharedString::from(*p))
             .collect())
+    }
+}
+
+/// Inter 4.1 (SIL Open Font License, `assets/fonts/OFL.txt`) in the four
+/// weights the theme uses. They are registered at startup so text looks the
+/// same whether or not Inter is installed: the system fallback (Segoe UI on
+/// Windows) has no medium weight and wider spacing.
+const FONTS: [&[u8]; 4] = [
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+];
+
+/// Adds the embedded Inter files to gpui's text system.
+pub fn load_fonts(cx: &App) {
+    let fonts = FONTS.iter().map(|bytes| Cow::Borrowed(*bytes)).collect();
+    if let Err(e) = cx.text_system().add_fonts(fonts) {
+        tracing::warn!(error = %e, "could not load the embedded Inter font");
     }
 }

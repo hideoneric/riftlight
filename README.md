@@ -6,7 +6,7 @@
 
 <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.95%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.95 or newer, edition 2024"></a>
 <a href="https://gpui.rs"><img src="https://img.shields.io/badge/UI-gpui%200.2.2-F5003D?style=flat-square&labelColor=16181D" alt="gpui 0.2.2"></a>
-<img src="https://img.shields.io/badge/platform-Linux-30D9D3?style=flat-square&logo=linux&logoColor=white&labelColor=16181D" alt="Linux">
+<img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-30D9D3?style=flat-square&labelColor=16181D" alt="Windows and macOS">
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-7E88F7?style=flat-square&labelColor=16181D" alt="MIT or Apache-2.0"></a>
 
 <p>
@@ -33,8 +33,8 @@ Riftlight's own drawings, and Riot's position, rank, mode and objective art
 loads at runtime from CommunityDragon.
 
 > [!WARNING]
-> Riftlight is early work. Nothing has been tested against a real League
-> client or a running game yet. Every image on this page comes from demo mode,
+> Riftlight is early work. It has been tried with a real League client and
+> game only once, by the owner. Every image on this page comes from demo mode,
 > which fills the app with invented players and numbers. See
 > [HANDOFF.md](HANDOFF.md) for what is verified and what is not.
 
@@ -187,7 +187,7 @@ client. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full contracts.
 | Summoner search by Riot ID | Built, needs your Riot API key |
 | Live game scoreboard and player cards | Built, not tested with a running game |
 | Objective timers, manual jungle camp timers | Built, not tested with a running game |
-| In-game overlays (timers, benchmarks, loading screen, item difference, augments) | Partial: Wayland cannot keep them on top |
+| In-game overlays (timers, benchmarks, loading screen, item difference, augments) | Built, not tested with a running game; the game must run Borderless or Windowed |
 | Enemy spell and ultimate timers, automatic camp detection | Out of scope: needs game memory |
 
 [docs/FEATURES.md](docs/FEATURES.md) has the full list, with the data source
@@ -211,24 +211,30 @@ RIFTLIGHT_DEMO=1 cargo run --release
 
 - Rust 1.95 or newer (edition 2024). Install it with
   [rustup](https://rustup.rs).
-- A C compiler. `rusqlite` (bundled SQLite) and `aws-lc-rs` (TLS) build C
-  code.
-- Linux: a Vulkan driver, the Wayland and X11 client libraries, xkbcommon and
-  fontconfig. On Arch Linux:
+- Windows: the MSVC toolchain (Visual Studio Build Tools with the "Desktop
+  development with C++" workload) and the Windows 10 or 11 SDK. Release
+  builds of gpui compile their shaders with the SDK's `fxc.exe`; set
+  `GPUI_FXC_PATH` if gpui cannot find it.
+- macOS: Xcode or the Xcode command line tools.
+- Linux (development): a C compiler, a Vulkan driver, the Wayland and X11
+  client libraries, xkbcommon and fontconfig. On Arch Linux:
 
   ```sh
   sudo pacman -S --needed base-devel vulkan-icd-loader vulkan-radeon \
       wayland libxkbcommon libxkbcommon-x11 libxcb fontconfig freetype2
   ```
 
-  Use `vulkan-intel` or the NVIDIA driver instead of `vulkan-radeon` for
-  other GPUs. Other distributions have the same libraries under their own
-  package names.
-- The Inter font is optional. Without it gpui falls back to a system font.
+- Riftlight embeds the Inter font, so it does not need to be installed.
 
-Riftlight has been run on Arch Linux and Windows 11, and CI builds and
-tests it on Ubuntu and Windows. gpui also supports macOS, but nobody has
-built Riftlight there.
+Riftlight runs on Windows and macOS. Linux is only for debugging and rough
+testing: League does not run there, so on Linux Riftlight is useful in demo
+mode and for the parts that need no client (builds, tier lists, search).
+
+CI builds and tests Riftlight on Ubuntu and Windows. From Linux, the
+Windows build is checked with the `x86_64-pc-windows-gnu` target, and the
+tests pass as Windows binaries under Wine (see "Developing on Linux"). The app itself
+does not start under Wine, because Wine's DirectWrite lacks functions gpui
+needs.
 
 </details>
 
@@ -302,10 +308,14 @@ To get a key:
 3. For a key that does not expire, apply for a personal API key on the same
    site. Riot reviews each application.
 
-Then paste the key in Settings, Riot API, and pick your region. You can also
-set `RIOT_API_KEY` in the environment. It wins over the saved key and is
-never written to disk. Riftlight creates the settings file with mode `0600`
-because it may hold the key.
+Then paste the key in Settings, Riot API, and pick your region. Riftlight
+stores it in the system keychain: the Credential Manager on Windows (a
+generic credential named `riftlight://riot-api-key`), the Keychain on macOS.
+A key found in the settings file from an older version moves there at the
+next start. When no keychain is available, the key stays in the settings
+file in your user profile, and Settings says so. You can also set
+`RIOT_API_KEY` in the environment. It wins over the saved key and is never
+written to disk.
 
 With a development key, Riot allows 20 requests per second and 100 per two
 minutes. A summoner search makes about 15 requests. The crawler stays inside
@@ -334,7 +344,8 @@ always wins over all of them.
 - Overrides only.
 
 A build override is a JSON file named after the Data Dragon champion id, in
-`~/.config/riftlight/builds/` on Linux (`Ahri.json`, `MonkeyKing.json`). Every
+the `builds` folder next to the settings file (see "Files on disk"), for
+example `Ahri.json` or `MonkeyKing.json`. Every
 field is optional. Riftlight checks the rune page before importing it.
 
 ```json
@@ -360,36 +371,72 @@ field is optional. Riftlight checks the rune page before importing it.
 
 <br>
 
-On Linux:
+On Windows:
 
-- `~/.config/riftlight/settings.toml`: settings
-- `~/.config/riftlight/builds/`: build overrides
-- `~/.local/share/riftlight/stats.sqlite`: local statistics
-- `~/.cache/riftlight/`: Data Dragon data and images
+- `%APPDATA%\riftlight\Riftlight\config\settings.toml`: settings
+- `%APPDATA%\riftlight\Riftlight\config\builds\`: build overrides
+- `%APPDATA%\riftlight\Riftlight\data\stats.sqlite`: local statistics
+- `%LOCALAPPDATA%\riftlight\Riftlight\cache\`: Data Dragon data and images
+
+On macOS the same files are in
+`~/Library/Application Support/gg.riftlight.Riftlight/` and
+`~/Library/Caches/gg.riftlight.Riftlight/`. On Linux they are in
+`~/.config/riftlight`, `~/.local/share/riftlight` and `~/.cache/riftlight`.
 
 </details>
 
 <details>
-<summary><b>Linux and Wine</b></summary>
+<summary><b>Overlay</b></summary>
 
 <br>
 
-Riftlight is a native Linux app. It finds a League client running under Wine
-by its process command line (`/proc/<pid>/cmdline`), or by the `lockfile` in
-`$WINEPREFIX`, `~/Games/league-of-legends` (Lutris),
-`$XDG_DATA_HOME/leagueoflegends` or `~/.wine`. The Live Client Data API on
-port 2999 works the same way under Wine.
+Set League's window mode to Borderless or Windowed. No window can draw over
+exclusive fullscreen. Each overlay widget is its own small window, kept
+above the game (`WS_EX_TOPMOST` on Windows, the pop-up window level on
+macOS). Clicking a widget does not take keyboard focus from the game. A
+widget takes the clicks inside its own bounds, so the game under it is not
+clickable there.
 
-Riot's Vanguard anti-cheat has been required for League since 2024 and does
-not run under Wine, so for most people the game no longer starts on Linux.
-On Linux you can still use the parts that do not need the client: builds,
-tier lists, summoner search and demo mode.
+</details>
 
-The overlay windows ask to stay on top, which works on X11, macOS and Windows.
-Wayland gives clients no way to stay on top or choose their position, and
-tiling compositors tile an overlay like any window. The overlay uses the app
-id `riftlight-overlay`, so you can add a compositor rule for it (floating,
-position, size).
+<details>
+<summary><b>macOS build</b></summary>
+
+<br>
+
+`.github/workflows/macos-build.yml` builds `Riftlight.app` for Intel Macs
+(macOS 10.15 or newer) on GitHub. Start it under Actions, "macOS build",
+"Run workflow" (the workflow has to be on `main` for that button), or push a
+`v*` tag. The zip is under the run's Artifacts.
+
+The app has only an ad-hoc signature, not an Apple Developer ID. On the
+first start macOS refuses to open it. Open System Settings, Privacy &
+Security, and click "Open Anyway", or run
+`xattr -dr com.apple.quarantine /Applications/Riftlight.app` once. Each new
+build has a new signature, so macOS may ask again before Riftlight reads the
+API key from the Keychain.
+
+</details>
+
+<details>
+<summary><b>Developing on Linux</b></summary>
+
+<br>
+
+The app runs on Linux in demo mode (`RIFTLIGHT_DEMO=1`). To check that the
+workspace still builds and passes its tests on Windows, add the GNU Windows
+target and the MinGW compiler, then run the tests under Wine:
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+sudo pacman -S --needed mingw-w64-gcc wine
+cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine \
+  cargo test --workspace --target x86_64-pc-windows-gnu
+```
+
+Wine needs its prefix in a folder you own; set `WINEPREFIX` if the default
+does not work. Only tests run under Wine, not the app.
 
 </details>
 

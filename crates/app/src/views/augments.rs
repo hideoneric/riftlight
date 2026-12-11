@@ -66,10 +66,14 @@ impl AugmentsPage {
 
 impl Render for AugmentsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tab = match self.state.read(cx).page {
-            Page::Augments(tab) => tab,
-            _ => AugmentsTab::AramMayhem,
-        };
+        let tab = self
+            .state
+            .read(cx)
+            .route(|p| match p {
+                Page::Augments(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(AugmentsTab::AramMayhem);
         let body = match tab {
             AugmentsTab::AramMayhem => self.tier_list(AugmentMode::AramMayhem, cx),
             AugmentsTab::Arena => self.tier_list(AugmentMode::Arena, cx),
@@ -414,8 +418,11 @@ impl AugmentsPage {
                     augment.top_champions.iter().take(5).map(|&id| {
                         let name = state.champion_name(id).unwrap_or("").to_owned();
                         let page_state = self.state.clone();
-                        let mode = match self.state.read(cx).page {
-                            Page::Augments(AugmentsTab::Arena) => GameMode::Arena,
+                        let mode = match self.state.read(cx).route(|p| match p {
+                            Page::Augments(tab) => Some(tab),
+                            _ => None,
+                        }) {
+                            Some(AugmentsTab::Arena) => GameMode::Arena,
                             _ => GameMode::AramMayhem,
                         };
                         div()

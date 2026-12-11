@@ -11,7 +11,10 @@ use rl_engine::planner::{
 };
 use rl_engine::settings::{FlashKey, Settings};
 use rl_engine::stats::{Build, Role, RunePage};
-use rl_engine::{SourcedBuild, ddragon::StaticData, events::ChampSelectView, events::PlayerCache};
+use rl_engine::{
+    MemberRank, RankView, SourcedBuild, ddragon::StaticData, events::ChampSelectView,
+    events::PlayerCache,
+};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -734,6 +737,17 @@ fn champ_select_view_from_draft() {
     players
         .names
         .insert("puuid-ally-1".into(), "Jungler#EUW".into());
+    let gold = RankView {
+        tier: "GOLD".into(),
+        division: "II".into(),
+        ..RankView::default()
+    };
+    players
+        .ranks
+        .insert("puuid-ally-0".into(), MemberRank::Ranked(gold.clone()));
+    players
+        .ranks
+        .insert("puuid-ally-1".into(), MemberRank::Unranked);
     let pick = my_pick(&s);
     let view = ChampSelectView::new(
         &s,
@@ -757,14 +771,18 @@ fn champ_select_view_from_draft() {
     assert!(top.locked);
     assert_eq!(top.assigned_position, Some(Role::Top));
     assert_eq!(top.spells, (4, 12));
+    assert_eq!(top.rank, MemberRank::Ranked(gold));
 
     let jungle = &view.my_team[1];
     assert_eq!(jungle.display_name.as_deref(), Some("Jungler#EUW"));
     assert_eq!(jungle.champion_id, 0);
+    assert_eq!(jungle.rank, MemberRank::Unranked);
 
     let me = &view.my_team[2];
     assert!(me.is_local);
     assert!(!me.locked);
+    // Not looked up yet.
+    assert_eq!(me.rank, MemberRank::Loading);
     assert_eq!(view.my_pick.map(|p| p.champion_id), Some(103));
 
     let enemy = &view.their_team[0];
@@ -772,4 +790,6 @@ fn champ_select_view_from_draft() {
     assert_eq!(enemy.champion_id, 145);
     assert!(enemy.locked);
     assert_eq!(enemy.assigned_position, None);
+    // Hidden players have no PUUID to look up.
+    assert_eq!(enemy.rank, MemberRank::Unknown);
 }

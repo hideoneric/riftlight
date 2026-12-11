@@ -1,6 +1,5 @@
 //! The match details page (`Page::MatchDetail(MatchTab)`): one game of
-//! the profile's player, opened from a match card (`AppState::open_match`)
-//! or when the League client sends the end of game stats.
+//! the profile's player, opened from a match card (`AppState::open_match`).
 //!
 //! - Header: 64px champion portrait framed in the result color, the result
 //!   (or Arena placement), the LP change, queue, length and age, then up
@@ -14,8 +13,7 @@
 //!
 //! The page shows the listed game at once and fills in the timeline parts
 //! when `Command::LoadMatch` answers. States: no match selected, loading
-//! (skeletons, the whole page when no listed game is known), a failed load
-//! with Retry, and a missing timeline.
+//! (skeletons), a failed load with Retry, and a missing timeline.
 
 mod analysis;
 mod hero;
@@ -161,30 +159,13 @@ impl Render for MatchDetailPage {
         self.ensure_benchmark(cx);
         let entity = self.state.clone();
         let state = self.state.read(cx);
-        let tab = match state.page {
-            Page::MatchDetail(tab) => tab,
-            _ => MatchTab::Overview,
-        };
+        let tab = state
+            .route(|p| match p {
+                Page::MatchDetail(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(MatchTab::Overview);
         let selected = &state.selected_match;
-        // Opened from end of game stats, the page has no listed game to
-        // show while the details load.
-        if selected.game().is_none() && selected.loading {
-            return div()
-                .flex()
-                .flex_col()
-                .gap(px(15.))
-                .child(skeleton(px(1056.), px(64.)))
-                .child(skeleton(px(1056.), px(410.)))
-                .child(skeleton(px(1056.), px(400.)));
-        }
-        if let (None, Some(error)) = (selected.game(), load_error(state)) {
-            let retry = entity.clone();
-            return div().child(card().child(error_state(
-                "match-retry",
-                format!("Could not load the match details: {error}"),
-                move |_, _, cx| retry.update(cx, |s, cx| s.reload_match(cx)),
-            )));
-        }
         let Some(game) = selected.game() else {
             let back = entity.clone();
             return div().child(

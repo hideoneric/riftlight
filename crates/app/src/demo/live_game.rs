@@ -491,3 +491,64 @@ fn augments() -> Vec<AugmentTier> {
         })
         .collect()
 }
+
+/// True for `RIFTLIGHT_PAGE=post_game`: the game is over and the Live Game
+/// page shows its summary.
+pub fn post_game() -> bool {
+    std::env::var("RIFTLIGHT_PAGE").is_ok_and(|p| p == "post_game")
+}
+
+/// End of game stats of the demo game: the player's team won.
+pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
+    use rl_engine::lcu::models::{EogPlayer, EogStatsBlock, EogTeam};
+    let team = |team_id: i64, won: bool, list: &[(i64, rl_engine::stats::Role, usize)]| EogTeam {
+        team_id,
+        is_winning_team: won,
+        is_player_team: won,
+        stats: Default::default(),
+        players: list
+            .iter()
+            .enumerate()
+            .map(|(i, &(champion_id, _, name))| {
+                let seed = (champion_id as usize + i * 7) % 11;
+                let stats = [
+                    ("CHAMPIONS_KILLED", 2 + seed),
+                    ("NUM_DEATHS", 1 + (seed * 3) % 7),
+                    ("ASSISTS", 4 + (seed * 5) % 12),
+                    ("MINIONS_KILLED", 140 + seed * 9),
+                    ("NEUTRAL_MINIONS_KILLED", if i == 1 { 120 } else { seed }),
+                    ("GOLD_EARNED", 9_000 + seed * 650),
+                    ("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 11_000 + seed * 2_300),
+                ]
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), (v as u64).into()))
+                .collect();
+                EogPlayer {
+                    puuid: if won && i == 2 {
+                        ME_PUUID.to_owned()
+                    } else {
+                        format!("demo-puuid-{team_id}-{i}")
+                    },
+                    riot_id_game_name: NAMES[name].to_owned(),
+                    riot_id_tag_line: "DEMO".to_owned(),
+                    champion_id,
+                    team_id,
+                    level: 14 + (seed % 5) as i64,
+                    items: vec![3020, 6655, 3089, 4645, 0, 0, 3340],
+                    is_local_player: won && i == 2,
+                    stats,
+                    ..EogPlayer::default()
+                }
+            })
+            .collect(),
+    };
+    EogStatsBlock {
+        game_id: 7_100_000_001,
+        game_length: 1_847,
+        game_mode: "CLASSIC".to_owned(),
+        queue_type: "RANKED_SOLO_5x5".to_owned(),
+        ranked: true,
+        teams: vec![team(100, true, &MY_TEAM), team(200, false, &THEIR_TEAM)],
+        ..EogStatsBlock::default()
+    }
+}

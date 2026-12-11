@@ -67,8 +67,7 @@ REST calls the engine makes:
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per player with a PUUID (recent record per champion) | Stats stay "--" (logged at debug) |
 | `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
-| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}` | User clicks a ban or pick suggestion, tier list row or favorite | Warning toast |
-| `POST /lol-champ-select/v1/session/actions/{id}/complete` | The same click when it bans or locks in, and the Lock in button | Warning toast |
+| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite, or the Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
 | `POST /lol-champ-select/v1/session/trades/{id}/request` | User clicks a teammate whose trade is `AVAILABLE` | Warning toast |
 | `GET /lol-chat/v1/conversations`, `POST /lol-chat/v1/conversations/{id}/messages` with `{"body", "type": "chat"}` | User clicks a team damage bar (posts "Our team damage: 50% AD, 40% AP, 10% true") | Warning toast |
@@ -243,8 +242,8 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET {base}/arena_trios` | none | Arena 3v3 stats table and tier list; `champion_ids` is a string like `"1:83:427"` |
 | `GET {base}/aram_mayhem_champions` | none | ARAM Mayhem tier list (tier only) |
 | `GET {base}/champion_cms_tierlist` | `queue_id=CLASSIC_5x5` | League Classic tier list; ids are 60000 plus the champion key, with a tier per role and no patch |
-| `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier=EMERALD+`, `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
-| `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab |
+| `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier` (the champion page's rank filter, `EMERALD+` by default), `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
+| `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab; champ select synergy lists (the ally's champion and role, with the local role as the ally role, `tier=EMERALD+`) |
 | `GET {base}/otp_players` | `champion_id`, `individual_position` | One Tricks tab |
 | `GET {base}/champion_item_stats` | `champion_id`, `individual_position`, `queue_id`, `tier` | Item performance table |
 | `GET {base}/arena_champion` | `champion_id` | Arena tab |
@@ -255,6 +254,12 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET https://utils.iesdev.com/static/json/nexus/lol/champion-insights` | none | Key insights, strengths and weaknesses |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json` and `runes.json` | `patch`, `lang=en_US` | League Classic mastery trees and rune stats |
 
+- The champion page sends its rank filter as `tier` to the stats,
+  matchups, synergies and item stats queries. Builds
+  (`champion_builds_tags`) only exist for `build_tier` `Standard`
+  (Platinum+) and `Pro` (Master+); other values return no builds. So the
+  page asks for `Pro` when the filter is Master or above and `Standard`
+  otherwise, and names the pool it shows.
 - Stats table filters: `tier` is one of `IRON`, `BRONZE`, `SILVER`, `GOLD`,
   `PLATINUM`, `PLATINUM+`, `EMERALD`, `EMERALD+`, `DIAMOND`, `DIAMOND+`,
   `MASTER`, `MASTER+`, `GRANDMASTER` or `CHALLENGER` (`GOLD+` and

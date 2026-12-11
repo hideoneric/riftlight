@@ -2,11 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rl_engine::blitz::SynergyStats;
 use rl_engine::blitz::{ChampionDamage, DamageShare, Role as BlitzRole};
 use rl_engine::champ_select::*;
 use rl_engine::lcu::models::{
-    ActionType, ChampSelectAction, ChampSelectSession, MatchHistory, MatchHistoryGame,
-    MatchParticipant, ParticipantIdentity, ParticipantPlayer, ParticipantStats,
+    ActionType, ChampSelectAction, ChampSelectPlayer, ChampSelectSession, MatchHistory,
+    MatchHistoryGame, MatchParticipant, ParticipantIdentity, ParticipantPlayer, ParticipantStats,
 };
 use rl_engine::stats::Role;
 
@@ -308,4 +309,57 @@ fn scores_reward_counters_and_comfort() {
     };
     let w = SuggestionWeights::default();
     assert!(ban_score(&strong, &ban_ctx, &w) > ban_score(&weak, &ban_ctx, &w));
+}
+
+// ---------------------------------------------------------------- synergies
+
+fn ally(cell: i64, champion: i64, position: &str) -> ChampSelectPlayer {
+    ChampSelectPlayer {
+        cell_id: cell,
+        champion_id: champion,
+        assigned_position: position.into(),
+        ..ChampSelectPlayer::default()
+    }
+}
+
+#[test]
+fn synergy_allies_skip_me_empty_picks_and_my_role() {
+    let mut s = session(Vec::new());
+    s.my_team = vec![
+        ally(0, 62, "top"),
+        ally(1, 0, "jungle"),
+        ally(2, 103, "middle"),
+        ally(3, 22, "bottom"),
+        ally(4, 412, "middle"),
+        ally(5, 99, ""),
+    ];
+    assert_eq!(
+        synergy_allies(&s, Some(Role::Middle)),
+        vec![(62, Role::Top), (22, Role::Bottom)]
+    );
+    assert!(synergy_allies(&s, None).is_empty());
+}
+
+#[test]
+fn synergy_entries_sort_by_tier_then_win_rate() {
+    let row = |ally_id, games, win_rate, tier| SynergyStats {
+        ally_id,
+        ally_role: None,
+        games,
+        win_rate,
+        win_rate_delta: 0.0,
+        tier,
+        patch: String::new(),
+    };
+    let entries = synergy_entries(&[
+        row(1, 500, 0.55, Some(2)),
+        row(2, 300, 0.60, None),
+        row(3, 800, 0.52, Some(1)),
+        row(4, 900, 0.58, Some(2)),
+        row(5, 0, 0.90, Some(1)),
+    ]);
+    let ids: Vec<i64> = entries.iter().map(|e| e.champion_id).collect();
+    assert_eq!(ids, vec![3, 4, 1, 2]);
+    assert_eq!(entries[0].games, 800);
+    assert!((entries[0].win_rate - 0.52).abs() < 1e-9);
 }

@@ -41,6 +41,9 @@ use image::imageops::FilterType;
 
 type Loaded = Result<Arc<RenderImage>, ImageCacheError>;
 
+/// Loads the image of one [`sized_img`] element.
+type Loader = Rc<dyn Fn(&mut Window, &mut App) -> Option<Loaded>>;
+
 /// An image file decoded at the size it is drawn (see the module doc).
 /// Style it like `img()`, with an explicit size.
 pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
@@ -52,6 +55,7 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
             img: img(path),
             fit,
             size,
+            preload: None,
         };
     }
     let path: Arc<Path> = path.into();
@@ -60,7 +64,7 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
     // deferred). Later calls, such as paint, use the same scope.
     let scope = OnceCell::new();
     let laid_out_without_image = Cell::new(false);
-    let image = img({
+    let load: Loader = Rc::new({
         let (fit, size) = (fit.clone(), size.clone());
         move |window: &mut Window, cx: &mut App| {
             let scope: &Option<Rc<ScopeImages>> =
@@ -69,8 +73,13 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
             // Layout runs before the size is known. Any decoded size of the
             // file gives the element its aspect ratio, as `img()` does.
             let Some((width, height)) = size.get() else {
-                let latest = scope.and_then(|s| s.latest(&path));
-                laid_out_without_image.set(scope.is_some() && latest.is_none());
+                let latest = scope.and_then(|s| s.latest(&path, window, cx));
+                let missing = scope.is_some() && latest.is_none();
+                laid_out_without_image.set(missing);
+                // Tells the root view that the page is still loading.
+                if missing {
+                    crate::components::note_loading();
+                }
                 return latest.map(Ok);
             };
             let key = Key {
@@ -93,9 +102,13 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
         }
     });
     SizedImg {
-        img: image,
+        img: img({
+            let load = load.clone();
+            move |window: &mut Window, cx: &mut App| load(window, cx)
+        }),
         fit,
         size,
+        preload: Some(load),
     }
 }
 
@@ -105,6 +118,9 @@ pub struct SizedImg {
     fit: Rc<Cell<Fit>>,
     /// Device pixel size of the laid out element, set in prepaint.
     size: Rc<Cell<Option<(u32, u32)>>>,
+    /// The image loader, called once more in prepaint (see
+    /// [`SizedImgElement`]). `None` for files `img()` loads itself.
+    preload: Option<Loader>,
 }
 
 impl SizedImg {
@@ -141,15 +157,19 @@ impl IntoElement for SizedImg {
         SizedImgElement {
             child: self.img.into_any_element(),
             size: self.size,
+            preload: self.preload,
         }
     }
 }
 
 /// Lays out and paints the `img()` inside a [`SizedImg`], and tells it its
-/// size between the two.
+/// size between the two. Prepaint also starts the decode at that size,
+/// because a page laid out hidden (while it loads behind the page on
+/// screen) is never painted.
 pub struct SizedImgElement {
     child: AnyElement,
     size: Rc<Cell<Option<(u32, u32)>>>,
+    preload: Option<Loader>,
 }
 
 impl IntoElement for SizedImgElement {
@@ -200,6 +220,9 @@ impl Element for SizedImgElement {
             device(bounds.size.width),
             device(bounds.size.height),
         )));
+        if let Some(preload) = &self.preload {
+            preload(window, cx);
+        }
         self.child.prepaint(window, cx);
     }
 
@@ -304,15 +327,9 @@ impl ScopeImages {
     /// file's last drawn size, if any.
     fn load(&self, key: Key, window: &mut Window, cx: &mut App) -> Option<Loaded> {
         let mut state = self.state.borrow_mut();
-        if let Some(busy) = state.decoding.get(&key.path).cloned() {
-            match window.use_asset::<Scaled>(&busy, cx) {
-                // Wait for it before starting another size.
-                None => return state.latest(&key.path).map(Ok),
-                Some(result) => {
-                    state.decoding.remove(&key.path);
-                    state.store(busy, result);
-                }
-            }
+        if !state.finish_decode(&key.path, window, cx) {
+            // Wait for it before starting another size.
+            return state.latest(&key.path).map(Ok);
         }
         let frame = state.frame;
         if let Some((image, drawn)) = state.images.get_mut(&key) {
@@ -334,13 +351,32 @@ impl ScopeImages {
         }
     }
 
-    /// The most recently drawn size of `path`, marked as drawn now.
-    fn latest(&self, path: &Path) -> Option<Arc<RenderImage>> {
-        self.state.borrow_mut().latest(path)
+    /// The most recently drawn size of `path`, marked as drawn now. A
+    /// decode of `path` that has finished counts.
+    fn latest(&self, path: &Path, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+        let mut state = self.state.borrow_mut();
+        state.finish_decode(path, window, cx);
+        state.latest(path)
     }
 }
 
 impl ScopeState {
+    /// Stores the decode of `path` that is running, if it has finished.
+    /// False while it is still running.
+    fn finish_decode(&mut self, path: &Path, window: &mut Window, cx: &mut App) -> bool {
+        let Some(busy) = self.decoding.get(path).cloned() else {
+            return true;
+        };
+        match window.use_asset::<Scaled>(&busy, cx) {
+            None => false,
+            Some(result) => {
+                self.decoding.remove(path);
+                self.store(busy, result);
+                true
+            }
+        }
+    }
+
     fn latest(&mut self, path: &Path) -> Option<Arc<RenderImage>> {
         let frame = self.frame;
         let (image, drawn) = self

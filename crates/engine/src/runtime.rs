@@ -7,7 +7,7 @@
 //! [`EngineEvent`]s. Every failure becomes [`EngineEvent::Notification`] or a
 //! log line; nothing here panics on external data.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,14 +39,14 @@ use crate::builds::{
     source_order, static_refs, stats_role,
 };
 use crate::champ_select::{
-    PlayerInsight, SelectMeta, SelectMode, TurnKind, add_favorite, completed_actions,
-    records_from_history,
+    PlayerInsight, SelectMeta, SelectMode, SynergyEntry, SynergyList, TurnKind, add_favorite,
+    completed_actions, records_from_history, synergy_allies, synergy_entries,
 };
 use crate::champion_page::PartRequest;
 use crate::error::{Error, Result};
 use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
-    LiveGameSnapshot, PlayerCache, RankView, riot_id,
+    LiveGameSnapshot, MemberRank, PlayerCache, RankView, riot_id,
 };
 use crate::live_game::{LiveMode, LiveRoster, RosterRequest, load_roster};
 use crate::lp_history::{LpHistory, assign_lp_changes};
@@ -1266,13 +1266,16 @@ enum Internal {
     Player {
         puuid: String,
         name: Option<String>,
-        rank: Option<Option<RankView>>,
+        rank: Option<MemberRank>,
     },
     Insight {
         puuid: String,
         insight: Box<PlayerInsight>,
     },
     Meta(Queue, Arc<SelectMeta>),
+    /// Synergies for an ally's champion and role with the local role.
+    /// `None` when the request failed.
+    Synergies(SynergyKey, Option<Vec<SynergyEntry>>),
     Pickable(Vec<i64>),
     Live(Option<Box<AllGameData>>),
     /// Roster of the game with this id.
@@ -1281,6 +1284,9 @@ enum Internal {
     OwnGames(std::result::Result<Vec<MatchView>, String>),
     LookedUp(std::result::Result<Box<ProfileView>, String>),
 }
+
+/// An ally's champion and role, and the local player's role.
+type SynergyKey = (i64, Role, Role);
 
 struct Actor {
     settings: Settings,
@@ -1307,6 +1313,9 @@ struct Actor {
     select_meta: Option<(Queue, Arc<SelectMeta>)>,
     /// The queue whose meta is being fetched.
     meta_pending: Option<Queue>,
+    /// Blitz.gg synergies requested this champ select, `None` while the
+    /// request runs.
+    synergies: HashMap<SynergyKey, Option<Vec<SynergyEntry>>>,
     /// ARAM choices and the session state they were fetched for.
     pickable: Vec<i64>,
     pickable_key: Option<(i64, u64, usize)>,
@@ -1381,6 +1390,7 @@ impl Actor {
             insight_requested: HashSet::new(),
             select_meta: None,
             meta_pending: None,
+            synergies: HashMap::new(),
             pickable: Vec::new(),
             pickable_key: None,
             recorded_actions: HashSet::new(),
@@ -1586,6 +1596,13 @@ impl Actor {
             || old.blitz_url() != self.settings.blitz_url()
             || old.blitz_build_tier != self.settings.blitz_build_tier
         {
+            if old.build_source != self.settings.build_source
+                || old.blitz_url() != self.settings.blitz_url()
+            {
+                // Synergies come from Blitz.gg only; fetch them again from
+                // the new URL, or drop them for another source.
+                self.synergies.clear();
+            }
             self.invalidate_build();
         }
         if !self.settings.auto_accept
@@ -1791,7 +1808,11 @@ impl Actor {
                 self.on_ready_check(check);
             }
             uri::EOG if !deleted => match event.data_as::<EogStatsBlock>() {
-                Ok(block) => self.events.send(EngineEvent::EndOfGame(Box::new(block))),
+                Ok(block) => {
+                    self.events.send(EngineEvent::EndOfGame(Box::new(block)));
+                    // The finished game, for the summary's Match Details.
+                    self.refresh_history();
+                }
                 Err(e) => tracing::debug!(error = %e, "bad end of game stats"),
             },
             uri::SUMMONER if !deleted => match event.data_as::<Summoner>() {
@@ -2064,6 +2085,7 @@ impl Actor {
                     self.players.ranks.clear();
                     self.insight_requested.clear();
                     self.players.insights.clear();
+                    self.synergies.clear();
                     self.pickable.clear();
                     self.pickable_key = None;
                     self.recorded_actions.clear();
@@ -2086,6 +2108,7 @@ impl Actor {
                 self.refresh_pickable();
                 self.record_favorites();
                 self.ensure_build();
+                self.ensure_synergies();
                 self.emit_champ_select();
                 self.maybe_auto_import();
             }
@@ -2118,6 +2141,18 @@ impl Actor {
             resolved.and_then(|b| b.build.clone()),
         );
         view.my_variants = resolved.map(|b| b.variants.clone()).unwrap_or_default();
+        if let Some(role) = self.synergy_role() {
+            view.synergies = synergy_allies(session, Some(role))
+                .into_iter()
+                .filter_map(|(champion, ally_role)| {
+                    let entries = self.synergies.get(&(champion, ally_role, role))?.as_ref()?;
+                    (!entries.is_empty()).then(|| SynergyList {
+                        with_champion: champion,
+                        entries: entries.clone(),
+                    })
+                })
+                .collect();
+        }
         view.pickable = self.pickable.clone();
         if let Some((_, meta)) = &self.select_meta {
             view.meta = Arc::clone(meta);
@@ -2129,6 +2164,64 @@ impl Actor {
         self.sent_champ_select = Some(view.clone());
         self.events
             .send(EngineEvent::ChampSelect(Some(Box::new(view))));
+    }
+
+    /// The local role synergies are for: the assigned lane, else the
+    /// build's role. `None` outside draft with Blitz.gg as the source.
+    fn synergy_role(&self) -> Option<Role> {
+        let session = self.session.as_ref()?;
+        if SelectMode::from_queue(session.queue_id, session.bench_enabled) != SelectMode::Classic
+            || self.settings.build_source != BuildSource::Blitz
+        {
+            return None;
+        }
+        my_pick(session)
+            .and_then(|p| p.assigned_role)
+            .or_else(|| self.current_pick_build().and_then(|b| b.role))
+    }
+
+    /// Fetches Blitz.gg synergies for each allied champion with a role,
+    /// once per champion, role and local role. Failed requests are tried
+    /// again on the next session update.
+    fn ensure_synergies(&mut self) {
+        let (Some(session), Some(my_role)) = (&self.session, self.synergy_role()) else {
+            return;
+        };
+        let wanted: Vec<SynergyKey> = synergy_allies(session, Some(my_role))
+            .into_iter()
+            .map(|(champion, role)| (champion, role, my_role))
+            .filter(|key| !self.synergies.contains_key(key))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let Some(client) = self.blitz_client() else {
+            return;
+        };
+        for key in wanted {
+            self.synergies.insert(key, None);
+            let client = client.clone();
+            let tx = self.internal.clone();
+            self.spawn(async move {
+                let (champion, role, mine) = key;
+                let entries = match client
+                    .synergies(
+                        champion,
+                        blitz_role(role),
+                        blitz_role(mine),
+                        rl_blitz::RankFilter::default(),
+                    )
+                    .await
+                {
+                    Ok(rows) => Some(synergy_entries(&rows)),
+                    Err(e) => {
+                        tracing::debug!(error = %e, "Blitz.gg synergies failed");
+                        None
+                    }
+                };
+                Self::send_internal(&tx, Internal::Synergies(key, entries));
+            });
+        }
     }
 
     fn request_player_info(&mut self) {
@@ -2164,13 +2257,16 @@ impl Actor {
                     None
                 };
                 let rank = if need_rank {
-                    match client.ranked_stats(&puuid).await {
-                        Ok(stats) => Some(RankView::solo_from_lcu(&stats)),
+                    Some(match client.ranked_stats(&puuid).await {
+                        Ok(stats) => match RankView::solo_from_lcu(&stats) {
+                            Some(rank) => MemberRank::Ranked(rank),
+                            None => MemberRank::Unranked,
+                        },
                         Err(e) => {
                             tracing::debug!(error = %e, "champ select rank lookup failed");
-                            None
+                            MemberRank::Unknown
                         }
-                    }
+                    })
                 } else {
                     None
                 };
@@ -2342,18 +2438,11 @@ impl Actor {
         let name = self.champion_name(champion_id);
         let events = self.events.clone();
         tokio::spawn(async move {
-            let result: rl_lcu::Result<()> = async {
-                client
-                    .hover_champ_select_action(action.action_id, champion_id)
-                    .await?;
-                if complete {
-                    client
-                        .complete_champ_select_action(action.action_id)
-                        .await?;
-                }
-                Ok(())
-            }
-            .await;
+            // One request hovers and locks in. A hover followed by a POST to
+            // `.../complete` left the champion only hovered in the client.
+            let result = client
+                .set_champ_select_action(action.action_id, champion_id, complete)
+                .await;
             if let Err(e) = result {
                 let verb = match (action.kind, complete) {
                     (TurnKind::Ban, true) => "ban",
@@ -2740,6 +2829,8 @@ impl Actor {
                     .map(|p| (p.champion_id, p.assigned_role));
                 if current == Some(resolved.key()) {
                     self.build = Some(*resolved);
+                    // The build can change the role the synergies are for.
+                    self.ensure_synergies();
                     self.emit_champ_select();
                     self.maybe_auto_import();
                 }
@@ -2748,7 +2839,15 @@ impl Actor {
                 self.own_games = Some(games);
                 self.emit_profile();
             }
-            Internal::OwnGames(Err(e)) => self.events.send(EngineEvent::warning(e)),
+            Internal::OwnGames(Err(e)) => {
+                self.events.send(EngineEvent::warning(e));
+                // Show the profile without games rather than a page that
+                // loads forever; keep the games of an earlier load.
+                if self.own_games.is_none() {
+                    self.own_games = Some(Vec::new());
+                    self.emit_profile();
+                }
+            }
             Internal::LookedUp(Ok(mut profile)) => {
                 self.record_lp(&profile.puuid, &profile.ranks);
                 profile.lp_history = self.lp_history.of(&profile.puuid);
@@ -2776,6 +2875,19 @@ impl Actor {
                 self.select_meta = Some((queue, meta));
                 self.emit_champ_select();
             }
+            Internal::Synergies(key, entries) => match entries {
+                // Dropped when champ select ended while the request ran.
+                Some(entries) => {
+                    if let Some(slot) = self.synergies.get_mut(&key) {
+                        *slot = Some(entries);
+                        self.emit_champ_select();
+                    }
+                }
+                // Forget the request so the next session update retries.
+                None => {
+                    self.synergies.remove(&key);
+                }
+            },
             Internal::Pickable(ids) => {
                 if ids != self.pickable {
                     self.pickable = ids;
@@ -3064,10 +3176,9 @@ impl Actor {
             return;
         };
         let refs = self.blitz_refs.clone();
-        let tier = self.settings.blitz_build_tier.build_tier();
         let patch = self.static_patch();
         self.spawn(async move {
-            let result = crate::champion_page::load_part(client, refs, tier, patch, request).await;
+            let result = crate::champion_page::load_part(client, refs, patch, request).await;
             events.send(EngineEvent::ChampionPart { request, result });
         });
     }

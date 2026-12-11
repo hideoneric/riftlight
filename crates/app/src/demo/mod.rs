@@ -80,9 +80,6 @@ pub enum StartPage {
     LookedUp(ProfileTab),
     /// Live Game, plus the overlay window.
     Overlay,
-    /// Home, then the end of game stats of a demo game arrive and open its
-    /// match details, as after a real game.
-    EndOfGame,
 }
 
 impl StartPage {
@@ -167,7 +164,9 @@ impl StartPage {
             "article" => StartPage::Page(Page::Article(1)),
             "new_dawn" => StartPage::Page(Page::Article(0)),
             "champ_select" => StartPage::Page(Page::ChampSelect),
-            "live_game" | "live_game_aram" | "live_game_arena" => StartPage::Page(Page::LiveGame),
+            "live_game" | "live_game_aram" | "live_game_arena" | "post_game" => {
+                StartPage::Page(Page::LiveGame)
+            }
             "support" => StartPage::Page(Page::Support),
             "settings" | "settings_league" => {
                 StartPage::Modal(Modal::Settings(SettingsTab::League))
@@ -195,7 +194,6 @@ impl StartPage {
             "feedback" => StartPage::Modal(Modal::Feedback),
             "language" => StartPage::Modal(Modal::Language),
             "overlay" => StartPage::Overlay,
-            "end_of_game" => StartPage::EndOfGame,
             scene if scene.starts_with("overlay_scene_") => StartPage::Overlay,
             _ => return None,
         })
@@ -209,7 +207,6 @@ impl StartPage {
             StartPage::Champion(tab) => Page::Champion(tab),
             StartPage::LookedUp(tab) => Page::Profile(tab),
             StartPage::Overlay => Page::LiveGame,
-            StartPage::EndOfGame => Page::HOME,
         }
     }
 }
@@ -230,6 +227,7 @@ pub fn settings(start: Option<StartPage>) -> Settings {
     let mut settings = Settings {
         riot_api_key: Some(ApiKey("RGAPI-00000000-demo".to_owned())),
         platform: Platform::Euw1,
+        api_key_in_keychain: true,
         ..Settings::default()
     };
     settings.overlay.enabled = start == Some(StartPage::Overlay) && live_game::scene().is_none();
@@ -867,14 +865,37 @@ const SEARCHED: usize = 6;
 
 /// Events that fill `AppState` at startup, in the order the engine would
 /// send them.
-pub fn initial_events(settings: &Settings) -> Vec<EngineEvent> {
+///
+/// The client is in a game (so the "Live Game" banner shows on other pages)
+/// when no start page is named, when it is the live game or an overlay, or
+/// with `RIFTLIGHT_DEMO_STATE=in-game`. Other scripted pages stay out of
+/// game, so their screenshots and benchmarks have no banner.
+pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
+    let in_game = start.is_none_or(|s| s.page() == Page::LiveGame)
+        || std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "in-game");
+    let phase = if in_game {
+        GameflowPhase::InProgress
+    } else {
+        GameflowPhase::None
+    };
+    if live_game::post_game() {
+        return vec![
+            EngineEvent::Settings(Box::new(settings.clone())),
+            EngineEvent::Connection(ConnectionState::Connected { port: 0 }),
+            EngineEvent::Summoner(summoner()),
+            EngineEvent::Ranked(ranked()),
+            EngineEvent::Profile(Box::new(profile::own_profile())),
+            EngineEvent::GameflowPhase(GameflowPhase::EndOfGame),
+            EngineEvent::EndOfGame(Box::new(live_game::end_of_game())),
+        ];
+    }
     vec![
         EngineEvent::Settings(Box::new(settings.clone())),
         EngineEvent::Connection(ConnectionState::Connected { port: 0 }),
         EngineEvent::Summoner(summoner()),
         EngineEvent::Ranked(ranked()),
         EngineEvent::Profile(Box::new(profile::own_profile())),
-        EngineEvent::GameflowPhase(GameflowPhase::InProgress),
+        EngineEvent::GameflowPhase(phase),
         EngineEvent::ChampSelect(Some(Box::new(champ_select::view()))),
         EngineEvent::LiveGame(Some(live_snapshot(LIVE_START_TIME, &demo_camps()))),
         EngineEvent::LiveRoster(Some(Ok(Arc::new(live_game::roster())))),
@@ -915,7 +936,7 @@ pub fn start_backend(
     let (event_tx, event_rx) = async_channel::unbounded();
     let ddragon_dir = paths.ddragon_dir();
     let images_dir = paths.images_dir();
-    let live_clock = start.is_none_or(|s| s.page() == Page::LiveGame);
+    let live_clock = start.is_none_or(|s| s.page() == Page::LiveGame) && !live_game::post_game();
     let spawned = std::thread::Builder::new()
         .name("riftlight-demo".to_owned())
         .spawn(move || {
@@ -1215,18 +1236,6 @@ mod tests {
             ..view
         };
         assert!(matches!(import_now(&no_pick), EngineEvent::Notification(_)));
-    }
-
-    #[test]
-    fn end_of_game_names_a_demo_game() {
-        let eog = profile::end_of_game();
-        let puuid = eog
-            .local_player
-            .as_ref()
-            .map(|p| p.puuid.clone())
-            .unwrap_or_default();
-        assert!(profile::match_detail(eog.game_id, &puuid).is_ok());
-        assert_eq!(StartPage::parse("end_of_game"), Some(StartPage::EndOfGame));
     }
 
     #[test]

@@ -9,6 +9,17 @@ state, known bugs). For UI work also read
 Riftlight is a Rust (edition 2024, Rust 1.95+) and gpui 0.2.2 desktop app that
 implements the Blitz.gg League app feature set under its own name.
 
+Platforms (owner's rule, 2026-11-25): Riftlight is built for and used on
+Windows and macOS. Linux is only for debugging and rough testing, because
+League does not run there. Write all code for all three platforms, never for
+Linux only. Prefer cross-platform APIs (gpui's credentials API, for example).
+Where platform code is needed, write the Windows and macOS paths, and check
+them against gpui's backends (`src/platform/windows/`, `src/platform/mac/`).
+Fixes that only help Linux players (compositor rules, Wine) are not worth
+making. Check that the workspace still builds and tests for Windows (see
+"Commands"). macOS cannot be checked from Linux, so say so when you touch
+macOS code.
+
 ## Hard rules
 
 - Never read game memory, inject into the game, or automate gameplay. Only use
@@ -55,6 +66,7 @@ crates/app/             riftlight: gpui binary
   src/overlay.rs        overlay window open and close
   src/sized_image.rs    images decoded at the size they are drawn
   assets/icons/         Riftlight's own SVG icons
+  assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)
 vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
@@ -109,6 +121,11 @@ cargo build --release -p rl-bench -p riftlight     # then, from target/release:
 rl-bench discover [runs]                     # cost of one League Client scan
 rl-bench app [seconds] [--demo] [--page <p>] # app CPU, RSS and private memory over a window
 ZED_MEASUREMENTS=1 cargo run -p riftlight    # prints every frame's duration
+
+# Windows build and tests from Linux (README, "Developing on Linux")
+cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine WINEPREFIX=/tmp/<you>/wine \
+  cargo test --workspace --target x86_64-pc-windows-gnu
 ```
 
 Run the benchmarks before and after a change that may affect speed, on
@@ -134,20 +151,21 @@ window shows, since nothing can be clicked in a scripted run:
 
 - `RIFTLIGHT_PAGE`: the start page or dialog. `StartPage::from_env` in
   `demo/mod.rs` lists every name, for example `home`, `search`,
-  `champ_select`, `live_game`, `champion_build_ranked`, `tier_list_arena`,
-  `match_detail_graphs`, `settings_league`, `overlays`,
+  `champ_select`, `live_game`, `post_game`, `champion_build_ranked`,
+  `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`, and
   `overlay_scene_<widget>` (the in-game overlay over a stand-in game screen,
-  in a second window titled "<title> Scene"), and `end_of_game` (Home, then
-  end of game stats arrive and open that game's match details).
+  in a second window titled "<title> Scene").
 - `RIFTLIGHT_DEMO_STATE`: a state that needs a click, such as an open menu
   (`menu-champions`, `menu-game-switcher`, `profiles`), a champ select stage
   (`bans`, `picks`, `builds`, `lock-in`, `aram-pick`, `arena-hover`, ...),
   or a match detail view (`combat`, `graph-gold`, `rank-menu`, ...). Each
-  area reads it in its own demo file.
+  area reads it in its own demo file. `in-game` puts the client in a game
+  on any start page, which shows the "Live Game" banner; without it only
+  the live game and overlay pages (or no `RIFTLIGHT_PAGE`) are in game.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
-- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` or `end_of_game` page
-  opens (see `demo/profile.rs`).
+- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see
+  `demo/profile.rs`).
 - `RIFTLIGHT_DEMO_PARTS`: `loading`, `error` or `empty` states of the
   champion page (see `demo/champion.rs`).
 
@@ -252,10 +270,11 @@ and `lookup_answer` in `state.rs` show the two patterns in use.
    `new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self`, observes the
    state, and implements `Render`. Follow the rules at the top of
    `views/mod.rs` (reading state, commands, images, element ids, timers).
-2. In `views/mod.rs`: add `pub mod <name>;`, a `Page` variant (with a
-   `Copy` sub-route if the page has tabs), and the entity in `Pages`
-   (field, `new`, `view`). If it belongs in the nav row, add it to `NAV` in
-   `app_view.rs`, as an entry or as a row of an entry's menu.
+2. In `views/mod.rs`: add `pub mod <name>;`, a `Page` variant (with a `Copy`
+   sub-route if the page has tabs), and the entity in `Pages` (field, `new`,
+   `view`). Read the sub-route with `state.route(..)`, not `state.page` (see
+   rule 9 at the top of `views/mod.rs`). If it belongs in the nav row, add it
+   to `NAV` in `app_view.rs`, as an entry or as a row of an entry's menu.
 3. If it needs icons: an original SVG in `crates/app/assets/icons/`, a
    constant in `assets::icons` and an entry in `FILES` in `assets.rs`.
 4. Add the page to `StartPage::from_env` in `demo/mod.rs`, give it demo data, and
@@ -291,8 +310,11 @@ instead of guessing the API. These quirks are handled in this code base:
   height is fixed at 36px.
 - Wayland ignores `TitlebarOptions::title`. `main.rs` calls
   `window.set_window_title` as well.
-- `WindowKind::PopUp` keeps a window on top on macOS, Windows and X11, but
-  not on Wayland (see `overlay.rs`).
+- `WindowKind::PopUp` keeps a window on top on macOS, but on Windows it
+  only sets `WS_EX_TOOLWINDOW`. `overlay::keep_on_top` adds
+  `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`.
+- gpui's app does not start under Wine, and debug builds load shaders from
+  the gpui source folder, so the Windows build is checked with tests only.
 - Updating an entity during `render` notifies its observers and re-renders.
   Pages that need to request data while rendering wrap the update in
   `cx.defer` (see `ensure_tier_lists` in `champions.rs`).
@@ -305,7 +327,9 @@ instead of guessing the API. These quirks are handled in this code base:
   (Data Dragon images in the cache).
 - Inter's `tnum` feature also widens the hyphen. Apply tabular figures only
   to number cells with `components::tabular`, never to whole windows.
-- When Inter is not installed, gpui falls back to a system font.
+- Inter (four weights, OFL) is embedded from `assets/fonts/` and registered
+  at startup by `assets::load_fonts`. Without it Windows fell back to Segoe
+  UI, which has no medium weight and spaces text differently.
 - The GPU crates log every shader at info level; the default log filter sets
   `naga` and `blade_graphics` to `warn`.
 - `AppState` image helpers run inside `render`, which only has `&self`, so
@@ -348,7 +372,15 @@ that is upstream code, left as it is. Details and how to update:
   starts with a `PageHeader` or its own header row; the top bar has no page
   title.
 - Every page needs a loading state (skeletons at final sizes), an empty state
-  and an error state where a request can fail.
+  and an error state where a request can fail. Build skeletons from
+  `components::skeleton`, or wrap a whole skeleton body in
+  `components::delayed`: both stay invisible for 150 ms, so a cached answer
+  does not flash gray blocks. They also tell the root view that the page is
+  still loading: a new page stays hidden, with the old one on screen, until it
+  shows no skeletons and no images are on their way (at most two seconds).
+  A tab switch within a page waits the same way, so a view's `render` runs
+  twice while it waits; skip tab-change resets when
+  `components::drawing_hidden()` is true.
 - Icons: our own SVGs in `assets/icons/`, drawn to match the reference
   screenshots. Riot art (position icons, ranked crests, mode icons,
   objectives, the League emblem) loads at runtime from Data Dragon or

@@ -19,8 +19,9 @@
 //!
 //! Data: `state.live_roster` (rl_engine::live_game) and, for the build
 //! panel, `state.live_build` through `AppState::load_live_build`.
-//! States: no game (empty state), the roster loading (skeleton cards at
-//! final size), and the roster failing (error state with the reason).
+//! States: no game (empty state, or the last game's summary from
+//! `views::post_game`), the roster loading (skeleton cards at final size),
+//! and the roster failing (error state with the reason).
 
 use std::sync::Arc;
 
@@ -36,14 +37,15 @@ use rl_engine::{ArenaBuild, LiveMode, LiveRoster, RosterPlayer, TieredItem};
 use crate::assets::icons;
 use crate::components::{
     avatar, card, champion_icon, dropdown_button, empty_state, error_state, icon, item_icon,
-    rank_crest, role_icon, role_name, skeleton, tabular, truncate_chars,
+    rank_crest, role_icon, role_name, skeleton, skeleton_rounded, tabular, truncate_chars,
 };
 use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::build_widget::{
-    BuildExtras, build_list_row, item_groups, key_color, skill_order_with,
+    BuildExtras, build_list_row, item_groups, key_color, rune_page, skill_order_with,
 };
+use crate::views::champ_select::{open_champion_on_click, player_name};
 
 /// Card size on Summoner's Rift and ARAM.
 const CARD_W: Pixels = px(208.);
@@ -136,37 +138,44 @@ impl LiveGamePage {
 impl Render for LiveGamePage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let roster =
-            match &state.live_roster {
-                Some(Ok(roster)) => Arc::clone(roster),
-                Some(Err(reason)) => {
-                    let commands = state.commands.clone();
-                    return page()
-                        .child(card().child(error_state(
-                            "live-roster-retry",
-                            format!("Could not load the players. {reason}"),
-                            move |_, _, _| commands.send(rl_engine::Command::Refresh),
-                        )))
-                        .into_any_element();
-                }
-                None if state.in_game() || state.live_game.is_some() => {
-                    return loading(LiveMode::Classic).into_any_element();
-                }
-                None => {
-                    return page()
-                        .child(
-                            card().child(
-                                empty_state("Not in a game")
-                                    .flex_col()
-                                    .gap(theme::SPACE_1)
-                                    .child(div().text_color(theme::TEXT_HINT).child(
+        let roster = match &state.live_roster {
+            Some(Ok(roster)) => Arc::clone(roster),
+            Some(Err(reason)) => {
+                let commands = state.commands.clone();
+                return page()
+                    .child(card().child(error_state(
+                        "live-roster-retry",
+                        format!("Could not load the players. {reason}"),
+                        move |_, _, _| commands.send(rl_engine::Command::Refresh),
+                    )))
+                    .into_any_element();
+            }
+            None if state.in_game() || state.live_game.is_some() => {
+                return loading(LiveMode::Classic).into_any_element();
+            }
+            None if state.end_of_game.is_some() => {
+                let eog = state.end_of_game.as_deref().cloned();
+                return page()
+                    .children(eog.map(|eog| super::post_game::summary(&eog, state, &self.state)))
+                    .into_any_element();
+            }
+            None => {
+                return page()
+                    .child(
+                        card().child(
+                            empty_state("Not in a game")
+                                .flex_col()
+                                .gap(theme::SPACE_1)
+                                .child(
+                                    div().text_color(theme::TEXT_HINT).child(
                                         "Players, ranks and builds appear when a game starts.",
-                                    )),
-                            ),
-                        )
-                        .into_any_element();
-                }
-            };
+                                    ),
+                                ),
+                        ),
+                    )
+                    .into_any_element();
+            }
+        };
 
         if roster.game_id != self.game_id {
             self.game_id = roster.game_id;
@@ -197,7 +206,7 @@ impl Render for LiveGamePage {
             LiveMode::Arena => page()
                 .child(builds)
                 .child(lobby_damage(&roster))
-                .child(arena_cards(&roster, state).mt(px(8.))),
+                .child(arena_cards(&roster, state, &self.state).mt(px(8.))),
             _ => {
                 let ally = roster.local_team;
                 let enemy = if ally == 200 { 100 } else { 200 };
@@ -215,8 +224,8 @@ impl Render for LiveGamePage {
                             .flex_col()
                             .gap(ROW_GAP)
                             .mt(px(8.))
-                            .child(card_row(&roster, ally, state))
-                            .child(card_row(&roster, enemy, state)),
+                            .child(card_row(&roster, ally, state, &self.state))
+                            .child(card_row(&roster, enemy, state, &self.state)),
                     )
                     .child(builds)
             }
@@ -236,7 +245,7 @@ fn loading(mode: LiveMode) -> Div {
         div()
             .flex()
             .gap(CARD_GAP)
-            .children((0..5).map(|_| skeleton(CARD_W, CARD_H).rounded(theme::RADIUS_CARD)))
+            .children((0..5).map(|_| skeleton_rounded(CARD_W, CARD_H, theme::RADIUS_CARD)))
     };
     let _ = mode;
     page()
@@ -443,16 +452,23 @@ fn lobby_damage(roster: &LiveRoster) -> Div {
 
 // ---------------------------------------------------------------- cards
 
-fn card_row(roster: &LiveRoster, team: i64, state: &AppState) -> Div {
-    div().flex().gap(CARD_GAP).children(
-        roster
-            .team(team)
-            .enumerate()
-            .map(|(i, p)| player_card(team as usize * 10 + i, p, roster, state, CARD_W, CARD_H)),
-    )
+fn card_row(roster: &LiveRoster, team: i64, state: &AppState, entity: &Entity<AppState>) -> Div {
+    div()
+        .flex()
+        .gap(CARD_GAP)
+        .children(roster.team(team).enumerate().map(|(i, p)| {
+            player_card(
+                team as usize * 10 + i,
+                p,
+                roster,
+                state,
+                entity,
+                (CARD_W, CARD_H),
+            )
+        }))
 }
 
-fn arena_cards(roster: &LiveRoster, state: &AppState) -> Div {
+fn arena_cards(roster: &LiveRoster, state: &AppState, entity: &Entity<AppState>) -> Div {
     let players: Vec<&RosterPlayer> = roster.players.iter().collect();
     div()
         .flex()
@@ -472,8 +488,8 @@ fn arena_cards(roster: &LiveRoster, state: &AppState) -> Div {
                                 p,
                                 roster,
                                 state,
-                                ARENA_CARD_W,
-                                ARENA_CARD_H,
+                                entity,
+                                (ARENA_CARD_W, ARENA_CARD_H),
                             )
                         }))
                 }),
@@ -501,8 +517,8 @@ fn player_card(
     p: &RosterPlayer,
     roster: &LiveRoster,
     state: &AppState,
-    w: Pixels,
-    h: Pixels,
+    entity: &Entity<AppState>,
+    (w, h): (Pixels, Pixels),
 ) -> Stateful<Div> {
     let tier = p.rank.as_ref().map_or("", |r| r.tier.as_str());
     let colors = theme::rank_colors(tier);
@@ -576,7 +592,12 @@ fn player_card(
         .gap(px(1.))
         .when(!compact, |d| d.mt(px(6.)))
         .px(theme::SPACE_2)
-        .child(
+        .child(player_name(
+            ("live-player-name", index),
+            entity,
+            (!p.tag_line.is_empty())
+                .then(|| format!("{}#{}", p.game_name, p.tag_line))
+                .as_deref(),
             div()
                 .text_size(if compact { theme::META } else { px(14.) })
                 .when(!compact, |d| d.line_height(px(19.)))
@@ -586,7 +607,7 @@ fn player_card(
                     &p.game_name,
                     if w > px(180.) { 18 } else { 15 },
                 )),
-        )
+        ))
         .child(
             div()
                 .text_size(if compact { px(9.) } else { theme::MICRO })
@@ -599,7 +620,10 @@ fn player_card(
         .flex()
         .justify_center()
         .mt(if compact { px(35.) } else { px(40.) })
-        .child(
+        .child(open_champion_on_click(
+            ("live-player-champion", index),
+            entity,
+            p.champion_id,
             div()
                 .size(portrait_size)
                 .rounded_full()
@@ -609,7 +633,7 @@ fn player_card(
                     &champion_name,
                     portrait_size,
                 )),
-        );
+        ));
 
     let stats = classic.then(|| {
         let gray = theme::hex(0x999CA3);
@@ -1184,6 +1208,15 @@ impl LiveGamePage {
                                     .flex_col()
                                     .gap(theme::SPACE_3)
                                     .children(patch.map(|p| p.mb(-theme::SPACE_1)))
+                                    .child(section_title("Runes").mb(px(-7.)))
+                                    .child(rune_page(
+                                        "live-runes",
+                                        &build.runes,
+                                        BuildExtras::from_options(shown.options.as_deref())
+                                            .rune_stats
+                                            .as_ref(),
+                                        state,
+                                    ))
                                     .child(section_title("Items").mb(px(-7.)))
                                     // The reference spaces the groups 20px
                                     // wider than the shared card.

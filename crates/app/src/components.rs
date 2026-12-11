@@ -26,13 +26,16 @@
 
 pub mod text_input;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext, ClickEvent, Context, Div, ElementId, Entity, Hsla,
-    IntoElement, ParentElement, Pixels, Render, RenderOnce, Rgba, SharedString, Stateful, Styled,
-    Svg, Transformation, Window, div, prelude::*, px, radians, relative, svg,
+    Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
+    Context, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render, RenderOnce,
+    Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, div, prelude::*, px,
+    radians, relative, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
@@ -115,13 +118,87 @@ pub fn empty_state(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-/// A gray block at the final size of content that is still loading.
-pub fn skeleton(width: Pixels, height: Pixels) -> Div {
-    div()
-        .w(width)
-        .h(height)
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
+/// How long loading placeholders stay invisible. A cached answer arrives in
+/// about 60 ms; without the wait, its skeleton flashes for a few frames.
+const LOADING_DELAY: Duration = Duration::from_millis(150);
+/// How long loading placeholders then take to fade in.
+const LOADING_FADE: Duration = Duration::from_millis(150);
+
+thread_local! {
+    /// Loading placeholders built so far ([`delayed`]).
+    static PLACEHOLDERS: Cell<u64> = const { Cell::new(0) };
+}
+
+thread_local! {
+    /// True while the root view lays out the next page, hidden.
+    static DRAWING_HIDDEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True while the next page (or the next tab of the page on screen) is
+/// drawn hidden. `AppState::route` gives that copy the new tab, and pages
+/// skip state changes that belong to the page on screen.
+pub fn drawing_hidden() -> bool {
+    DRAWING_HIDDEN.with(Cell::get)
+}
+
+/// Runs `f` with [`drawing_hidden`] set.
+pub fn draw_hidden<R>(f: impl FnOnce() -> R) -> R {
+    let before = DRAWING_HIDDEN.with(|h| h.replace(true));
+    let result = f();
+    DRAWING_HIDDEN.with(|h| h.set(before));
+    result
+}
+
+/// How many loading placeholders have been built. The root view compares
+/// the count before and after it lays out a page to tell whether the page
+/// is still loading.
+pub fn placeholders_built() -> u64 {
+    PLACEHOLDERS.with(Cell::get)
+}
+
+/// A loading placeholder: `element` stays invisible for [`LOADING_DELAY`],
+/// then fades in, so data that arrives quickly replaces a blank area
+/// instead of flashing gray blocks. It also marks its page as loading (see
+/// [`placeholders_built`]). Elements with the same `id` under the same
+/// parent share one start time.
+pub fn delayed<E: Styled + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+) -> AnimationElement<E> {
+    note_loading();
+    fade_in_late(id, element)
+}
+
+/// Marks the page being drawn as still loading, like a placeholder does.
+/// For content without a placeholder: an image that is still on its way.
+pub fn note_loading() {
+    PLACEHOLDERS.with(|n| n.set(n.get() + 1));
+}
+
+/// The fade of [`delayed`] without marking the page as loading.
+fn fade_in_late<E: Styled + IntoElement + 'static>(
+    id: impl Into<ElementId>,
+    element: E,
+) -> AnimationElement<E> {
+    let total = LOADING_DELAY + LOADING_FADE;
+    let start = LOADING_DELAY.as_secs_f32() / total.as_secs_f32();
+    element.with_animation(id, Animation::new(total), move |e, t| {
+        e.opacity(((t - start) / (1. - start)).clamp(0., 1.))
+    })
+}
+
+/// A gray block at the final size of content that is still loading. It
+/// shows after a short delay (see [`delayed`]).
+pub fn skeleton(width: Pixels, height: Pixels) -> AnimationElement<Div> {
+    skeleton_rounded(width, height, theme::RADIUS_SMALL)
+}
+
+/// A [`skeleton`] with its own corner radius.
+pub fn skeleton_rounded(width: Pixels, height: Pixels, radius: Pixels) -> AnimationElement<Div> {
+    delayed(
+        "skeleton",
+        div().w(width).h(height).bg(theme::RAISED).rounded(radius),
+    )
 }
 
 /// The error version of [`empty_state`]: the message in the loss color and
@@ -799,7 +876,8 @@ fn placeholder(label: String, size: Pixels, radius: Pixels) -> Div {
 }
 
 /// A square image with a placeholder (initials of `label`) while the path
-/// is unknown or the file cannot be decoded.
+/// is unknown or the file cannot be decoded. The placeholder shows after a
+/// short delay, because a cached image's path usually arrives a frame later.
 fn image_or_placeholder(
     path: Option<PathBuf>,
     label: &str,
@@ -807,14 +885,16 @@ fn image_or_placeholder(
     radius: Pixels,
 ) -> AnyElement {
     let label = initials(label);
+    let placeholder =
+        move |label: String| fade_in_late("image-placeholder", placeholder(label, size, radius));
     match path {
         Some(path) => sized_img(path)
             .size(size)
             .flex_none()
             .rounded(radius)
-            .with_fallback(move || placeholder(label.clone(), size, radius).into_any_element())
+            .with_fallback(move || placeholder(label.clone()).into_any_element())
             .into_any_element(),
-        None => placeholder(label, size, radius).into_any_element(),
+        None => placeholder(label).into_any_element(),
     }
 }
 

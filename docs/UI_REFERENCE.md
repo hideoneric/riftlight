@@ -125,6 +125,19 @@ accounts seen on this computer in 40px rows. The game switcher (behind the
 badge) is a `shade8` panel with 15px padding and one 128x166 League of
 Legends tile with its name under it; Riftlight supports no other game.
 
+### Live game banner
+
+While a game runs (loading screen included) and another page is open, a
+banner floats 16px above the bottom of the window, centered, up to 668px
+wide and 64px tall: `shade6` fill, 1px `shade5` border, radius 10. From the
+left: a 40px accent square with the League icon, "Live Game" (15 semibold)
+over "You're currently in a game. Return to view teams and builds." (12
+medium `shade1`), and a 35px "Return to game" button on the right (`blue`
+fill, 14 medium `shade10` text) that opens the Live Game page. The page gets
+extra bottom padding so its end scrolls above the banner, and the wheel
+scrolls the page through it. Dialogs draw over it; toasts move up to sit
+8px above it.
+
 ### Page header (shared by champion, profile and tier list pages)
 
 Web px, inside the content column:
@@ -444,7 +457,8 @@ once the team has data; three empty slots before that.
 color (SHADE6 when unranked) with a 2px SHADE10 ring inside it, champion
 loading art faded into SHADE8. The local player gets the logo mark before
 the name. From the top: rank wings over the top border, division and
-"132W - 117L" in the rank color, spells (top left) and the three most played
+"132W - 117L" in the rank color ("Unranked" in `TEXT_HINT`, or two skeleton
+bars while the rank loads), spells (top left) and the three most played
 champions (top right, 16px; hover shows their records), name `tab` semibold,
 champion name uppercase `micro`, a 40px round portrait or a helmet in a
 SHADE5 circle, "Mastery N", "-- WR / -- KDA / -- Games / - / - / -" (filled
@@ -521,6 +535,34 @@ footer row under runes + items: Ability Max Order block and skill grid
    - Champion select shows the keystone chips for their numbers only;
      clicking one does not swap the page.
 
+**Rune hover, tooltip and keystone badge.** Read from blitz.gg's stylesheet
+on 2026-11-25 (champion build page); the numbers are theirs, the wording
+ours.
+
+- Every rune icon has a 2px border in its tree's color and animates
+  opacity, scale and border color over 150 ms (ease-out).
+- A rune that was not picked: opacity 0.38, color reduced to 25%
+  saturation, border in `shade6`.
+- Hover, on any rune, picked or not: full color, opacity 1, border in the
+  tree color (gold for stat shards), scaled to 1.1.
+- Keystones are 1.5 times the base rune size and have no border; stat
+  shards are 0.65 times.
+- Rune tooltip: the rune icon and name, the long description (it ends with
+  the cooldown), then a stats box: `shade6` at 50% fill, 8px radius, 8px by
+  12px padding, 16px between entries, labels in `shade1` and values in
+  `shade0`: "WR: 53.2%", "Games: 2,463", "PR: 5.15%".
+- Keystone chips and build rows: the secondary tree icon (12px) sits in a
+  16px circle filled with the chip's own background, 2px padding, over the
+  bottom right of the keystone (bottom about -2px, right about -6px).
+
+Riftlight (`build_widget::rune_option`) fades the same properties over
+150 ms with an ease-out curve. gpui 0.2.2 has no CSS transitions, so a hover
+listener records the rune the pointer entered or left and that rune runs a
+gpui animation. Images can only be fully gray, so picked and unpicked runes
+differ more. There are no transforms, so the 1.1 scale changes the size and
+uses a negative margin to keep neighbors in place. The badge circle is
+`shade7` everywhere.
+
 **Spells and items (right).**
 
 1. "Summoner Spells" (`section`) with an import toggle. Two rows 190x36, raised
@@ -552,11 +594,13 @@ footer row under runes + items: Ability Max Order block and skill grid
    suggestion, tier list row or favorite bans that champion in the client.
    In the pick turn a click hovers the champion, and locks it in while
    "1-Click Champion Picks" is on.
-3. After the player locks a champion, the panel switches to Builds, fills the
-   champion and role dropdowns from the session, and selects the first build
-   in the list.
+3. As soon as the player hovers or locks a champion, the panel switches to
+   Builds (except during the player's own ban turn), fills the champion and
+   role dropdowns from the session, and selects the first build in the list.
 4. With the import toggles on, Riftlight writes runes, spells and the item set
-   to the client after each build change, and shows a toast "Runes imported".
+   to the client once the pick is locked and after each build change. The
+   result shows in the import row under the build list ("Imported runes and
+   spells"); only problems raise a toast.
 5. Changing any dropdown or chip reloads the three columns; while loading,
    the columns show skeletons and the list keeps its scroll position.
 
