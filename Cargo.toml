@@ -28,19 +28,16 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "ti
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "http2", "charset"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rustls-pki-types = "1.16"
 futures = "0.3"
 async-channel = "2.5"
 tokio-util = "0.7.20"
 url = "2.5"
-http = "1.5"
 
 # Data
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1.2"
 rusqlite = { version = "0.43", features = ["bundled"] }
-chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 base64 = "0.23"
 # Same version gpui uses, so the app builds it once.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -51,7 +48,6 @@ directories = "6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 # Errors, logging, sync
-anyhow = "1"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }

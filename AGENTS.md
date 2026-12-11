@@ -118,10 +118,9 @@ Use `-p <crate>` to check one crate. Before you finish, the crates you touched
 must pass build, test and clippy with `-D warnings`, and the files you changed
 must be formatted.
 
-`crates/engine/tests/settings.rs` writes to fixed folders under the target
-directory. Two test runs at the same time can make `round_trip`,
-`file_is_private` and `build_source_settings_round_trip` fail. Rerun alone
-before you debug them.
+CI (`.github/workflows/ci.yml`) runs `cargo fmt --all --check`, then build,
+test and clippy with `-D warnings` on Linux and Windows, for every pull
+request and every push to `main`.
 
 ## Demo mode and screenshots
 
@@ -133,9 +132,10 @@ window shows, since nothing can be clicked in a scripted run:
 - `RIFTLIGHT_PAGE`: the start page or dialog. `StartPage::from_env` in
   `demo/mod.rs` lists every name, for example `home`, `search`,
   `champ_select`, `live_game`, `champion_build_ranked`, `tier_list_arena`,
-  `match_detail_graphs`, `settings_league`, `overlays`, and
+  `match_detail_graphs`, `settings_league`, `overlays`,
   `overlay_scene_<widget>` (the in-game overlay over a stand-in game screen,
-  in a second window titled "<title> Scene").
+  in a second window titled "<title> Scene"), and `end_of_game` (Home, then
+  end of game stats arrive and open that game's match details).
 - `RIFTLIGHT_DEMO_STATE`: a state that needs a click, such as an open menu
   (`menu-champions`, `menu-game-switcher`, `profiles`), a champ select stage
   (`bans`, `picks`, `builds`, `lock-in`, `aram-pick`, `arena-hover`, ...),
@@ -143,8 +143,8 @@ window shows, since nothing can be clicked in a scripted run:
   area reads it in its own demo file.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
-- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see
-  `demo/profile.rs`).
+- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` or `end_of_game` page
+  opens (see `demo/profile.rs`).
 - `RIFTLIGHT_DEMO_PARTS`: `loading`, `error` or `empty` states of the
   champion page (see `demo/champion.rs`).
 

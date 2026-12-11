@@ -33,6 +33,9 @@ Results at the end of this pass:
   `rl-stats` 32.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all --check`: clean.
+- CI (`.github/workflows/ci.yml`) runs fmt on Linux, and build, test and
+  clippy with `-D warnings` on Linux and Windows, for every pull request
+  and every push to `main`.
 - Performance pass (2026-11-24), measured in demo mode on a debug build:
   title bar, nav and menu frames reuse the cached page (19 to 46 ms down to
   1 to 2.5 ms); the Champions stats table builds only visible rows (29 to
@@ -114,8 +117,9 @@ Results at the end of this pass:
 [docs/FEATURES.md](docs/FEATURES.md) has the full table. In short:
 
 - Built, unverified with a real client: auto-import of runes, items and
-  spells; auto-accept; champ select view; Home profile and match history; end
-  of game summary; live scoreboard; objective timers.
+  spells; auto-accept; champ select view; Home profile and match history;
+  opening match details from the end of game stats; live scoreboard;
+  objective timers.
 - Built and visible in demo mode: profile pages, match details, champion
   pages (builds, ARAM, Mayhem, Arena, Classic, pro builds, one tricks,
   counters, synergies, abilities), stats tables, tier lists, League Classic,
@@ -194,13 +198,9 @@ Engine and data:
 - The Ban button in champ select only shows a hint. There is no command to
   hover a ban in the client.
 - Arena and other queues without Blitz.gg data get no Blitz.gg build.
-- `crates/engine/tests/settings.rs` uses fixed folder names under the target
-  directory, so two overlapping test runs can fail `round_trip`,
-  `file_is_private` and `build_source_settings_round_trip`.
 - The Blitz.gg API is undocumented and may change at any time. Every failure
   falls back to local statistics, which are empty until the user crawls with
   a Riot API key.
-- `anyhow` is declared in the workspace dependencies but no crate uses it.
 
 UI:
 
@@ -229,17 +229,6 @@ UI:
   rune page when clicked.
 - The game switcher lists only League of Legends.
 
-Demo mode:
-
-- Demo mode sends no end-of-game data, so the end of game summary on Home is
-  never shown.
-- The Champions status line still says "Ranked solo statistics from Blitz.gg"
-  for the synthetic data. The build label correctly says "Demo data
-  (synthetic)".
-- The search result from startup shows the settings region (NA) while the
-  demo players are EUW.
-- "Import now" returns a fixed success report.
-
 ## Next steps
 
 In priority order:
@@ -263,13 +252,9 @@ In priority order:
    actions endpoint (only on a click, never automatic).
 7. Report partial summoner search failures instead of showing empty data.
 8. Track camp timers per side.
-9. Give the settings tests unique temp folders.
-10. Click through every page in a running app (tabs, sorting, menus,
+9. Click through every page in a running app (tabs, sorting, menus,
     hovers, Show More, search) to check the handlers behind the demo
-    states. Add a height option to `TextInput`, and an end of game event
-    in demo mode.
-11. Add CI that runs build, test, clippy and fmt. There is none yet.
-12. Remove the unused `anyhow` workspace dependency.
+    states. Add a height option to `TextInput`.
 
 ## Decisions already made
 

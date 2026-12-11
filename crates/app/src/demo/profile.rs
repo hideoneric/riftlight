@@ -4,7 +4,8 @@
 //! game.
 //!
 //! `RIFTLIGHT_DEMO_MATCH` picks the game a `match_detail*` start page
-//! opens: `victory` (default), `defeat`, `arena` or `aram_mayhem`.
+//! opens, and the game of `RIFTLIGHT_PAGE=end_of_game`: `victory`
+//! (default), `defeat`, `arena` or `aram_mayhem`.
 //! `RIFTLIGHT_DEMO_STATE` (comma separated) sets view states that need a
 //! click: `farming`, `combat`, `rank-menu`, `breakdown`, `lp-menu`,
 //! `pool-menu`, `graph-cs`, `graph-gold`, `graph-level`,
@@ -14,6 +15,7 @@
 
 use std::collections::HashMap;
 
+use rl_engine::lcu::models::{EogPlayer, EogStatsBlock};
 use rl_engine::lp_history::LpSnapshot;
 use rl_engine::profile::{
     Benchmark, BenchmarkKey, DamageSplit, EventKind, Frame, FramePlayer, GameEvent,
@@ -582,6 +584,30 @@ pub fn start_match() -> MatchView {
         "arena" => pick_game(&|m| m.is_arena()),
         "aram_mayhem" => pick_game(&|m| m.queue_id == queue::ARAM_MAYHEM),
         _ => pick_game(&|m| m.queue_id == queue::RANKED_SOLO && mine(m)),
+    }
+}
+
+/// End of game stats for [`start_match`], as the League client sends them
+/// after a game. Only the parts the app reads are filled in.
+pub fn end_of_game() -> EogStatsBlock {
+    let game = start_match();
+    let local_player = game.player(ME_PUUID).map(|p| EogPlayer {
+        puuid: ME_PUUID.to_owned(),
+        riot_id_game_name: ME_NAME.to_owned(),
+        riot_id_tag_line: ME_TAG.to_owned(),
+        champion_id: p.champion_id,
+        team_id: p.team_id,
+        is_local_player: true,
+        ..EogPlayer::default()
+    });
+    EogStatsBlock {
+        game_id: game.game_id,
+        game_length: game.duration_secs,
+        game_mode: game.game_mode.clone(),
+        ranked: game.queue_id == queue::RANKED_SOLO,
+        end_of_game_timestamp: game.ended_ms(),
+        local_player,
+        ..EogStatsBlock::default()
     }
 }
 

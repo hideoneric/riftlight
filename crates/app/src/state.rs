@@ -134,7 +134,12 @@ pub enum PartState {
 /// The match shown on the match details page.
 #[derive(Debug, Clone, Default)]
 pub struct MatchState {
+    /// Platform of the requested game, such as `EUW1`.
+    pub platform: String,
+    /// Id of the requested game.
+    pub game_id: u64,
     /// The game as the profile listed it (shown while details load).
+    /// `None` when the page was opened from end of game stats.
     pub game: Option<MatchView>,
     /// PUUID of the player the page is about.
     pub puuid: String,
@@ -259,6 +264,9 @@ pub struct AppState {
     pub benchmarks: HashMap<BenchmarkKey, BenchmarkState>,
     /// End of game stats of the last game.
     pub end_of_game: Option<Box<EogStatsBlock>>,
+    /// Game id whose match details the end of game stats opened, so stats
+    /// sent again for that game do not navigate again.
+    end_of_game_opened: u64,
     /// Live game data, objective timers and manual camp timers while a game
     /// runs.
     pub live_game: Option<LiveGameSnapshot>,
@@ -346,6 +354,7 @@ impl AppState {
             selected_match: MatchState::default(),
             benchmarks: HashMap::new(),
             end_of_game: None,
+            end_of_game_opened: 0,
             live_game: None,
             live_roster: None,
             live_build: (None, None),
@@ -441,10 +450,12 @@ impl AppState {
                 self.import_toast(&report);
                 self.last_import = Some(report);
             }
-            EngineEvent::Profile(profile) => self.profile = Some(profile),
+            EngineEvent::Profile(profile) => {
+                self.retry_match_from(&profile);
+                self.profile = Some(profile);
+            }
             EngineEvent::MatchDetail { game_id, result } => {
-                let current = self.selected_match.game.as_ref().map(|g| g.game_id);
-                if current == Some(game_id) {
+                if self.selected_match.game_id == game_id {
                     self.selected_match.loading = false;
                     self.selected_match.detail = Some(result);
                 }
@@ -456,7 +467,10 @@ impl AppState {
                 };
                 self.benchmarks.insert(key, state);
             }
-            EngineEvent::EndOfGame(eog) => self.end_of_game = Some(eog),
+            EngineEvent::EndOfGame(eog) => {
+                self.open_end_of_game(&eog, cx);
+                self.end_of_game = Some(eog);
+            }
             EngineEvent::LiveRoster(roster) => self.live_roster = roster,
             EngineEvent::StaticDataReady(data) => {
                 let version_changed = self
@@ -711,38 +725,118 @@ impl AppState {
     /// Opens the match details page for `game`, about the player `puuid`,
     /// and loads the details.
     pub fn open_match(&mut self, game: &MatchView, puuid: &str, cx: &mut Context<Self>) {
-        let same = self
-            .selected_match
-            .game
-            .as_ref()
-            .is_some_and(|g| g.game_id == game.game_id)
-            && self.selected_match.puuid == puuid;
-        if !same || matches!(self.selected_match.detail, Some(Err(_))) {
-            self.selected_match = MatchState {
-                game: Some(game.clone()),
-                puuid: puuid.to_owned(),
-                loading: true,
-                detail: None,
-            };
-            self.commands.send(Command::LoadMatch {
-                platform: game.platform.clone(),
-                game_id: game.game_id,
-                puuid: puuid.to_owned(),
-            });
-        }
+        self.request_match(&game.platform, game.game_id, puuid, Some(game.clone()));
         self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
         cx.notify();
     }
 
-    /// Loads the selected match again (after a failure).
-    pub fn reload_match(&mut self, cx: &mut Context<Self>) {
-        if let Some(game) = self.selected_match.game.clone() {
-            self.selected_match.detail = None;
-            self.selected_match.loading = true;
+    /// Opens the match details page for the game the end of game stats
+    /// describe, about the logged-in player. Runs once per game, and only
+    /// while the client is after a game, so late stats do not pull the user
+    /// out of the next champ select.
+    fn open_end_of_game(&mut self, eog: &EogStatsBlock, cx: &mut Context<Self>) {
+        let after_game = matches!(
+            self.phase,
+            GameflowPhase::WaitingForStats | GameflowPhase::PreEndOfGame | GameflowPhase::EndOfGame
+        );
+        if !after_game || eog.game_id == 0 || self.end_of_game_opened == eog.game_id {
+            return;
+        }
+        let puuid = eog
+            .local_player
+            .as_ref()
+            .map(|p| p.puuid.clone())
+            .filter(|p| !p.is_empty())
+            .or_else(|| self.summoner.as_ref().map(|s| s.puuid.clone()));
+        let Some(puuid) = puuid else {
+            return;
+        };
+        // The logged-in player's games are on the platform of their profile.
+        let platform = self.profile.as_ref().map_or_else(
+            || self.settings.platform.as_str().to_owned(),
+            |p| p.platform.clone(),
+        );
+        let game = self
+            .profile
+            .as_ref()
+            .and_then(|p| p.matches.iter().find(|m| m.game_id == eog.game_id))
+            .cloned();
+        self.request_match(&platform, eog.game_id, &puuid, game);
+        self.end_of_game_opened = eog.game_id;
+        self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
+    }
+
+    /// Fills in the selected game from a new own profile, and loads its
+    /// details again if they failed. Right after a game the match history
+    /// may not have the game yet, so the load that the end of game stats
+    /// started can fail until the history refresh lists it.
+    fn retry_match_from(&mut self, profile: &ProfileView) {
+        let selected = &mut self.selected_match;
+        if selected.puuid != profile.puuid {
+            return;
+        }
+        let Some(game) = profile
+            .matches
+            .iter()
+            .find(|m| m.game_id == selected.game_id)
+        else {
+            return;
+        };
+        if selected.game.is_none() {
+            selected.game = Some(game.clone());
+        }
+        if matches!(selected.detail, Some(Err(_))) {
+            selected.detail = None;
+            selected.loading = true;
             self.commands.send(Command::LoadMatch {
                 platform: game.platform.clone(),
                 game_id: game.game_id,
-                puuid: self.selected_match.puuid.clone(),
+                puuid: profile.puuid.clone(),
+            });
+        }
+    }
+
+    /// Selects a game and loads its details, unless they are loaded or
+    /// loading already.
+    fn request_match(
+        &mut self,
+        platform: &str,
+        game_id: u64,
+        puuid: &str,
+        game: Option<MatchView>,
+    ) {
+        let same = self.selected_match.game_id == game_id && self.selected_match.puuid == puuid;
+        if same && !matches!(self.selected_match.detail, Some(Err(_))) {
+            if self.selected_match.game.is_none() {
+                self.selected_match.game = game;
+            }
+            return;
+        }
+        self.selected_match = MatchState {
+            platform: platform.to_owned(),
+            game_id,
+            game,
+            puuid: puuid.to_owned(),
+            loading: true,
+            detail: None,
+        };
+        self.commands.send(Command::LoadMatch {
+            platform: platform.to_owned(),
+            game_id,
+            puuid: puuid.to_owned(),
+        });
+    }
+
+    /// Loads the selected match again (after a failure).
+    pub fn reload_match(&mut self, cx: &mut Context<Self>) {
+        let selected = &mut self.selected_match;
+        if selected.game_id != 0 {
+            selected.detail = None;
+            selected.loading = true;
+            self.commands.send(Command::LoadMatch {
+                platform: selected.platform.clone(),
+                game_id: selected.game_id,
+                puuid: selected.puuid.clone(),
             });
             cx.notify();
         }

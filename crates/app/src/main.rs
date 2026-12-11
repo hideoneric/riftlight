@@ -14,8 +14,10 @@
 //!   offline). Settings changes are not saved.
 //! - `RIFTLIGHT_PAGE=<page>`: open this page at startup. One of `home`,
 //!   `champ_select`, `champions`, `champion_detail` (Champions with the
-//!   detail panel of a demo champion), `live_game`, `search`, `settings` or
-//!   `overlay` (Live Game, plus the overlay window; in demo mode only).
+//!   detail panel of a demo champion), `live_game`, `search`, `settings`,
+//!   `overlay` (Live Game, plus the overlay window; in demo mode only) or
+//!   `end_of_game` (the match details a finished demo game opens; in demo
+//!   mode only). `StartPage::parse` in `demo/mod.rs` lists every name.
 //! - `RIFTLIGHT_WINDOW_TITLE=<title>`: main window title instead of
 //!   "Riftlight". The overlay window is then titled "`<title> Overlay`".
 
@@ -39,6 +41,7 @@ use gpui::{
     App, AppContext, Application, Bounds, KeyBinding, TitlebarOptions, WindowBounds,
     WindowDecorations, WindowOptions, actions, px, size,
 };
+use rl_engine::lcu::GameflowPhase;
 use rl_engine::{
     Command, Engine, EngineEvent, EngineHandle, Notification, NotificationLevel, Paths, Settings,
 };
@@ -237,6 +240,13 @@ fn run(
                 overlay::open_scene(&scene, &state, cx);
             }
         }
+        Some(StartPage::EndOfGame) if demo_mode => state.update(cx, |s, cx| {
+            s.apply(EngineEvent::GameflowPhase(GameflowPhase::EndOfGame), cx);
+            s.apply(
+                EngineEvent::EndOfGame(Box::new(demo::profile::end_of_game())),
+                cx,
+            );
+        }),
         Some(StartPage::Page(page @ views::Page::MatchDetail(_))) if demo_mode => {
             state.update(cx, |s, cx| {
                 let puuid = demo::profile::own_profile().puuid;

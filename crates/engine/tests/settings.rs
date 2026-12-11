@@ -12,8 +12,10 @@ use rl_engine::settings::{
 };
 
 /// A fresh directory under the target dir, removed first if it exists.
+/// The process id keeps two test runs at the same time apart.
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("rl-engine-{name}"));
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("rl-engine-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

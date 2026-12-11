@@ -605,7 +605,10 @@ every caller and this document.
   - `Profile(Box<ProfileView>)`: the logged-in player's ranks, last 20
     games with every player, and LP history. Sent after the match history
     loads and when the ranked standing changes.
-  - `EndOfGame(Box<EogStatsBlock>)`.
+  - `EndOfGame(Box<EogStatsBlock>)`: the end of game stats. While the
+    client is after a game, the app opens Match Details for that game, once
+    per game id. If the details fail because the history does not list the
+    game yet, the next `Profile` that lists it loads them again.
   - `LiveGame(Option<LiveGameSnapshot>)`: game data, objective timers and
     camp timers; `None` when the game ends. A poll that returns the same
     data as the last one (a paused game) sends nothing.
@@ -645,7 +648,7 @@ every caller and this document.
 ### riftlight (app)
 
 - Sidebar navigation: Home (profile, ranks, champion performance, recent
-  matches, end of game summary), Champion Select (build and ban suggestion
+  matches; Match Details opens after a game ends), Champion Select (build and ban suggestion
   tabs), Champions (tier list, champion page with build, counters and
   abilities tabs), Live Game (team damage, player cards with rank,
   mastery and champion record, the build panel; Arena item tiers), Summoner Search, Settings. The top bar search finds
@@ -694,9 +697,10 @@ every caller and this document.
   `RIFTLIGHT_DEMO=1` (demo mode); `RIFTLIGHT_PAGE=<page>` (start page or
   dialog; `StartPage::from_env` in `demo/mod.rs` lists every name, such as
   `home`, `search`, `champ_select`, `live_game`, `champion_build_ranked`,
-  `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`
-  and `overlay_scene_<widget>`); `RIFTLIGHT_DEMO_MATCH` (demo game for the
-  `match_detail*` pages: `victory`, `defeat`, `arena`, `aram_mayhem`);
+  `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`,
+  `overlay_scene_<widget>` and `end_of_game`); `RIFTLIGHT_DEMO_MATCH` (demo
+  game for the `match_detail*` and `end_of_game` pages: `victory`, `defeat`,
+  `arena`, `aram_mayhem`);
   `RIFTLIGHT_DEMO_STATE` (demo only, comma-separated view states for
   screenshots: open nav menus `menu-<entry>` and `profiles` in
   `app_view.rs`, `combat`, `rank-menu`, `graph-gold` and others in

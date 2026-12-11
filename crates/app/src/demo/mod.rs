@@ -34,13 +34,14 @@ use rl_engine::live_client::models::{
     Team,
 };
 use rl_engine::live_client::{AllGameData, CampKind, CampTimer, ObjectiveTracker};
+use rl_engine::riot_api::Platform;
 use rl_engine::settings::ApiKey;
 use rl_engine::stats::{
     Build, ChampionStats, CrawlProgress, CrawlState, Role, RunePage, Skill, TierEntry, TierGrade,
 };
 use rl_engine::{
-    BuildOrigin, ChampionBuildView, Command, ConnectionState, Counters, EngineEvent, ImportReport,
-    LiveGameSnapshot, Paths, RankView, Settings, SourcedBuild,
+    BuildOrigin, ChampSelectView, ChampionBuildView, Command, ConnectionState, Counters,
+    EngineEvent, ImportReport, LiveGameSnapshot, Paths, RankView, Settings, SourcedBuild,
 };
 
 use crate::views::{ChampionTab, Modal, Page, ProfileTab};
@@ -79,6 +80,9 @@ pub enum StartPage {
     LookedUp(ProfileTab),
     /// Live Game, plus the overlay window.
     Overlay,
+    /// Home, then the end of game stats of a demo game arrive and open its
+    /// match details, as after a real game.
+    EndOfGame,
 }
 
 impl StartPage {
@@ -191,6 +195,7 @@ impl StartPage {
             "feedback" => StartPage::Modal(Modal::Feedback),
             "language" => StartPage::Modal(Modal::Language),
             "overlay" => StartPage::Overlay,
+            "end_of_game" => StartPage::EndOfGame,
             scene if scene.starts_with("overlay_scene_") => StartPage::Overlay,
             _ => return None,
         })
@@ -204,6 +209,7 @@ impl StartPage {
             StartPage::Champion(tab) => Page::Champion(tab),
             StartPage::LookedUp(tab) => Page::Profile(tab),
             StartPage::Overlay => Page::LiveGame,
+            StartPage::EndOfGame => Page::HOME,
         }
     }
 }
@@ -217,11 +223,13 @@ pub fn lookup_riot_id() -> String {
 pub const DETAIL_CHAMPION: (i64, Role) = (103, Role::Middle);
 
 /// Settings for demo mode: defaults with a placeholder API key, so the
-/// pages that need a key render their content. The overlay is on only when
-/// asked for. These settings are never written to disk.
+/// pages that need a key render their content, and the demo players'
+/// platform (EUW). The overlay is on only when asked for. These settings
+/// are never written to disk.
 pub fn settings(start: Option<StartPage>) -> Settings {
     let mut settings = Settings {
         riot_api_key: Some(ApiKey("RGAPI-00000000-demo".to_owned())),
+        platform: Platform::Euw1,
         ..Settings::default()
     };
     settings.overlay.enabled = start == Some(StartPage::Overlay) && live_game::scene().is_none();
@@ -962,6 +970,28 @@ async fn load_static(dd: &DataDragon, dir: &Path) -> Option<StaticData> {
     }
 }
 
+/// The answer to [`Command::ImportNow`] in the demo champ select `view`,
+/// with the engine's messages: the pick's build when there is one, else
+/// why nothing was imported. Nothing is written in demo mode.
+fn import_now(view: &ChampSelectView) -> EngineEvent {
+    let Some(pick) = view.my_pick.as_ref().filter(|p| p.champion_id > 0) else {
+        return EngineEvent::info("Pick or hover a champion in champ select to import a build.");
+    };
+    let champion_name = champion(pick.champion_id).1.to_owned();
+    if view.my_build.is_none() {
+        return EngineEvent::info(format!("No build for {champion_name} yet."));
+    }
+    EngineEvent::ImportResult(ImportReport {
+        champion_id: pick.champion_id,
+        champion_name,
+        role: view.my_role,
+        runes: true,
+        items: true,
+        spells: true,
+        problems: Vec::new(),
+    })
+}
+
 async fn backend(
     ddragon_dir: std::path::PathBuf,
     images_dir: std::path::PathBuf,
@@ -1095,15 +1125,7 @@ async fn backend(
                         camps.retain(|c| c.kind != kind);
                         send(EngineEvent::LiveGame(Some(live_snapshot(game_time, &camps))));
                     }
-                    Command::ImportNow => send(EngineEvent::ImportResult(ImportReport {
-                        champion_id: 103,
-                        champion_name: "Ahri".to_owned(),
-                        role: Some(Role::Middle),
-                        runes: true,
-                        items: true,
-                        spells: true,
-                        problems: Vec::new(),
-                    })),
+                    Command::ImportNow => send(import_now(&champ_select::view())),
                     Command::ChampSelectAction { champion_id, complete } => {
                         let verb = if complete { "Locked in" } else { "Hovered" };
                         send(EngineEvent::info(format!(
@@ -1160,6 +1182,51 @@ mod tests {
                 assert!(CHAMPIONS.iter().any(|x| x.0 == c), "champion {c} missing");
             }
         }
+    }
+
+    #[test]
+    fn demo_platform_matches_the_games() {
+        let settings = settings(None);
+        assert_eq!(settings.platform.as_str(), profile::own_profile().platform);
+    }
+
+    #[test]
+    fn import_now_follows_the_pick() {
+        let view = champ_select::view_for("builds");
+        let pick = view.my_pick.expect("the builds state has a pick");
+        match import_now(&view) {
+            EngineEvent::ImportResult(report) => {
+                assert_eq!(report.champion_id, pick.champion_id);
+                assert_eq!(report.champion_name, champion(pick.champion_id).1);
+                assert_eq!(report.role, view.my_role);
+            }
+            other => panic!("expected an import report, got {other:?}"),
+        }
+        let no_build = ChampSelectView {
+            my_build: None,
+            ..view.clone()
+        };
+        assert!(matches!(
+            import_now(&no_build),
+            EngineEvent::Notification(_)
+        ));
+        let no_pick = ChampSelectView {
+            my_pick: None,
+            ..view
+        };
+        assert!(matches!(import_now(&no_pick), EngineEvent::Notification(_)));
+    }
+
+    #[test]
+    fn end_of_game_names_a_demo_game() {
+        let eog = profile::end_of_game();
+        let puuid = eog
+            .local_player
+            .as_ref()
+            .map(|p| p.puuid.clone())
+            .unwrap_or_default();
+        assert!(profile::match_detail(eog.game_id, &puuid).is_ok());
+        assert_eq!(StartPage::parse("end_of_game"), Some(StartPage::EndOfGame));
     }
 
     #[test]

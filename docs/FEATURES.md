@@ -79,7 +79,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | --- | --- | --- | --- |
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats, last 20 games (each loaded in full) | Overview, Champion Pool and LP History tabs; champion performance, queues, recently played with and ARAM Mayhem cards come from those 20 games |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
-| End of game summary | Built | LCU end of game stats | Never seen with real data; demo mode does not include it |
+| Match details after a game | Built | LCU end of game stats, then the game from match history (Riot API as fallback) | When the end of game stats arrive, Match Details opens for that game; never seen with real data; demo mode shows it with `RIFTLIGHT_PAGE=end_of_game` |
 | Summoner search (any player) | Built | Riot API with your key | Same profile layout as your own, with 10 matches; no masteries |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
