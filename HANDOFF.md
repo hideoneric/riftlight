@@ -85,6 +85,11 @@ Results at the end of this pass:
   `rl-stats` 32.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all --check`: clean.
+- CI (`.github/workflows/ci.yml`) runs fmt, build and test, clippy and
+  docs with `-D warnings`, and a check on the `rust-version` (1.95), for
+  every pull request and every push to `main`. A cold run took 40 min on
+  Linux and 64 min on Windows before CI dropped optimization and debug
+  info and split clippy into its own job.
 - Performance pass (2026-11-24), measured in demo mode on a debug build:
   title bar, nav and menu frames reuse the cached page (19 to 46 ms down to
   1 to 2.5 ms); the Champions stats table builds only visible rows (29 to
@@ -243,13 +248,9 @@ Engine and data:
   data (`page_builds` with a `BuildFilter`, `pro_matches`), but champ
   select only requests the default build variants.
 - Arena and other queues without Blitz.gg data get no Blitz.gg build.
-- `crates/engine/tests/settings.rs` uses fixed folder names under the target
-  directory, so two overlapping test runs can fail `round_trip`,
-  `file_is_private` and `build_source_settings_round_trip`.
 - The Blitz.gg API is undocumented and may change at any time. Every failure
   falls back to local statistics, which are empty until the user crawls with
   a Riot API key.
-- `anyhow` is declared in the workspace dependencies but no crate uses it.
 
 UI:
 
@@ -280,12 +281,6 @@ Demo mode:
 
 - `RIFTLIGHT_PAGE=post_game` shows the post game summary with synthetic end
   of game stats.
-- The Champions status line still says "Ranked solo statistics from Blitz.gg"
-  for the synthetic data. The build label correctly says "Demo data
-  (synthetic)".
-- The search result from startup shows the settings region (NA) while the
-  demo players are EUW.
-- "Import now" returns a fixed success report.
 
 ## Next steps
 
@@ -309,12 +304,9 @@ In priority order:
    `page_builds` with a `BuildFilter`) to the Builds tab.
 7. Report partial summoner search failures instead of showing empty data.
 8. Track camp timers per side.
-9. Give the settings tests unique temp folders.
-10. Click through every page in a running app (tabs, sorting, menus,
+9. Click through every page in a running app (tabs, sorting, menus,
     hovers, Show More, search) to check the handlers behind the demo
     states. Add a height option to `TextInput`.
-11. Add CI that runs build, test, clippy and fmt. There is none yet.
-12. Remove the unused `anyhow` workspace dependency.
 
 ## Decisions already made
 

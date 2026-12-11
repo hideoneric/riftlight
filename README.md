@@ -4,7 +4,7 @@
 
 <br>
 
-<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.88%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.88 or newer, edition 2024"></a>
+<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.95%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.95 or newer, edition 2024"></a>
 <a href="https://gpui.rs"><img src="https://img.shields.io/badge/UI-gpui%200.2.2-F5003D?style=flat-square&labelColor=16181D" alt="gpui 0.2.2"></a>
 <img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-30D9D3?style=flat-square&labelColor=16181D" alt="Windows and macOS">
 <a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-7E88F7?style=flat-square&labelColor=16181D" alt="MIT or Apache-2.0"></a>
@@ -209,7 +209,7 @@ RIFTLIGHT_DEMO=1 cargo run --release
 
 <br>
 
-- Rust 1.88 or newer (edition 2024). Install it with
+- Rust 1.95 or newer (edition 2024). Install it with
   [rustup](https://rustup.rs).
 - Windows: the MSVC toolchain (Visual Studio Build Tools with the "Desktop
   development with C++" workload) and the Windows 10 or 11 SDK. Release
@@ -230,9 +230,9 @@ Riftlight runs on Windows and macOS. Linux is only for debugging and rough
 testing: League does not run there, so on Linux Riftlight is useful in demo
 mode and for the parts that need no client (builds, tier lists, search).
 
-Riftlight has not run on Windows or macOS yet. From Linux, the Windows
-build is checked with the `x86_64-pc-windows-gnu` target, and the tests pass
-as Windows binaries under Wine (see "Developing on Linux"). The app itself
+CI builds and tests Riftlight on Ubuntu and Windows. From Linux, the
+Windows build is checked with the `x86_64-pc-windows-gnu` target, and the
+tests pass as Windows binaries under Wine (see "Developing on Linux"). The app itself
 does not start under Wine, because Wine's DirectWrite lacks functions gpui
 needs.
 
