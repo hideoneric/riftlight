@@ -534,6 +534,34 @@ footer row under runes + items: Ability Max Order block and skill grid
    - Champion select shows the keystone chips for their numbers only;
      clicking one does not swap the page.
 
+**Rune hover, tooltip and keystone badge.** Read from blitz.gg's stylesheet
+on 2026-11-25 (champion build page); the numbers are theirs, the wording
+ours.
+
+- Every rune icon has a 2px border in its tree's color and animates
+  opacity, scale and border color over 150 ms (ease-out).
+- A rune that was not picked: opacity 0.38, color reduced to 25%
+  saturation, border in `shade6`.
+- Hover, on any rune, picked or not: full color, opacity 1, border in the
+  tree color (gold for stat shards), scaled to 1.1.
+- Keystones are 1.5 times the base rune size and have no border; stat
+  shards are 0.65 times.
+- Rune tooltip: the rune icon and name, the long description (it ends with
+  the cooldown), then a stats box: `shade6` at 50% fill, 8px radius, 8px by
+  12px padding, 16px between entries, labels in `shade1` and values in
+  `shade0`: "WR: 53.2%", "Games: 2,463", "PR: 5.15%".
+- Keystone chips and build rows: the secondary tree icon (12px) sits in a
+  16px circle filled with the chip's own background, 2px padding, over the
+  bottom right of the keystone (bottom about -2px, right about -6px).
+
+Riftlight (`build_widget::rune_option`) fades the same properties over
+150 ms with an ease-out curve. gpui 0.2.2 has no CSS transitions, so a hover
+listener records the rune the pointer entered or left and that rune runs a
+gpui animation. Images can only be fully gray, so picked and unpicked runes
+differ more. There are no transforms, so the 1.1 scale changes the size and
+uses a negative margin to keep neighbors in place. The badge circle is
+`shade7` everywhere.
+
 **Spells and items (right).**
 
 1. "Summoner Spells" (`section`) with an import toggle. Two rows 190x36, raised

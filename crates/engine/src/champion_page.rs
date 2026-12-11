@@ -15,7 +15,8 @@ use std::sync::Arc;
 use rl_blitz::{
     ArenaChampion, Augment, AugmentMode, BlitzClient, BuildFilter, BuildKey, BuildOptions,
     BuildTier, ChampionInsights, ClassicBuild, ClassicRune, ItemStat, MasteryTree, MatchupStats,
-    MayhemChampion, OtpPlayer, PageBuild, PageStats, ProMatch, Queue, StaticRefs, SynergyStats,
+    MayhemChampion, OtpPlayer, PageBuild, PageStats, ProMatch, Queue, RankFilter, StaticRefs,
+    SynergyStats,
 };
 use rl_stats::Role;
 
@@ -70,6 +71,9 @@ pub struct PartRequest {
     pub role: Option<Role>,
     /// The piece.
     pub key: PartKey,
+    /// Rank filter of ranked statistics. Ranked builds come from the
+    /// closest build pool ([`BuildTier::for_rank`]).
+    pub rank: RankFilter,
 }
 
 impl PartRequest {
@@ -91,6 +95,19 @@ impl PartRequest {
         };
         if !role_based {
             self.role = None;
+        }
+        let ranked = match self.key {
+            PartKey::Stats(queue) | PartKey::Builds { queue, .. } => queue == Queue::RankedSolo,
+            PartKey::ItemStats | PartKey::Matchups | PartKey::Synergies(_) => true,
+            PartKey::Insights
+            | PartKey::OneTricks
+            | PartKey::ProMatches
+            | PartKey::Arena
+            | PartKey::Mayhem
+            | PartKey::Classic => false,
+        };
+        if !ranked {
+            self.rank = RankFilter::default();
         }
         self
     }
@@ -144,11 +161,12 @@ pub enum ChampionPart {
 pub async fn load_part(
     client: BlitzClient,
     refs: Option<Arc<StaticRefs>>,
-    tier: BuildTier,
     patch: Option<String>,
     request: PartRequest,
 ) -> Result<Arc<ChampionPart>, String> {
     let champion_id = request.champion_id;
+    let rank = request.rank;
+    let tier = BuildTier::for_rank(rank);
     let reason = |e: rl_blitz::Error| format!("Blitz.gg data is unavailable ({e}).");
     // The role for role-based parts: requested, else the most popular one.
     let role = async {
@@ -164,7 +182,7 @@ pub async fn load_part(
     let part = match request.key {
         PartKey::Stats(queue) => ChampionPart::Stats(
             client
-                .page_stats(champion_id, queue)
+                .page_stats(champion_id, queue, rank)
                 .await
                 .map_err(reason)?,
         ),
@@ -185,7 +203,12 @@ pub async fn load_part(
         }
         PartKey::ItemStats => {
             let role = role.await?;
-            ChampionPart::ItemStats(client.item_stats(champion_id, role).await.map_err(reason)?)
+            ChampionPart::ItemStats(
+                client
+                    .item_stats(champion_id, role, rank)
+                    .await
+                    .map_err(reason)?,
+            )
         }
         PartKey::Insights => ChampionPart::Insights(
             client
@@ -195,13 +218,18 @@ pub async fn load_part(
         ),
         PartKey::Matchups => {
             let role = role.await?;
-            ChampionPart::Matchups(client.matchups(champion_id, role).await.map_err(reason)?)
+            ChampionPart::Matchups(
+                client
+                    .matchups(champion_id, role, rank)
+                    .await
+                    .map_err(reason)?,
+            )
         }
         PartKey::Synergies(ally) => {
             let role = role.await?;
             ChampionPart::Synergies(
                 client
-                    .synergies(champion_id, role, blitz_role(ally))
+                    .synergies(champion_id, role, blitz_role(ally), rank)
                     .await
                     .map_err(reason)?,
             )
@@ -420,13 +448,16 @@ mod tests {
             champion_id: 55,
             role: Some(Role::Middle),
             key: PartKey::Arena,
+            rank: RankFilter::Diamond,
         };
         assert_eq!(request.normalized().role, None);
+        assert_eq!(request.normalized().rank, RankFilter::default());
         let matchups = PartRequest {
             key: PartKey::Matchups,
             ..request
         };
         assert_eq!(matchups.normalized().role, Some(Role::Middle));
+        assert_eq!(matchups.normalized().rank, RankFilter::Diamond);
         let aram = PartRequest {
             key: PartKey::Builds {
                 queue: Queue::Aram,
@@ -435,5 +466,6 @@ mod tests {
             ..request
         };
         assert_eq!(aram.normalized().role, None);
+        assert_eq!(aram.normalized().rank, RankFilter::default());
     }
 }

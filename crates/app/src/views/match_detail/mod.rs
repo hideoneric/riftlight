@@ -159,10 +159,12 @@ impl Render for MatchDetailPage {
         self.ensure_benchmark(cx);
         let entity = self.state.clone();
         let state = self.state.read(cx);
-        let tab = match state.page {
-            Page::MatchDetail(tab) => tab,
-            _ => MatchTab::Overview,
-        };
+        let tab = state
+            .route(|p| match p {
+                Page::MatchDetail(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(MatchTab::Overview);
         let selected = &state.selected_match;
         let Some(game) = selected.game() else {
             let back = entity.clone();

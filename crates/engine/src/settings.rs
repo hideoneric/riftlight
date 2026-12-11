@@ -6,6 +6,10 @@
 //! On Unix the file is created with mode `0600` because it may hold the Riot
 //! API key.
 //!
+//! When [`Settings::api_key_in_keychain`] is set, the key is kept in the
+//! system keychain instead (the app stores and reads it) and never written
+//! to the file.
+//!
 //! The `RIOT_API_KEY` environment variable overrides the key from the file
 //! (see [`Settings::api_key`]). The environment value is never copied into
 //! [`Settings`], so saving never writes it to disk.
@@ -186,9 +190,13 @@ pub struct Settings {
     pub replace_selected_page_when_full: bool,
     /// Riot platform for summoner search and the crawler.
     pub platform: Platform,
-    /// Riot API key from the file. Use [`Settings::api_key`] to also honor
-    /// the environment variable.
+    /// Riot API key from the file, or from the system keychain when
+    /// [`Settings::api_key_in_keychain`] is set. Use [`Settings::api_key`]
+    /// to also honor the environment variable.
     pub riot_api_key: Option<ApiKey>,
+    /// The API key lives in the system keychain. The app reads it from
+    /// there at startup and [`Settings::save`] leaves it out of the file.
+    pub api_key_in_keychain: bool,
     /// Data Dragon locale, e.g. `en_US`.
     pub locale: String,
     /// Overlay options.
@@ -225,6 +233,7 @@ impl Default for Settings {
             replace_selected_page_when_full: false,
             platform: Platform::Na1,
             riot_api_key: None,
+            api_key_in_keychain: false,
             locale: "en_US".to_owned(),
             overlay: OverlaySettings::default(),
             crawler_enabled: false,
@@ -258,8 +267,17 @@ impl Settings {
     }
 
     /// Writes settings to `path` atomically, creating the parent directory.
+    /// The API key is left out when it lives in the system keychain.
     pub fn save(&self, path: &Path) -> Result<()> {
-        let text = toml::to_string_pretty(self)?;
+        let text = if self.api_key_in_keychain && self.riot_api_key.is_some() {
+            let without_key = Settings {
+                riot_api_key: None,
+                ..self.clone()
+            };
+            toml::to_string_pretty(&without_key)?
+        } else {
+            toml::to_string_pretty(self)?
+        };
         write_private_atomic(path, text.as_bytes())
     }
 

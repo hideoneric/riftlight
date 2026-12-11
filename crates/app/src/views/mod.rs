@@ -110,9 +110,20 @@
 //!
 //! 9. **Routes.** A [`Page`] variant may carry a small `Copy` sub-route
 //!    (a tab or mode). Every value of one variant maps to the same page
-//!    entity, which reads the sub-route from `state.page` in `render`.
-//!    Switching tabs therefore goes through `state.navigate`, so back and
-//!    forward work for tabs too.
+//!    entity, which reads the sub-route with `state.route(..)` in `render`
+//!    (not `state.page`: while the next page loads hidden, the page on
+//!    screen keeps its own tab). Switching tabs goes through
+//!    `state.navigate`, so back and forward work for tabs too.
+//!
+//! 10. **Page switches.** A new page stays hidden until it builds no
+//!     loading placeholders (`components::delayed`) or loading images, for at most two seconds,
+//!     and the old page stays on screen meanwhile (`PageHost` in
+//!     `app_view.rs`). Tabs of one page wait the same way: the view is
+//!     drawn twice, the tab on screen and a hidden copy of the next tab.
+//!     Code in `render` that resets view state on a tab change must skip
+//!     the hidden copy (`components::drawing_hidden`). A page that shows
+//!     nothing while it loads would switch at once, so every loading state
+//!     uses skeletons.
 
 pub mod articles;
 pub mod augments;
@@ -132,6 +143,7 @@ pub mod match_detail;
 pub mod match_row;
 pub mod overlay;
 pub mod overlay_widgets;
+pub mod post_game;
 pub mod profile;
 pub mod settings;
 pub mod stats_common;
@@ -299,6 +311,16 @@ pub enum Page {
 impl Page {
     /// The start page.
     pub const HOME: Page = Page::Profile(ProfileTab::Overview);
+
+    /// True when one page view draws both pages (tabs of one page, or the
+    /// article list and an article), as in [`Pages::view`].
+    pub fn same_view(self, other: Page) -> bool {
+        let key = |p: Page| match p {
+            Page::Article(_) => std::mem::discriminant(&Page::Articles(ArticleFilter::All)),
+            p => std::mem::discriminant(&p),
+        };
+        key(self) == key(other)
+    }
 }
 
 /// One entity per page, created once by the root view. Cloning copies the

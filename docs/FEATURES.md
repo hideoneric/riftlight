@@ -104,7 +104,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment tier overlay (Arena, ARAM Mayhem) | Partial | None yet | Offers are not in the API; demo data only |
-| Overlay windows | Partial | Same as above | One small window per widget. gpui has no click-through windows; Wayland cannot keep them on top or place them |
+| Overlay windows | Partial | Same as above | One small window per widget, kept on top (`WS_EX_TOPMOST` on Windows). The game must run Borderless or Windowed. gpui has no click-through windows |
 
 ## App
 

@@ -29,18 +29,18 @@ use gpui::{
     MouseButton, Render, Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred,
     div, point, prelude::*, px,
 };
+use rl_engine::blitz::{BuildTier, RankFilter};
 use rl_engine::blitz::{PageStats, Queue};
 use rl_engine::builds::{blitz_grade, stats_role};
 use rl_engine::ddragon::{ChampionDetail, ImageKind};
-use rl_engine::settings::BlitzBuildTier;
 use rl_engine::stats::{Role, TierGrade};
 use rl_engine::{BuildSource, ChampionPart, PartKey, PartRequest};
 
 use crate::assets::icons;
 use crate::components::{
-    TextInput, TextInputEvent, card, champion_icon, dashed_bar, dropdown_button, empty_state,
-    error_state, icon, rank_filter_emblem, role_name, role_segmented, skeleton, stat_cell,
-    stat_strip, stat_value, tabular,
+    TextInput, TextInputEvent, card, champion_icon, dashed_bar, delayed, dropdown_button,
+    empty_state, error_state, icon, rank_filter_emblem, role_name, role_segmented, skeleton,
+    stat_cell, stat_strip, stat_value, tabular,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::{AppState, PartState};
@@ -170,6 +170,7 @@ impl<'a> Ctx<'a> {
             champion_id: self.id,
             role: self.role,
             key,
+            rank: self.state.meta_rank,
         }
         .normalized()
     }
@@ -178,7 +179,7 @@ impl<'a> Ctx<'a> {
     /// it failed, and `ready` with the answer.
     fn show(&self, key: PartKey, loading: Div, ready: impl FnOnce(&ChampionPart) -> Div) -> Div {
         match self.part(key) {
-            PartState::Loading => loading,
+            PartState::Loading => div().child(delayed("part-loading", loading)),
             PartState::Ready(part, _) => ready(&part),
             PartState::Failed(e) => card().child(self.error(key, e)),
         }
@@ -235,9 +236,18 @@ impl<'a> Ctx<'a> {
         Some([icon(0), icon(1), icon(2), icon(3)])
     }
 
-    /// The rank pool label ("Emerald+" style) of the build data.
+    /// The rank filter label ("Emerald+") of the statistics.
     fn rank_label(&self) -> &'static str {
-        self.state.settings.blitz_build_tier.label()
+        self.state.meta_rank.label()
+    }
+
+    /// Label and emblem of the build pool used for the rank filter. The
+    /// data API has Platinum+ and Master+ builds only.
+    fn build_pool(&self) -> (&'static str, &'static str) {
+        match BuildTier::for_rank(self.state.meta_rank) {
+            BuildTier::Standard => ("Platinum+", "PLATINUM"),
+            BuildTier::Pro => ("Master+", "MASTER"),
+        }
     }
 }
 
@@ -251,10 +261,17 @@ impl ChampionPage {
                 cx.notify();
             }
         });
+        // Demo only: `RIFTLIGHT_DEMO_STATE=rank-menu` opens the rank menu.
+        let demo_menu = (crate::demo::enabled()
+            && std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s == "rank-menu"))
+        .then_some(Menu::Rank);
         ChampionPage {
             state,
             _observe,
-            ui: Ui::default(),
+            ui: Ui {
+                menu: demo_menu,
+                ..Ui::default()
+            },
             key: None,
             search,
             _search_events,
@@ -269,19 +286,24 @@ impl ChampionPage {
 
     /// Opens the same champion in another role on the current tab.
     fn switch_role(&mut self, champion_id: i64, role: Role, cx: &mut Context<Self>) {
-        let tab = match self.state.read(cx).page {
-            Page::Champion(tab) => tab,
-            _ => ChampionTab::Build(GameMode::Ranked),
-        };
+        let tab = self
+            .state
+            .read(cx)
+            .route(|p| match p {
+                Page::Champion(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(ChampionTab::Build(GameMode::Ranked));
         self.state.update(cx, |state, cx| {
             state.open_champion_on(champion_id, Some(role), tab, cx)
         });
     }
 
-    fn set_rank(&mut self, tier: BlitzBuildTier, cx: &mut Context<Self>) {
+    fn set_rank(&mut self, rank: RankFilter, cx: &mut Context<Self>) {
         self.ui.menu = None;
         self.state.update(cx, |state, cx| {
-            state.update_settings(|s| s.blitz_build_tier = tier, cx)
+            let region = state.meta_region;
+            state.set_meta_filters(rank, region, cx)
         });
     }
 
@@ -496,20 +518,20 @@ impl ChampionPage {
         })
     }
 
-    /// The rank pool dropdown (the Blitz.gg build tier setting).
+    /// The rank filter dropdown, shared with the stats tables. Ranked
+    /// statistics use it as is; builds come from the closest build pool.
     fn rank_filter(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        let current = ctx.state.settings.blitz_build_tier;
-        let options = [BlitzBuildTier::Standard, BlitzBuildTier::Pro];
+        let current = ctx.state.meta_rank;
+        let options = RankFilter::ALL;
         let items = options
             .iter()
-            .map(|&tier| {
+            .map(|&rank| {
                 (
                     Some(
-                        rank_filter_emblem(tier_emblem(tier), tier.label(), px(20.))
-                            .into_any_element(),
+                        rank_filter_emblem(rank.emblem(), rank.label(), px(20.)).into_any_element(),
                     ),
-                    SharedString::from(tier.label()),
-                    tier == current,
+                    SharedString::from(rank.label()),
+                    rank == current,
                 )
             })
             .collect();
@@ -517,16 +539,13 @@ impl ChampionPage {
         self.menu_dropdown(
             Menu::Rank,
             "champion-rank",
-            Some(
-                rank_filter_emblem(tier_emblem(current), current.label(), px(20.))
-                    .into_any_element(),
-            ),
+            Some(rank_filter_emblem(current.emblem(), current.label(), px(20.)).into_any_element()),
             current.label().into(),
             px(144.),
             items,
             Rc::new(move |i, _, cx| {
-                if let Some(&tier) = options.get(i) {
-                    page.update(cx, |page, cx| page.set_rank(tier, cx)).ok();
+                if let Some(&rank) = options.get(i) {
+                    page.update(cx, |page, cx| page.set_rank(rank, cx)).ok();
                 }
             }),
             cx,
@@ -571,7 +590,7 @@ impl ChampionPage {
         let list = div()
             .id(SharedString::from(format!("{id}-menu")))
             .min_w(width.max(px(180.)))
-            .max_h(px(320.))
+            .max_h(px(460.))
             .overflow_y_scroll()
             .occlude()
             .p(theme::SPACE_1)
@@ -639,10 +658,12 @@ impl Render for ChampionPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (tab, selected, view_role) = {
             let state = self.state.read(cx);
-            let tab = match state.page {
-                Page::Champion(tab) => tab,
-                _ => ChampionTab::Build(GameMode::Ranked),
-            };
+            let tab = state
+                .route(|p| match p {
+                    Page::Champion(tab) => Some(tab),
+                    _ => None,
+                })
+                .unwrap_or(ChampionTab::Build(GameMode::Ranked));
             let view_role = state.champion.build.as_ref().and_then(|v| {
                 state
                     .champion
@@ -659,22 +680,26 @@ impl Render for ChampionPage {
         };
         let role = requested_role.or(view_role);
         let key = (id, role, tab);
-        if self
-            .key
-            .is_some_and(|(kid, krole, _)| kid != id || krole != role)
-        {
-            self.ui = Ui::default();
-        } else if let Some((_, _, old_tab)) = self.key
-            && old_tab != tab
-        {
-            let keep = self.ui.clone();
-            self.ui = Ui {
-                ally: keep.ally,
-                min_pick_rate: keep.min_pick_rate,
-                ..Ui::default()
-            };
+        // The hidden copy of the next tab (see `AppState::route`) leaves the
+        // filters and menus alone; they reset when the tab goes on screen.
+        if !crate::components::drawing_hidden() {
+            if self
+                .key
+                .is_some_and(|(kid, krole, _)| kid != id || krole != role)
+            {
+                self.ui = Ui::default();
+            } else if let Some((_, _, old_tab)) = self.key
+                && old_tab != tab
+            {
+                let keep = self.ui.clone();
+                self.ui = Ui {
+                    ally: keep.ally,
+                    min_pick_rate: keep.min_pick_rate,
+                    ..Ui::default()
+                };
+            }
+            self.key = Some(key);
         }
-        self.key = Some(key);
 
         let state = self.state.read(cx);
         let detail = state
@@ -729,14 +754,6 @@ trait Pipe: Sized {
 }
 
 impl<T> Pipe for T {}
-
-/// Rank emblem name for a Blitz.gg build tier.
-fn tier_emblem(tier: BlitzBuildTier) -> &'static str {
-    match tier {
-        BlitzBuildTier::Standard => "PLATINUM",
-        BlitzBuildTier::Pro => "MASTER",
-    }
-}
 
 /// A 64px champion portrait with a tier-colored frame and the tier shield
 /// over its bottom edge.

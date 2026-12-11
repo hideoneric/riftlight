@@ -71,10 +71,10 @@ impl SettingsPage {
                             .text_size(theme::BODY)
                             .text_color(theme::SHADE2)
                             .text_center()
-                            .child(
+                            .child(div().w_full().child(
                                 "Accounts show up here after they log in to the League client \
                                  on this computer.",
-                            ),
+                            )),
                     )
                 } else {
                     d.child(

@@ -163,7 +163,9 @@ impl StartPage {
             "article" => StartPage::Page(Page::Article(1)),
             "new_dawn" => StartPage::Page(Page::Article(0)),
             "champ_select" => StartPage::Page(Page::ChampSelect),
-            "live_game" | "live_game_aram" | "live_game_arena" => StartPage::Page(Page::LiveGame),
+            "live_game" | "live_game_aram" | "live_game_arena" | "post_game" => {
+                StartPage::Page(Page::LiveGame)
+            }
             "support" => StartPage::Page(Page::Support),
             "settings" | "settings_league" => {
                 StartPage::Modal(Modal::Settings(SettingsTab::League))
@@ -222,6 +224,7 @@ pub const DETAIL_CHAMPION: (i64, Role) = (103, Role::Middle);
 pub fn settings(start: Option<StartPage>) -> Settings {
     let mut settings = Settings {
         riot_api_key: Some(ApiKey("RGAPI-00000000-demo".to_owned())),
+        api_key_in_keychain: true,
         ..Settings::default()
     };
     settings.overlay.enabled = start == Some(StartPage::Overlay) && live_game::scene().is_none();
@@ -872,6 +875,17 @@ pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<Engi
     } else {
         GameflowPhase::None
     };
+    if live_game::post_game() {
+        return vec![
+            EngineEvent::Settings(Box::new(settings.clone())),
+            EngineEvent::Connection(ConnectionState::Connected { port: 0 }),
+            EngineEvent::Summoner(summoner()),
+            EngineEvent::Ranked(ranked()),
+            EngineEvent::Profile(Box::new(profile::own_profile())),
+            EngineEvent::GameflowPhase(GameflowPhase::EndOfGame),
+            EngineEvent::EndOfGame(Box::new(live_game::end_of_game())),
+        ];
+    }
     vec![
         EngineEvent::Settings(Box::new(settings.clone())),
         EngineEvent::Connection(ConnectionState::Connected { port: 0 }),
@@ -919,7 +933,7 @@ pub fn start_backend(
     let (event_tx, event_rx) = async_channel::unbounded();
     let ddragon_dir = paths.ddragon_dir();
     let images_dir = paths.images_dir();
-    let live_clock = start.is_none_or(|s| s.page() == Page::LiveGame);
+    let live_clock = start.is_none_or(|s| s.page() == Page::LiveGame) && !live_game::post_game();
     let spawned = std::thread::Builder::new()
         .name("riftlight-demo".to_owned())
         .spawn(move || {

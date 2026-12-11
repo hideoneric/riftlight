@@ -100,10 +100,13 @@ impl ChampionStatsPage {
     }
 
     fn tab(&self, cx: &App) -> StatsTab {
-        match self.state.read(cx).page {
-            Page::ChampionStats(tab) => tab,
-            _ => StatsTab::Mode(GameMode::Ranked),
-        }
+        self.state
+            .read(cx)
+            .route(|p| match p {
+                Page::ChampionStats(tab) => Some(tab),
+                _ => None,
+            })
+            .unwrap_or(StatsTab::Mode(GameMode::Ranked))
     }
 
     fn query(&self, tab: StatsTab, cx: &App) -> MetaQuery {
@@ -430,7 +433,11 @@ impl Render for ChampionStatsPage {
             .title_rest(rest.trim_start().to_owned())
             .portrait(common::mode_tile(mode))
             .description(description)
-            .when_some(ready, |h, (_, at)| h.updated(common::updated_text(at)));
+            .updated(match ready {
+                Some((_, at)) => common::updated_text(at),
+                // Holds the line's place so the page does not jump.
+                None => "Loading data...".to_owned(),
+            });
 
         let tab_index = TABS.iter().position(|(t, _)| *t == tab).unwrap_or(0);
         let tabs_view = common::mode_tabs(
@@ -457,9 +464,7 @@ impl Render for ChampionStatsPage {
         let filters = common::filter_row(self, &state_entity, parts, extra, cx);
 
         let columns = columns(tab);
-        let body = match common::not_ready(&meta, query, &self.state, || {
-            table_skeleton(&columns).into_any_element()
-        }) {
+        let body = match common::not_ready(&meta, query, &self.state, || table_skeleton(&columns)) {
             Some(body) => body,
             None => match ready {
                 Some((stats, _)) => {
