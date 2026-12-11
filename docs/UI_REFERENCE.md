@@ -125,6 +125,19 @@ accounts seen on this computer in 40px rows. The game switcher (behind the
 badge) is a `shade8` panel with 15px padding and one 128x166 League of
 Legends tile with its name under it; Riftlight supports no other game.
 
+### Live game banner
+
+While a game runs (loading screen included) and another page is open, a
+banner floats 16px above the bottom of the window, centered, up to 668px
+wide and 64px tall: `shade6` fill, 1px `shade5` border, radius 10. From the
+left: a 40px accent square with the League icon, "Live Game" (15 semibold)
+over "You're currently in a game. Return to view teams and builds." (12
+medium `shade1`), and a 35px "Return to game" button on the right (`blue`
+fill, 14 medium `shade10` text) that opens the Live Game page. The page gets
+extra bottom padding so its end scrolls above the banner, and the wheel
+scrolls the page through it. Dialogs draw over it; toasts move up to sit
+8px above it.
+
 ### Page header (shared by champion, profile and tier list pages)
 
 Web px, inside the content column:

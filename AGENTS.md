@@ -140,7 +140,9 @@ window shows, since nothing can be clicked in a scripted run:
   (`menu-champions`, `menu-game-switcher`, `profiles`), a champ select stage
   (`bans`, `picks`, `builds`, `lock-in`, `aram-pick`, `arena-hover`, ...),
   or a match detail view (`combat`, `graph-gold`, `rank-menu`, ...). Each
-  area reads it in its own demo file.
+  area reads it in its own demo file. `in-game` puts the client in a game
+  on any start page, which shows the "Live Game" banner; without it only
+  the live game and overlay pages (or no `RIFTLIGHT_PAGE`) are in game.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
 - `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see

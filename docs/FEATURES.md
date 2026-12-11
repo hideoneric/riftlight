@@ -92,6 +92,7 @@ See [HANDOFF.md](../HANDOFF.md) for what was verified and how.
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Live Game page: team damage, player cards (rank, W/L, mastery, champion win rate and KDA, premades), build panel | Built | LCU gameflow session, ranked stats, mastery, match history; Riot API fallback (spectator-v5, league-v4, champion-mastery-v4); Blitz.gg damage and builds | Summoner's Rift, ARAM and Arena layouts |
+| "Live Game" banner with a Return to game button on other pages during a game | Built | LCU gameflow phase | |
 | Arena item and augment tiers | Partial | None yet | Layout and demo data only; no public source for Arena tiers was found |
 | Loading screen overlay | Built | Same as the Live Game page | Lane matchup win rates show "--" until a source is wired; "Click to Hide" instead of a Space hotkey |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |

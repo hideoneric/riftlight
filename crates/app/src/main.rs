@@ -148,7 +148,7 @@ fn run(
     cx.on_action(|_: &Quit, cx| cx.quit());
 
     let commands = Commands::new(backend.commands);
-    let demo_events = demo_mode.then(|| demo::initial_events(&settings));
+    let demo_events = demo_mode.then(|| demo::initial_events(&settings, start_page));
     let state = cx.new(|cx| {
         let mut state = AppState::new(settings, commands, notes);
         for event in demo_events.into_iter().flatten() {

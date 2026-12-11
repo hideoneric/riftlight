@@ -919,6 +919,12 @@ impl AppState {
         )
     }
 
+    /// True when the "Live Game" return banner shows: a game runs and the
+    /// Live Game page is not open.
+    pub fn shows_live_banner(&self) -> bool {
+        self.in_game() && self.page != Page::LiveGame
+    }
+
     /// True when connected to the League Client.
     pub fn connected(&self) -> bool {
         matches!(self.connection, ConnectionState::Connected { .. })

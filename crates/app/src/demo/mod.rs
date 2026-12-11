@@ -859,14 +859,26 @@ const SEARCHED: usize = 6;
 
 /// Events that fill `AppState` at startup, in the order the engine would
 /// send them.
-pub fn initial_events(settings: &Settings) -> Vec<EngineEvent> {
+///
+/// The client is in a game (so the "Live Game" banner shows on other pages)
+/// when no start page is named, when it is the live game or an overlay, or
+/// with `RIFTLIGHT_DEMO_STATE=in-game`. Other scripted pages stay out of
+/// game, so their screenshots and benchmarks have no banner.
+pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
+    let in_game = start.is_none_or(|s| s.page() == Page::LiveGame)
+        || std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "in-game");
+    let phase = if in_game {
+        GameflowPhase::InProgress
+    } else {
+        GameflowPhase::None
+    };
     vec![
         EngineEvent::Settings(Box::new(settings.clone())),
         EngineEvent::Connection(ConnectionState::Connected { port: 0 }),
         EngineEvent::Summoner(summoner()),
         EngineEvent::Ranked(ranked()),
         EngineEvent::Profile(Box::new(profile::own_profile())),
-        EngineEvent::GameflowPhase(GameflowPhase::InProgress),
+        EngineEvent::GameflowPhase(phase),
         EngineEvent::ChampSelect(Some(Box::new(champ_select::view()))),
         EngineEvent::LiveGame(Some(live_snapshot(LIVE_START_TIME, &demo_camps()))),
         EngineEvent::LiveRoster(Some(Ok(Arc::new(live_game::roster())))),
