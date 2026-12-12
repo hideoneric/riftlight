@@ -136,9 +136,9 @@ pub struct ChampSelectPage {
     /// Comfort counts only from this mastery share of the top champion.
     pub(crate) mastery_floor: usize,
     pub(crate) sort: BuildSort,
-    /// Label of the build variant the user picked.
-    pub(crate) variant: Option<SharedString>,
-    /// Keystone and spell pair the user picked in the shown variant.
+    /// The build row the user clicked and the build it imported.
+    pub(crate) picked: Option<builds::Picked>,
+    /// Keystone and spell pair the user picked in the shown build.
     pub(crate) build_choice: Option<builds::BuildChoice>,
     /// Enemy card with its menu open.
     pub(crate) enemy_menu: Option<usize>,
@@ -150,7 +150,15 @@ pub struct ChampSelectPage {
 impl ChampSelectPage {
     /// Creates the page. Called once by `Pages::new`.
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let _subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
+        let _subscriptions = vec![cx.observe(&state, |page, state, cx| {
+            // The engine forgets the chosen build when champ select ends;
+            // so does the page, or the next draft would show it again.
+            if state.read(cx).champ_select.is_none() {
+                page.picked = None;
+                page.build_choice = None;
+            }
+            cx.notify();
+        })];
         let preset = if crate::demo::enabled() {
             crate::demo::champ_select::page_state()
         } else {
@@ -170,7 +178,7 @@ impl ChampSelectPage {
             one_click: true,
             mastery_floor: 0,
             sort: preset.sort.unwrap_or(BuildSort::Best),
-            variant: None,
+            picked: None,
             build_choice: None,
             enemy_menu: preset.enemy_menu,
             hover_frozen: crate::demo::enabled() && crate::demo::champ_select::hover_frozen(),

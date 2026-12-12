@@ -391,8 +391,9 @@ suggestions image.
 ### Page layout
 
 References: every `champ-select-*.png` (2560 px wide, 1:1, page column
-1056 px). Riftlight leaves out the ad rail, premium banners and premium-only
-rows (OTP and pro builds), and names the focus switch "Focus Riftlight".
+1056 px). Riftlight leaves out the ad rail and premium banners, and names
+the focus switch "Focus Riftlight". The Builds tab lists the reference's
+premium rows too: builds against the matchup, one-trick and pro builds.
 
 ```
 column, gap 12
@@ -416,7 +417,7 @@ pick turn, one "<Ally> Synergies (N)" card per ally follows with "Game WR"
 rows. Right column, 24 px to the right:
 
 - "Your Favorite Bans/Picks" (`heading`, 12px description) with six 40px
-  portraits right, 8px apart. Hover shows "[Left Click] to ban X" and
+  portraits right, 8px apart. Hover shows "[Left Click] to hover X as your ban" and
   "[Right Click] to remove X from favorites".
 - "Ban Suggestions" or "Personalized Pick Suggestions" with the preset pill
   (28px, fully rounded, blue on a blue-tinted fill) and a 36px gear. The
@@ -425,12 +426,13 @@ rows. Right column, 24 px to the right:
 - A 3 x 2 grid of cards (202 px tall, gap 12): score and ring top right,
   56px portrait (10px radius, 1px border in the tier color) with a 22px
   tier shield over its bottom edge, name `heading`,
-  "#1 Suggestion" `meta`, "Click to Ban" or "Click to Lock In" `tab` hint.
+  "#1 Suggestion" `meta`, "Click to Hover Ban" or "Click to Lock In" `tab`
+  hint.
   The hovered card gets a 2px accent border; the others dim to 35%.
 - "Patch X" `caption` hint at the bottom right.
 
-Hovering a tier list row dims it and writes "Click to Ban X" (red) or "Click
-to Lock In X" (green) over it, and opens a 270 px popup beside the list:
+Hovering a tier list row dims it and writes "Click to Hover Ban X" (red) or
+"Click to Lock In X" (green) over it, and opens a 270 px popup beside the list:
 tier shield, portrait, role, name, patch; Win Rate with the place in the
 list, WR Change, Ban Rate, Pick Rate; "STRONG AGAINST" and "WEAK AGAINST"
 rows of up to five 42px portraits.
@@ -514,6 +516,12 @@ footer row under runes + items: Ability Max Order block and skill grid
    keystone, two item icons, "vs", and the opponent's 22px portrait.
 5. The list scrolls inside the card; the card does not grow.
 
+In champ select, a "vs <Champion> Builds" group (the header's matchup, with
+the opponent's 18px portrait) comes before the one-trick group. One-trick and
+pro rows there use the 50px build row (player name, keystone, two items), and
+a group that is loading shows one skeleton row. A failed group shows the
+reason and "Retry".
+
 **Runes (middle).**
 
 1. "Runes" title centered, with an enable toggle next to it in the app.
@@ -591,7 +599,8 @@ uses a negative margin to keep neighbors in place. The badge circle is
 1. Riftlight detects the champion select session and switches the sidebar
    selection to Champion Select (with the active dot).
 2. During bans, the Suggestions tab shows the bans layout. Clicking a ban
-   suggestion, tier list row or favorite bans that champion in the client.
+   suggestion, tier list row or favorite hovers that ban in the client, and
+   the header's "Ban X" button confirms it. A click never confirms a ban.
    In the pick turn a click hovers the champion, and locks it in while
    "1-Click Champion Picks" is on.
 3. As soon as the player hovers or locks a champion, the panel switches to

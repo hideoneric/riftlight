@@ -361,6 +361,21 @@ impl ResolvedBuild {
     }
 }
 
+/// `resolved` with the build the user chose in place of the looked-up one,
+/// when the choice is for the same champion and assigned role.
+fn with_chosen(
+    resolved: &ResolvedBuild,
+    chosen: Option<&((i64, Option<Role>), SourcedBuild)>,
+) -> ResolvedBuild {
+    let mut out = resolved.clone();
+    if let Some((key, build)) = chosen
+        && *key == resolved.key()
+    {
+        out.build = Some(build.clone());
+    }
+    out
+}
+
 /// The patch to read stats for: the current Data Dragon patch when the
 /// database has matches from it, else the newest patch in the database.
 fn stats_patch(db: &StatsDb, static_patch: Option<&str>) -> Option<String> {
@@ -1351,6 +1366,10 @@ struct Actor {
     /// Bumped whenever builds must be looked up again; older results are
     /// dropped.
     build_generation: u64,
+    /// The build the user clicked for a pick, keyed like
+    /// [`ResolvedBuild::key`]. Imports for that pick use it in place of the
+    /// looked-up build.
+    chosen_build: Option<((i64, Option<Role>), SourcedBuild)>,
     deduper: ImportDeduper,
     no_build_noted: Option<i64>,
     import_lock: Arc<tokio::sync::Mutex<()>>,
@@ -1427,6 +1446,7 @@ impl Actor {
             build: None,
             build_pending: None,
             build_generation: 0,
+            chosen_build: None,
             deduper: ImportDeduper::default(),
             no_build_noted: None,
             import_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -1603,7 +1623,7 @@ impl Actor {
             Command::BenchSwap(champion_id) => self.bench_swap(champion_id),
             Command::RequestTrade(cell_id) => self.request_trade(cell_id),
             Command::SendLobbyChat(text) => self.send_lobby_chat(text),
-            Command::ImportBuild(build) => self.import_build(*build),
+            Command::ImportBuild { champion_id, build } => self.import_build(champion_id, *build),
             Command::LoadMatch {
                 platform,
                 game_id,
@@ -2121,6 +2141,7 @@ impl Actor {
             None => {
                 if self.session.take().is_some() {
                     self.deduper.reset();
+                    self.chosen_build = None;
                     self.no_build_noted = None;
                     self.build = None;
                     self.build_pending = None;
@@ -2678,21 +2699,65 @@ impl Actor {
         });
     }
 
-    /// Imports a build variant the user chose for the current pick.
-    fn import_build(&mut self, build: SourcedBuild) {
-        let Some(mut resolved) = self.current_pick_build().cloned() else {
+    /// Imports a build the user chose for the current pick and keeps it as
+    /// the pick's build, so the import on lock-in does not replace it with
+    /// the default one.
+    fn import_build(&mut self, champion_id: i64, build: SourcedBuild) {
+        let Some(pick) = self.session.as_ref().and_then(my_pick) else {
             return self.events.send(EngineEvent::info(
                 "Pick or hover a champion in champ select to import a build.",
             ));
         };
+        if pick.champion_id != champion_id {
+            return self.events.send(EngineEvent::info(format!(
+                "Your pick changed, so the {} build was not imported.",
+                self.champion_name(champion_id)
+            )));
+        }
+        let key = (pick.champion_id, pick.assigned_role);
+        self.chosen_build = Some((key, build.clone()));
+        let looked_up = self.current_pick_build().cloned();
+        let auto = ImportParts::from_settings(&self.settings);
+        // After lock-in, record the import so the automatic import does not
+        // write it again. Before lock-in the import on lock-in writes it
+        // once more, so a later "Import now" for another champion cannot
+        // leave the wrong page in the client.
+        if let Some(resolved) = &looked_up
+            && pick.locked
+            && !auto.is_empty()
+        {
+            self.deduper.should_import(ImportKey::new(
+                champion_id,
+                resolved.role,
+                self.map_id,
+                auto,
+                &self.settings,
+                &build.build,
+            ));
+        }
+        // The lookup may still run; the role then is the assigned one.
+        let mut resolved = looked_up.unwrap_or(ResolvedBuild {
+            champion_id,
+            assigned: pick.assigned_role,
+            role: pick.assigned_role,
+            build: None,
+            variants: Vec::new(),
+            generation: self.build_generation,
+        });
         resolved.build = Some(build);
-        let parts = ImportParts::from_settings(&self.settings);
-        let parts = if parts.is_empty() {
+        let parts = if auto.is_empty() {
             ImportParts::ALL
         } else {
-            parts
+            auto
         };
         self.start_import(parts, resolved);
+    }
+
+    /// The build to import for the current pick: the looked-up one, or the
+    /// build the user chose for this pick.
+    fn import_target(&self) -> Option<ResolvedBuild> {
+        let resolved = self.current_pick_build()?;
+        Some(with_chosen(resolved, self.chosen_build.as_ref()))
     }
 
     fn champion_key(&self, champion_id: i64) -> Option<String> {
@@ -2795,7 +2860,7 @@ impl Actor {
         if !pick.locked {
             return;
         }
-        let Some(resolved) = self.current_pick_build().cloned() else {
+        let Some(resolved) = self.import_target() else {
             return;
         };
         let Some(build) = &resolved.build else {
@@ -2837,7 +2902,7 @@ impl Actor {
             ));
             return;
         };
-        match self.current_pick_build().cloned() {
+        match self.import_target() {
             Some(resolved) if resolved.build.is_some() => {
                 self.start_import(ImportParts::ALL, resolved)
             }
@@ -3416,6 +3481,32 @@ mod tests {
             timer_received_at(Some((&picks, start)), &timer("FINALIZATION", 30_000), later),
             later
         );
+    }
+
+    #[test]
+    fn a_chosen_build_replaces_the_default_for_its_pick_only() {
+        let build = |tags: &[&str]| {
+            let mut b = SourcedBuild::from_override(rl_stats::Build::default());
+            b.name_tags = tags.iter().map(|t| (*t).to_owned()).collect();
+            b
+        };
+        let resolved = ResolvedBuild {
+            champion_id: 103,
+            assigned: Some(Role::Middle),
+            role: Some(Role::Middle),
+            build: Some(build(&["Default"])),
+            variants: Vec::new(),
+            generation: 0,
+        };
+        let tags = |r: ResolvedBuild| r.build.map(|b| b.name_tags).unwrap_or_default();
+        assert_eq!(tags(with_chosen(&resolved, None)), ["Default"]);
+        let chosen = ((103, Some(Role::Middle)), build(&["Pro"]));
+        assert_eq!(tags(with_chosen(&resolved, Some(&chosen))), ["Pro"]);
+        // A choice for another champion or role does not apply.
+        let other = ((55, Some(Role::Middle)), build(&["Pro"]));
+        assert_eq!(tags(with_chosen(&resolved, Some(&other))), ["Default"]);
+        let other_role = ((103, Some(Role::Top)), build(&["Pro"]));
+        assert_eq!(tags(with_chosen(&resolved, Some(&other_role))), ["Default"]);
     }
 
     #[test]

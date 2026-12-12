@@ -1,20 +1,32 @@
-//! The Builds tab: the build variants on the left (sorted by Best, Win
-//! Rate or Common), and the chosen build with its auto-import switches.
+//! The Builds tab: the build list on the left (the pick's variants sorted
+//! by Best, Win Rate or Common, then builds against the chosen matchup,
+//! one-trick builds and pro builds), and the chosen build with its
+//! auto-import switches.
+//!
+//! The extra groups use the champion page's Blitz.gg parts
+//! ([`PartRequest`]), so each answer lands under its own champion, role,
+//! matchup and rank. A click on any row shows that build and imports it;
+//! the engine keeps it as the pick's build for the import on lock-in.
 
 use std::rc::Rc;
 
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*, px};
-use rl_engine::blitz::KeystoneOption;
+use rl_engine::blitz::{BuildFilter, KeystoneOption, ProMatch, Queue};
+use rl_engine::builds::stat_shards_or_default;
 use rl_engine::champ_select::SelectMode;
-use rl_engine::stats::RunePage;
+use rl_engine::stats::{Role, RunePage};
 use rl_engine::{
-    BuildOrigin, BuildSource, ChampSelectView, Command, ImportReport, Settings, SourcedBuild,
+    BuildOrigin, BuildSource, ChampSelectView, ChampionPart, Command, ImportReport, PartKey,
+    PartRequest, Settings, SourcedBuild,
 };
 
-use super::{BuildSort, ChampSelectPage, LEFT_WIDTH, LIST_BG, mini_toggle};
+use super::{BuildSort, ChampSelectPage, LEFT_WIDTH, LIST_BG, mini_toggle, name_of};
 use crate::assets::icons;
-use crate::components::{ButtonStyle, button, empty_state, icon, role_name, tooltip};
-use crate::state::{AppState, Commands};
+use crate::components::{
+    ButtonStyle, button, champion_icon, empty_state, icon, role_name, skeleton, tooltip,
+    truncate_chars,
+};
+use crate::state::{AppState, Commands, PartState};
 use crate::theme;
 use crate::views::build_widget::{
     BuildExtras, IndexHandler, build_list_row, item_groups, keystone_chips, rune_page,
@@ -22,16 +34,59 @@ use crate::views::build_widget::{
 };
 
 const PREFIX: &str = "cs-build";
+/// One-trick builds listed.
+const OTP_ROWS: usize = 5;
+/// Pro builds listed.
+const PRO_ROWS: usize = 5;
+/// Characters of a player name in a list row.
+const NAME_CHARS: usize = 18;
 
-/// A keystone or spell pair the user picked from the shown variant's
-/// Blitz.gg options, for one champion and variant.
+/// The group of the build list a row is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Group {
+    /// The pick's own builds, from the engine's lookup.
+    Variant,
+    /// Builds against one lane opponent.
+    Matchup(i64),
+    /// Builds of one-trick players.
+    OneTrick,
+    /// Builds of recent pro games.
+    Pro,
+}
+
+/// One row of the build list.
+#[derive(Debug, Clone)]
+struct Row {
+    group: Group,
+    /// Tells the row apart from the others in its group.
+    key: SharedString,
+    /// The name on the row.
+    name: SharedString,
+    sourced: SourcedBuild,
+}
+
+/// The build row the user clicked, with the build it imported. It stays on
+/// screen for its champion while the list reloads.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Picked {
+    champion_id: i64,
+    /// The assigned role; the engine keys the choice by it as well.
+    assigned_role: Option<Role>,
+    group: Group,
+    key: SharedString,
+    build: SourcedBuild,
+}
+
+/// A keystone or spell pair the user picked from the shown build's
+/// Blitz.gg options, for one champion and row.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BuildChoice {
     champion_id: i64,
-    variant: SharedString,
-    /// Index into the variant's keystone options.
+    group: Group,
+    key: SharedString,
+    /// Index into the build's keystone options.
     keystone: Option<usize>,
-    /// Index into the variant's two-spell pairs.
+    /// Index into the build's two-spell pairs.
     spells: Option<usize>,
 }
 
@@ -62,23 +117,49 @@ fn customized(
     out
 }
 
-/// The variants in the chosen order. Falls back to the single build.
-pub(super) fn variants(view: &ChampSelectView, sort: BuildSort) -> Vec<SourcedBuild> {
-    let mut list = if view.my_variants.is_empty() {
+/// Sorts rows by the chosen order. Best keeps the given order.
+fn sort_rows(rows: &mut [Row], sort: BuildSort) {
+    match sort {
+        BuildSort::Best => {}
+        BuildSort::WinRate => rows.sort_by(|a, b| {
+            b.sourced
+                .build
+                .win_rate
+                .total_cmp(&a.sourced.build.win_rate)
+        }),
+        BuildSort::Common => rows.sort_by_key(|r| std::cmp::Reverse(r.sourced.build.games)),
+    }
+}
+
+/// The pick's own builds in the chosen order. Falls back to the single
+/// build.
+fn default_rows(view: &ChampSelectView, sort: BuildSort) -> Vec<Row> {
+    let list = if view.my_variants.is_empty() {
         view.my_build.iter().cloned().collect()
     } else {
         view.my_variants.clone()
     };
-    match sort {
-        BuildSort::Best => {}
-        BuildSort::WinRate => list.sort_by(|a, b| b.build.win_rate.total_cmp(&a.build.win_rate)),
-        BuildSort::Common => list.sort_by_key(|b| std::cmp::Reverse(b.build.games)),
-    }
-    list
+    // Keyed by the engine's order, so two variants with the same name stay
+    // apart.
+    let mut rows: Vec<Row> = list
+        .into_iter()
+        .enumerate()
+        .map(|(i, sourced)| {
+            let name = variant_name(view, &sourced);
+            Row {
+                group: Group::Variant,
+                key: format!("{i} {name}").into(),
+                name,
+                sourced,
+            }
+        })
+        .collect();
+    sort_rows(&mut rows, sort);
+    rows
 }
 
 /// The name of a variant in the list: its playstyle tags, or the role.
-pub(super) fn variant_name(view: &ChampSelectView, build: &SourcedBuild) -> SharedString {
+fn variant_name(view: &ChampSelectView, build: &SourcedBuild) -> SharedString {
     if build.origin == BuildOrigin::Override {
         "Override".into()
     } else if build.name_tags.is_empty() {
@@ -90,18 +171,216 @@ pub(super) fn variant_name(view: &ChampSelectView, build: &SourcedBuild) -> Shar
     }
 }
 
-/// The build on screen: the variant the user clicked, else the engine's.
+/// The build on screen and its row: the row the user clicked for this
+/// champion, else the engine's build.
 fn selected(
     page: &ChampSelectPage,
     view: &ChampSelectView,
-    list: &[SourcedBuild],
-) -> Option<SourcedBuild> {
-    page.variant
+    defaults: &[Row],
+) -> Option<(Group, SharedString, SourcedBuild)> {
+    let pick = view.my_pick.as_ref()?;
+    if let Some(p) = page
+        .picked
         .as_ref()
-        .and_then(|name| list.iter().find(|b| &variant_name(view, b) == name))
-        .or(view.my_build.as_ref())
-        .or(list.first())
-        .cloned()
+        .filter(|p| p.champion_id == pick.champion_id && p.assigned_role == pick.assigned_role)
+    {
+        return Some((p.group, p.key.clone(), p.build.clone()));
+    }
+    let row = match &view.my_build {
+        Some(build) => defaults.iter().find(|r| r.sourced == *build),
+        None => defaults.first(),
+    };
+    match (row, &view.my_build) {
+        (Some(row), _) => Some((Group::Variant, row.key.clone(), row.sourced.clone())),
+        (None, Some(build)) => Some((Group::Variant, variant_name(view, build), build.clone())),
+        (None, None) => None,
+    }
+}
+
+/// What an extra group of the list shows.
+enum Body {
+    /// Waiting for the answer: one skeleton row.
+    Loading,
+    /// The request failed: the reason and a retry link.
+    Failed(PartRequest, String),
+    /// A short note instead of rows.
+    Note(String),
+    Rows(Vec<Row>),
+}
+
+/// A group of the list after the pick's own builds.
+struct Section {
+    title: String,
+    leading: Option<AnyElement>,
+    color: gpui::Rgba,
+    body: Body,
+}
+
+/// The body of a group from a champion page part, `None` to leave the
+/// group out (no rows and no `empty` note).
+fn part_body(
+    state: &AppState,
+    request: PartRequest,
+    rows: impl FnOnce(&ChampionPart) -> Vec<Row>,
+    empty: Option<String>,
+) -> Option<Body> {
+    match state.champion_part(request) {
+        PartState::Loading => Some(Body::Loading),
+        PartState::Failed(e) => Some(Body::Failed(request, e)),
+        PartState::Ready(part, _) => {
+            let rows = rows(&part);
+            if rows.is_empty() {
+                empty.map(Body::Note)
+            } else {
+                Some(Body::Rows(rows))
+            }
+        }
+    }
+}
+
+/// Rows of a build part. One-trick rows are named after their best player.
+fn page_rows(group: Group, part: &ChampionPart) -> Vec<Row> {
+    let ChampionPart::Builds(list) = part else {
+        return Vec::new();
+    };
+    let limit = if group == Group::OneTrick {
+        OTP_ROWS
+    } else {
+        usize::MAX
+    };
+    list.iter()
+        .take(limit)
+        .enumerate()
+        .map(|(i, b)| {
+            let sourced = SourcedBuild::from_page(b);
+            let name = match (group, b.players.first()) {
+                (Group::OneTrick, Some(p)) => format!("{}#{}", p.game_name, p.tag_line),
+                (Group::OneTrick, None) => format!("One-Trick Build {}", i + 1),
+                _ => sourced
+                    .variant_name()
+                    .unwrap_or_else(|| format!("Build {}", i + 1)),
+            };
+            Row {
+                group,
+                key: format!("{i} {name}").into(),
+                name: truncate_chars(&name, NAME_CHARS).into(),
+                sourced,
+            }
+        })
+        .collect()
+}
+
+/// Rows of recent pro games. Pro games list no stat shards, so the import
+/// takes them from `shards_from` (the pick's recommended build).
+fn pro_rows(part: &ChampionPart, shards_from: Option<&RunePage>) -> Vec<Row> {
+    let ChampionPart::ProMatches(games) = part else {
+        return Vec::new();
+    };
+    let shards = stat_shards_or_default(shards_from);
+    games
+        .iter()
+        .filter(|m| !m.runes.is_empty())
+        .take(PRO_ROWS)
+        .map(|m: &ProMatch| Row {
+            group: Group::Pro,
+            key: format!("{} {}", m.player, m.timestamp_ms).into(),
+            name: truncate_chars(&m.player, NAME_CHARS).into(),
+            sourced: SourcedBuild::from_pro(m, shards),
+        })
+        .collect()
+}
+
+/// The groups after the pick's own builds: builds against the matchup,
+/// one-trick builds and pro builds. Only in draft queues with Blitz.gg as
+/// the build source, for the pick's champion and role and the build pool
+/// of the settings.
+fn extra_sections(
+    page: &ChampSelectPage,
+    view: &ChampSelectView,
+    state: &AppState,
+    sort: BuildSort,
+) -> Vec<Section> {
+    let Some(pick) = &view.my_pick else {
+        return Vec::new();
+    };
+    if view.mode != SelectMode::Classic || state.settings.build_source != BuildSource::Blitz {
+        return Vec::new();
+    }
+    let request = |key| PartRequest {
+        champion_id: pick.champion_id,
+        role: view.my_role,
+        key,
+        rank: state.settings.blitz_build_tier.rank_filter(),
+    };
+    let builds = |filter| {
+        request(PartKey::Builds {
+            queue: Queue::RankedSolo,
+            filter,
+        })
+    };
+    let mut sections = Vec::new();
+    if let Some(opponent) = page.matchup(view) {
+        let name = name_of(state, opponent);
+        let group = Group::Matchup(opponent);
+        let body = part_body(
+            state,
+            builds(BuildFilter {
+                otp: false,
+                vs: Some(opponent),
+            }),
+            |part| {
+                let mut rows = page_rows(group, part);
+                sort_rows(&mut rows, sort);
+                rows
+            },
+            Some(format!("Not enough games against {name} for a build yet.")),
+        );
+        if let Some(body) = body {
+            sections.push(Section {
+                title: format!("vs {name} Builds"),
+                leading: Some(champion_icon(
+                    state.champion_image(opponent),
+                    &name,
+                    px(18.),
+                )),
+                color: theme::STATS_LABEL,
+                body,
+            });
+        }
+    }
+    let otp = part_body(
+        state,
+        builds(BuildFilter {
+            otp: true,
+            vs: None,
+        }),
+        |part| page_rows(Group::OneTrick, part),
+        None,
+    );
+    if let Some(body) = otp {
+        sections.push(Section {
+            title: format!("{} OTP Builds", name_of(state, pick.champion_id)),
+            leading: Some(icon(icons::CROWN, px(18.), theme::BADGE_GOLD).into_any_element()),
+            color: theme::ACCENT,
+            body,
+        });
+    }
+    let shards_from = view.my_build.as_ref().map(|b| &b.build.runes);
+    let pros = part_body(
+        state,
+        request(PartKey::ProMatches),
+        |part| pro_rows(part, shards_from),
+        None,
+    );
+    if let Some(body) = pros {
+        sections.push(Section {
+            title: "Pro Builds".to_owned(),
+            leading: None,
+            color: theme::STATS_LABEL,
+            body,
+        });
+    }
+    sections
 }
 
 /// The tab body.
@@ -111,8 +390,9 @@ pub(super) fn body(
     cx: &Context<ChampSelectPage>,
 ) -> Div {
     let state = page.state.read(cx);
-    let list = variants(view, page.sort);
-    let current = selected(page, view, &list);
+    let defaults = default_rows(view, page.sort);
+    let sections = extra_sections(page, view, state, page.sort);
+    let current = selected(page, view, &defaults);
     let main = match (&view.my_pick, &current) {
         (None, _) => empty_state("Hover or lock in a champion to see its build."),
         (Some(pick), None) => {
@@ -122,12 +402,10 @@ pub(super) fn body(
                 no_build_hint(state)
             ))
         }
-        (Some(pick), Some(sourced)) => {
-            let name = variant_name(view, sourced);
-            let choice = page
-                .build_choice
-                .as_ref()
-                .filter(|c| c.champion_id == pick.champion_id && c.variant == name);
+        (Some(pick), Some((group, key, sourced))) => {
+            let choice = page.build_choice.as_ref().filter(|c| {
+                c.champion_id == pick.champion_id && c.group == *group && c.key == *key
+            });
             let shown = customized(
                 sourced,
                 choice.and_then(|c| c.keystone),
@@ -139,7 +417,8 @@ pub(super) fn body(
                 sourced: sourced.clone(),
                 choice: choice.cloned().unwrap_or(BuildChoice {
                     champion_id: pick.champion_id,
-                    variant: name,
+                    group: *group,
+                    key: key.clone(),
                     keystone: None,
                     spells: None,
                 }),
@@ -147,11 +426,16 @@ pub(super) fn body(
             build_columns(page, view, state, &shown, &choose)
         }
     };
+    let shown_row = current
+        .as_ref()
+        .map(|(group, key, _)| (*group, key.clone()));
     div()
         .flex()
         .gap(theme::SPACE_6)
         .min_h(px(420.))
-        .child(variant_list(page, view, state, &list, current.as_ref(), cx))
+        .child(variant_list(
+            page, view, state, defaults, sections, shown_row, cx,
+        ))
         .child(div().flex_1().min_w(px(0.)).flex().flex_col().child(main))
 }
 
@@ -172,13 +456,47 @@ fn no_build_hint(state: &AppState) -> &'static str {
     }
 }
 
-/// The left column: sort switch, the variants, and the last import.
+/// A group label: an 18px icon and the title in the group color.
+fn group_label(
+    leading: Option<AnyElement>,
+    title: impl Into<SharedString>,
+    color: gpui::Rgba,
+) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .h(px(26.))
+        .mt(px(16.))
+        .mb(px(2.))
+        .px(theme::SPACE_4)
+        .text_size(theme::TAB)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(color)
+        .children(leading)
+        .child(title.into())
+}
+
+/// A caption line in the list.
+fn list_note(text: impl Into<SharedString>, color: gpui::Rgba) -> Div {
+    div()
+        .flex_none()
+        .px(theme::SPACE_4)
+        .text_size(theme::CAPTION)
+        .text_color(color)
+        .child(text.into())
+}
+
+/// The left column: sort switch, the build groups (scrolling inside the
+/// card), and the last import.
 fn variant_list(
     page: &ChampSelectPage,
     view: &ChampSelectView,
     state: &AppState,
-    list: &[SourcedBuild],
-    current: Option<&SourcedBuild>,
+    defaults: Vec<Row>,
+    sections: Vec<Section>,
+    shown: Option<(Group, SharedString)>,
     cx: &Context<ChampSelectPage>,
 ) -> Div {
     let sorts = [
@@ -188,6 +506,7 @@ fn variant_list(
     ];
     let switch = div()
         .flex()
+        .flex_none()
         .gap(px(2.))
         .mx(px(10.))
         .mt(px(11.))
@@ -227,54 +546,155 @@ fn variant_list(
         rl_engine::BlitzBuildTier::Standard => "PLATINUM",
         rl_engine::BlitzBuildTier::Pro => "MASTER",
     };
-    let ranked_blitz =
-        current.is_some_and(|b| b.origin == BuildOrigin::Blitz) && !view.mode.is_aram();
-    let group_color = match current.map(|b| b.origin) {
+    let origin = defaults.first().map(|r| r.sourced.origin);
+    let ranked_blitz = origin == Some(BuildOrigin::Blitz) && !view.mode.is_aram();
+    let group_color = match origin {
         Some(BuildOrigin::Blitz) => theme::rank_colors(pool).text,
         _ => theme::ONLINE,
     };
-    let group: SharedString = match current.map(|b| b.origin) {
+    let group: SharedString = match origin {
         Some(BuildOrigin::Blitz) if view.mode.is_aram() => "Playstyle Builds".into(),
         Some(BuildOrigin::Blitz) => format!("{} Builds", tier.label()).into(),
         Some(BuildOrigin::LocalStats) => "Local Builds".into(),
         Some(BuildOrigin::Override) => "Your Builds".into(),
         None => "Builds".into(),
     };
-    let selected_name = current.map(|b| variant_name(view, b));
-    let rows: Vec<AnyElement> = list
-        .iter()
-        .enumerate()
-        .map(|(i, sourced)| {
-            let name = variant_name(view, sourced);
-            let is_selected = selected_name.as_ref() == Some(&name);
-            let commands = state.commands.clone();
-            let import = sourced.clone();
-            let pick = name.clone();
-            build_list_row(
-                ("cs-build-row", i),
-                name,
-                &sourced.build,
-                true,
-                is_selected,
-                state,
-            )
-            .flex_none()
-            .h(px(49.))
-            .px(theme::SPACE_4)
-            .tooltip(tooltip(format!(
-                "{}\nClick to show and import this build.",
-                sourced.label
+    // Rank wings with a "+" for "Emerald+".
+    let wings = div()
+        .relative()
+        .size(px(18.))
+        .child(icon(
+            icons::CS_WINGS,
+            px(18.),
+            theme::alpha(group_color, 0.6),
+        ))
+        .when(ranked_blitz, |d| {
+            d.child(div().absolute().right(px(-1.)).bottom_0().child(icon(
+                icons::CS_PLUS,
+                px(9.),
+                theme::TEXT,
             )))
+        })
+        .into_any_element();
+    let pick = view
+        .my_pick
+        .as_ref()
+        .map(|p| (p.champion_id, p.assigned_role));
+    let mut index = 0usize;
+    let mut row = |r: Row| -> AnyElement {
+        let i = index;
+        index += 1;
+        let is_selected = shown.as_ref() == Some(&(r.group, r.key.clone()));
+        let pro = r.group == Group::Pro;
+        let hint = if pro {
+            "\nPro games list no stat shards; the import uses the recommended build's."
+        } else {
+            ""
+        };
+        let element = build_list_row(
+            ("cs-build-row", i),
+            r.name.clone(),
+            &r.sourced.build,
+            true,
+            is_selected,
+            state,
+        )
+        .flex_none()
+        .h(px(49.))
+        .px(theme::SPACE_4)
+        .tooltip(tooltip(format!(
+            "{}{hint}\nClick to show and import this build.",
+            r.sourced.label
+        )));
+        let Some((champion_id, assigned_role)) = pick else {
+            return element.into_any_element();
+        };
+        let commands = state.commands.clone();
+        element
             .on_click(cx.listener(move |page, _, _, cx| {
-                page.variant = Some(pick.clone());
+                page.picked = Some(Picked {
+                    champion_id,
+                    assigned_role,
+                    group: r.group,
+                    key: r.key.clone(),
+                    build: r.sourced.clone(),
+                });
                 page.build_choice = None;
-                commands.send(Command::ImportBuild(Box::new(import.clone())));
+                commands.send(Command::ImportBuild {
+                    champion_id,
+                    build: Box::new(r.sourced.clone()),
+                });
                 cx.notify();
             }))
             .into_any_element()
-        })
-        .collect();
-    let empty = rows.is_empty();
+    };
+    let empty = defaults.is_empty();
+    let mut list = div()
+        .id("cs-build-list")
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .overflow_y_scroll()
+        .flex()
+        .flex_col()
+        .pb(theme::SPACE_2)
+        .child(group_label(Some(wings), group, group_color));
+    for r in defaults {
+        list = list.child(row(r));
+    }
+    if empty {
+        list = list.child(
+            div()
+                .px(theme::SPACE_4)
+                .text_size(theme::META)
+                .text_color(theme::TEXT_HINT)
+                .child(if view.my_pick.is_some() {
+                    "No build for this pick."
+                } else {
+                    "Waiting for your pick."
+                }),
+        );
+    }
+    if let Some(note) = view.my_build.as_ref().and_then(|b| b.fallback.clone()) {
+        list = list.child(list_note(note, theme::YELLOW));
+    }
+    for (n, section) in sections.into_iter().enumerate() {
+        list = list.child(group_label(section.leading, section.title, section.color));
+        list = match section.body {
+            Body::Loading => list.child(
+                div()
+                    .flex_none()
+                    .px(theme::SPACE_4)
+                    .py(px(4.))
+                    .child(skeleton(LEFT_WIDTH - px(32.), px(41.))),
+            ),
+            Body::Failed(request, reason) => {
+                let entity = page.state.clone();
+                list.child(list_note(reason, theme::TEXT_HINT)).child(
+                    div()
+                        .id(("cs-build-retry", n))
+                        .flex_none()
+                        .px(theme::SPACE_4)
+                        .text_size(theme::CAPTION)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TURQ)
+                        .cursor_pointer()
+                        .on_click(move |_, _, cx| {
+                            entity.update(cx, |s, cx| s.retry_champion_part(request, cx));
+                        })
+                        .child("Retry"),
+                )
+            }
+            Body::Note(text) => list.child(list_note(text, theme::TEXT_HINT)),
+            Body::Rows(rows) => {
+                for r in rows {
+                    list = list.child(row(r));
+                }
+                list
+            }
+        };
+    }
     div()
         .flex()
         .flex_col()
@@ -285,62 +705,8 @@ fn variant_list(
         .rounded(theme::RADIUS_CARD)
         .overflow_hidden()
         .child(switch)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(26.))
-                .mt(px(16.))
-                .mb(px(2.))
-                .px(theme::SPACE_4)
-                .text_size(theme::TAB)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(group_color)
-                // Rank wings with a "+" for "Emerald+".
-                .child(
-                    div()
-                        .relative()
-                        .size(px(18.))
-                        .child(icon(
-                            icons::CS_WINGS,
-                            px(18.),
-                            theme::alpha(group_color, 0.6),
-                        ))
-                        .when(ranked_blitz, |d| {
-                            d.child(div().absolute().right(px(-1.)).bottom_0().child(icon(
-                                icons::CS_PLUS,
-                                px(9.),
-                                theme::TEXT,
-                            )))
-                        }),
-                )
-                .child(group),
-        )
-        .children(rows)
-        .when(empty, |d| {
-            d.child(
-                div()
-                    .px(theme::SPACE_4)
-                    .text_size(theme::META)
-                    .text_color(theme::TEXT_HINT)
-                    .child(if view.my_pick.is_some() {
-                        "No build for this pick."
-                    } else {
-                        "Waiting for your pick."
-                    }),
-            )
-        })
-        .when_some(current.and_then(|b| b.fallback.clone()), |d, note| {
-            d.child(
-                div()
-                    .px(theme::SPACE_4)
-                    .text_size(theme::CAPTION)
-                    .text_color(theme::YELLOW)
-                    .child(note),
-            )
-        })
-        .child(div().flex_1())
+        // The build column sets the height; the groups scroll inside it.
+        .child(div().relative().flex_1().min_h(px(0.)).child(list))
         .child(import_row(state))
 }
 
@@ -435,7 +801,10 @@ impl Chooser {
             let mut choice = base.clone();
             set(&mut choice, index);
             let build = customized(&sourced, choice.keystone, choice.spells);
-            commands.send(Command::ImportBuild(Box::new(build)));
+            commands.send(Command::ImportBuild {
+                champion_id: choice.champion_id,
+                build: Box::new(build),
+            });
             // Fails only when the page is gone.
             let _ = page.update(cx, |page, cx| {
                 page.build_choice = Some(choice);

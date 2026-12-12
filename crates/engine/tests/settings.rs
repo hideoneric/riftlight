@@ -352,3 +352,11 @@ fn overlay_settings_round_trip_and_old_files() {
     assert_eq!(loaded.overlay.ui_scale(), 2.0, "scale is clamped");
     assert!((loaded.overlay.bg_opacity() - 0.6).abs() < 1e-6);
 }
+
+#[test]
+fn build_tier_rank_filters_map_back_to_the_pool() {
+    use rl_engine::blitz::BuildTier;
+    for tier in [BlitzBuildTier::Standard, BlitzBuildTier::Pro] {
+        assert_eq!(BuildTier::for_rank(tier.rank_filter()), tier.build_tier());
+    }
+}

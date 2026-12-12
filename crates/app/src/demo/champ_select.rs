@@ -123,6 +123,45 @@ pub fn view() -> ChampSelectView {
     view_for(&state())
 }
 
+/// Applies a ban or pick click to the demo draft the way the client would:
+/// it hovers the champion in the action that runs and, with `complete`,
+/// bans or locks it in. Returns what happened ("Hovered", "Banned",
+/// "Locked in"), or `None` when no ban or pick turn runs.
+pub fn apply_action(
+    view: &mut ChampSelectView,
+    champion_id: i64,
+    complete: bool,
+) -> Option<&'static str> {
+    let action = view.my_action.as_mut().filter(|a| a.in_progress)?;
+    action.champion_id = champion_id;
+    let kind = action.kind;
+    if kind == TurnKind::Pick {
+        if let Some(me) = view.my_team.iter_mut().find(|m| m.is_local) {
+            me.champion_id = champion_id;
+            me.locked = complete;
+        }
+        let assigned_role = view.my_role;
+        let cell_id = view.my_pick.map_or(0, |p| p.cell_id);
+        view.my_pick = Some(MyPick {
+            cell_id,
+            champion_id,
+            locked: complete,
+            assigned_role,
+        });
+    }
+    if !complete {
+        return Some("Hovered");
+    }
+    view.my_action = None;
+    Some(match kind {
+        TurnKind::Ban => {
+            view.my_bans.push(champion_id);
+            "Banned"
+        }
+        TurnKind::Pick => "Locked in",
+    })
+}
+
 /// The champ select of a demo state.
 pub fn view_for(state: &str) -> ChampSelectView {
     match state {
@@ -710,5 +749,21 @@ mod tests {
             Some(TurnKind::Ban)
         );
         assert_eq!(view_for("aram-pick").pickable.len(), 2);
+    }
+
+    #[test]
+    fn a_ban_click_hovers_and_the_button_bans() {
+        let mut view = view_for("bans");
+        // The click on a suggestion hovers the ban; nothing is banned yet.
+        assert_eq!(apply_action(&mut view, 238, false), Some("Hovered"));
+        let action = view.my_action.expect("the ban turn still runs");
+        assert_eq!((action.kind, action.champion_id), (TurnKind::Ban, 238));
+        assert!(view.my_bans.is_empty());
+        assert!(view.my_pick.is_none(), "a ban hover is not a pick");
+        // The header's Ban button completes it.
+        assert_eq!(apply_action(&mut view, 238, true), Some("Banned"));
+        assert_eq!(view.my_bans, [238]);
+        assert!(view.my_action.is_none());
+        assert_eq!(apply_action(&mut view, 157, false), None);
     }
 }

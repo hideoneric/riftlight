@@ -1053,6 +1053,8 @@ async fn backend(
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     let mut details: HashMap<i64, Arc<rl_engine::ddragon::ChampionDetail>> = HashMap::new();
     let parts_mode = champion::PartsMode::from_env();
+    // The demo draft, changed by ban and pick clicks.
+    let mut select = champ_select::view();
     loop {
         tokio::select! {
             command = commands.recv() => {
@@ -1146,13 +1148,18 @@ async fn backend(
                         camps.retain(|c| c.kind != kind);
                         send(EngineEvent::LiveGame(Some(live_snapshot(game_time, &camps))));
                     }
-                    Command::ImportNow => send(import_now(&champ_select::view())),
+                    Command::ImportNow => send(import_now(&select)),
                     Command::ChampSelectAction { champion_id, complete } => {
-                        let verb = if complete { "Locked in" } else { "Hovered" };
-                        send(EngineEvent::info(format!(
-                            "Demo mode: {verb} {}.",
-                            champion(champion_id).1
-                        )));
+                        let name = champion(champion_id).1;
+                        match champ_select::apply_action(&mut select, champion_id, complete) {
+                            Some(verb) => {
+                                send(EngineEvent::ChampSelect(Some(Box::new(select.clone()))));
+                                send(EngineEvent::info(format!("Demo mode: {verb} {name}.")));
+                            }
+                            None => send(EngineEvent::info(
+                                "Demo mode: no ban or pick turn is running.",
+                            )),
+                        }
                     }
                     Command::BenchSwap(champion_id) => send(EngineEvent::info(format!(
                         "Demo mode: swapped for {} from the bench.",
@@ -1164,10 +1171,13 @@ async fn backend(
                     Command::SendLobbyChat(message) => send(EngineEvent::info(format!(
                         "Demo mode: would send \"{message}\" to the lobby chat."
                     ))),
-                    Command::ImportBuild(build) => send(EngineEvent::info(format!(
-                        "Demo mode: imported the {} build.",
-                        build.name_tags.join(" / ")
-                    ))),
+                    Command::ImportBuild { champion_id, build } => {
+                        send(EngineEvent::info(format!(
+                            "Demo mode: imported \"{}\" for {}.",
+                            build.variant_name().unwrap_or_else(|| build.label.clone()),
+                            champion(champion_id).1
+                        )))
+                    }
                     Command::Refresh | Command::StartCrawler | Command::StopCrawler => {
                         send(EngineEvent::info("Demo mode: nothing to do."));
                     }

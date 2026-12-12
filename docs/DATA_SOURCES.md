@@ -67,7 +67,7 @@ REST calls the engine makes:
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per player with a PUUID (recent record per champion) | Stats stay "--" (logged at debug) |
 | `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
-| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite, or the Lock in button | Warning toast |
+| `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite (a ban click only hovers), or the Ban or Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
 | `POST /lol-champ-select/v1/session/trades/{id}/request` | User clicks a teammate whose trade is `AVAILABLE` | Warning toast |
 | `GET /lol-chat/v1/conversations`, `POST /lol-chat/v1/conversations/{id}/messages` with `{"body", "type": "chat"}` | User clicks a team damage bar (posts "Our team damage: 50% AD, 40% AP, 10% true") | Warning toast |
@@ -234,7 +234,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | Request | Parameters | Used for |
 | --- | --- | --- |
 | `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select and the Champions page |
-| `GET {base}/champion_builds_tags` with `is_otp=true` or `match_up_champion_id` | as above | One-trick builds (rows carry the players) and builds against one opponent |
+| `GET {base}/champion_builds_tags` with `is_otp=true` or `match_up_champion_id` | as above | One-trick builds (rows carry the players) and builds against one opponent, on the champion page and in champ select (draft, with the pick's role and the build pool of the settings) |
 | `GET {base}/champion_postmatch_stats` | `queue_id`, `tier=EMERALD+` (ranked only), `region=WORLD`, `columns=...`; the champion page adds `champion_id` and the columns `lane_win_rate`, `postmatch_damage` and `previous_patch_stats` | Tier list, champion stats, most popular role, strong and weak matchups, build ranking prior; champion page stat strip and damage breakdown. A second query per queue with the columns `postmatch_damage` and `previous_patch_stats` gives the champ select damage bars and the win rate change |
 | same, `columns=champion_id,individual_position,games,postmatch_stats` | `tier` from `overlays.benchmarking.division` | Benchmark targets: sums of CS, gold, XP, kills, deaths, assists, kill participation and time played, divided by games |
 | `GET {base}/champion_postmatch_stats` with `postmatch_stats` in `columns` | `champion_id`, `queue_id`, `individual_position` (when known), `tier` (rank group such as `EMERALD+` or `GOLD`, ranked only), `region=WORLD` | Match Details analysis: per-game averages of the champion (deaths, damage, minions, ability casts, gold, vision). Not cached; asked once per match and rank group |
@@ -251,7 +251,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET {base}/arena_champion` | `champion_id` | Arena tab; in Arena champ select the build of the local pick and the teammate's best partners (`teammates`); in an Arena game the local champion's item tiers, skill order and best augments |
 | `GET {base}/aram_mayhem_champion` | `champion_id` | ARAM Mayhem augment tiers |
 | `GET {base}/champion_cms_builds` | `champion_id=60000+id`, `queue_id=CLASSIC_5x5` | League Classic builds |
-| `GET https://lol.v2.iesdev.com/lol/pro_match_ids` | `champion_id`, optional `role` | Pro builds (games under 20 minutes are dropped) |
+| `GET https://lol.v2.iesdev.com/lol/pro_match_ids` | `champion_id`, optional `role` | Pro builds on the champion page and in champ select (games under 20 minutes are dropped). Champ select imports take the stat shards from the pick's recommended build, because pro games list none |
 | `GET https://utils.iesdev.com/static/json/lol/arena/<patch>/augments_en_us` and `.../lol/mayham/<patch>/augments_en_us` | none | Augment names, descriptions, rarity and icon file names |
 | `GET https://utils.iesdev.com/static/json/nexus/lol/champion-insights` | none | Key insights, strengths and weaknesses |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json` and `runes.json` | `patch`, `lang=en_US` | League Classic mastery trees and rune stats |

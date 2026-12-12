@@ -116,10 +116,18 @@ pub enum Command {
     RequestTrade(i64),
     /// Send a message to the champ select (lobby) chat.
     SendLobbyChat(String),
-    /// Import this build for the current pick now (a variant the user
-    /// chose), with the parts that are switched on, or all parts when none
-    /// is.
-    ImportBuild(Box<SourcedBuild>),
+    /// Import this build for the current pick now (a variant, matchup,
+    /// one-trick or pro build the user chose), with the parts that are
+    /// switched on, or all parts when none is. The build stays the build of
+    /// that champion and assigned role for later imports, such as the one
+    /// on lock-in, until another is clicked or champ select ends. The
+    /// engine ignores it when the pick is no longer `champion_id`.
+    ImportBuild {
+        /// The champion the build is for.
+        champion_id: i64,
+        /// The build.
+        build: Box<SourcedBuild>,
+    },
     /// Load League Classic data, augments or articles. Answered with
     /// [`EngineEvent::Content`].
     LoadContent(crate::content::ContentRequest),

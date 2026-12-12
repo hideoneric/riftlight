@@ -6,7 +6,7 @@ use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*,
 use rl_engine::blitz::{BuildFilter, PageBuild, PageStats, ProMatch, Queue};
 use rl_engine::champion_page::item_builder_choices;
 use rl_engine::ddragon::ImageKind;
-use rl_engine::stats::{Build, RunePage, Skill};
+use rl_engine::stats::{Build, RunePage};
 use rl_engine::{ChampionPart, PartKey, SourcedBuild};
 
 use super::{
@@ -987,75 +987,14 @@ pub(super) fn pro_matches(ctx: &Ctx) -> Vec<ProMatch> {
     }
 }
 
-/// Skills from Blitz.gg slot numbers (1 Q to 4 R).
-pub(super) fn skills(order: &[u8]) -> Vec<Skill> {
-    order
-        .iter()
-        .filter_map(|&s| Skill::from_slot(i32::from(s)))
-        .collect()
-}
+pub(super) use rl_engine::builds::{max_order, skills_from_slots as skills};
 
-/// The order in which Q, W and E reach their last rank, from a level
-/// order. Skills never maxed follow in the order they were last taken.
-pub(super) fn max_order(order: &[Skill]) -> [Skill; 3] {
-    let mut counts = [0usize; 3];
-    let mut maxed: Vec<Skill> = Vec::new();
-    for &skill in order {
-        let i = match skill {
-            Skill::Q => 0,
-            Skill::W => 1,
-            Skill::E => 2,
-            Skill::R => continue,
-        };
-        counts[i] += 1;
-        if counts[i] == 5 {
-            maxed.push(skill);
-        }
-    }
-    let mut rest: Vec<(usize, Skill)> = [Skill::Q, Skill::W, Skill::E]
-        .into_iter()
-        .enumerate()
-        .filter(|(_, s)| !maxed.contains(s))
-        .map(|(i, s)| (counts[i], s))
-        .collect();
-    rest.sort_by_key(|r| std::cmp::Reverse(r.0));
-    maxed.extend(rest.into_iter().map(|(_, s)| s));
-    [maxed[0], maxed[1], maxed[2]]
-}
-
-/// The build of one pro game.
+/// The build of one pro game. The champion page shows the six runes the
+/// game lists, without stat shards.
 fn pro_build(ctx: &Ctx, m: &ProMatch, no_runes: bool) -> ShownBuild {
-    let mut perks = [0i64; 9];
-    for (slot, &perk) in perks.iter_mut().zip(&m.runes) {
-        *slot = perk;
-    }
-    let order = skills(&m.skill_order);
-    let path = if m.build_path.is_empty() {
-        &m.items
-    } else {
-        &m.build_path
-    };
-    let build = Build {
-        runes: RunePage {
-            primary_style: m.primary_tree,
-            sub_style: m.secondary_tree,
-            perks,
-        },
-        spells: [
-            m.spells.first().copied().unwrap_or(0),
-            m.spells.get(1).copied().unwrap_or(0),
-        ],
-        starting_items: Vec::new(),
-        core_items: path.clone(),
-        boots: None,
-        situational_items: Vec::new(),
-        skill_max: max_order(&order),
-        skill_order: order,
-        games: 0,
-        win_rate: 0.,
-    };
+    let sourced = SourcedBuild::from_pro(m, [0; 3]);
     ShownBuild {
-        build,
+        build: sourced.build,
         late_items: Vec::new(),
         extras: BuildExtras {
             ability_icons: ctx.ability_icons(),
@@ -1304,17 +1243,4 @@ pub(super) fn similar_champions(ctx: &Ctx) -> Div {
                         )
                 })),
         )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn max_order_follows_the_fifth_point() {
-        use Skill::{E, Q, R, W};
-        let order = [Q, W, E, Q, Q, R, Q, E, Q, E, R, E, E, W, W, R, W, W];
-        assert_eq!(max_order(&order), [Q, E, W]);
-        assert_eq!(max_order(&[W, Q]), [Q, W, E]);
-    }
 }
