@@ -128,6 +128,27 @@ fn assert_cheapest_first(build: &BlitzBuild, refs: &StaticRefs) {
     );
 }
 
+/// Print the same fields for each variant so they can be checked against
+/// the website without saving a response.
+fn check_build(name: &str, build: &BlitzBuild, refs: &StaticRefs) {
+    println!(
+        "{name} {} {} {:?} ({} games): runes {:?} spells {:?} start {:?} core {:?} late {:?} situational {:?}",
+        build.patch,
+        build.rank_floor,
+        build.name_tags,
+        build.games,
+        build.rune_page.perk_ids,
+        build.summoner_spells,
+        build.starting_items,
+        build.core_items,
+        build.late_items,
+        build.situational_items
+    );
+    validate_rune_page(&build.rune_page, &refs.rune_rows).expect("valid page");
+    assert_no_exclusive_pairs(build, refs);
+    assert_cheapest_first(build, refs);
+}
+
 #[tokio::test]
 #[ignore = "network: hits blitz.gg's data API and Data Dragon"]
 async fn live_ahri_mid() {
@@ -140,8 +161,7 @@ async fn live_ahri_mid() {
         .await
         .expect("request")
         .expect("Ahri mid has a build");
-    println!("{build:#?}");
-    validate_rune_page(&build.rune_page, &refs.rune_rows).expect("valid page");
+    check_build("Ahri mid", &build, &refs);
     assert_eq!(build.role, Some(Role::Middle));
     assert_eq!(build.core_items.len(), 3);
     assert_eq!(build.skill_order.len(), 18);
@@ -158,11 +178,7 @@ async fn live_jinx_bot() {
         .await
         .expect("request")
         .expect("Jinx bot has a build");
-    println!(
-        "{:?} {:?} spells {:?} core {:?} late {:?}",
-        build.name_tags, build.rune_page, build.summoner_spells, build.core_items, build.late_items
-    );
-    validate_rune_page(&build.rune_page, &refs.rune_rows).expect("valid page");
+    check_build("Jinx bot", &build, &refs);
 }
 
 /// The pages the known gaps came from: Kha'Zix jungle and Nautilus support
@@ -187,20 +203,11 @@ async fn live_exclusive_items_and_keystones() {
         ),
     ] {
         let raw = client.raw_builds(key).await.expect("raw builds");
+        assert!(!raw.is_empty(), "{name}: no variants to check");
         let builds = client.build_variants(key, &refs).await.expect("builds");
         assert_eq!(builds.len(), raw.len(), "{name}: every variant decodes");
         for build in &builds {
-            println!(
-                "{name} {:?}: start {:?} core {:?} late {:?} situational {:?}",
-                build.name_tags,
-                build.starting_items,
-                build.core_items,
-                build.late_items,
-                build.situational_items
-            );
-            validate_rune_page(&build.rune_page, &refs.rune_rows).expect("valid page");
-            assert_no_exclusive_pairs(build, &refs);
-            assert_cheapest_first(build, &refs);
+            check_build(name, build, &refs);
         }
     }
 }

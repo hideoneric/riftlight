@@ -135,14 +135,19 @@ about the current build.
 
 ## What is verified and what is not
 
+The [Windows verification run on 2026-12-12](docs/WINDOWS_VERIFICATION.md)
+at `545ea46` covers the page controls, live Blitz comparisons and local
+import checks for [#10](https://github.com/hideoneric/blitzgg-rust/issues/10).
+It lists the remaining checks that need Riot credentials or a real game.
+
 | Area | Evidence | Still to check |
 | --- | --- | --- |
 | League client (LCU) | First live run on 2026-11-25, schema checks against 16.21, synthetic payloads and a fake event stream. Tests cover the ban and lock-in request body and the import planner. | Repeat the draft and imports with the merged fixes. The rune page write has no end-to-end test. |
 | Live Client Data API | Synthetic game events and a local HTTP server cover parsing and timers. Timer durations come from the patch 26.1 notes and the League wiki. | Compare events, timers and overlay visibility against a running game. |
-| Windows UI | PRs #2, #12 and #13 exercised navigation to Tier List and Articles, Back, Return to game, scrolling, title bar controls and tooltip wrapping in demo mode. PR #15 checked the rank placeholders. | Test the other page controls, side buttons, Ctrl+K and Credential Manager. Check the same flows and Keychain on macOS. |
+| Windows UI | Demo interactions on every main page, including side buttons and Ctrl+K. PRs #13 and #15 also checked title bar controls, tooltip wrapping and rank placeholders. | Search needs a second click (#16). The post-game demo disagrees with Match Details (#18). Check Credential Manager and repeat on macOS with Keychain. |
 | Data Dragon | The live CDN check passed on 16.23.1. Demo mode loads real images. | Locales other than `en_US`. |
 | Riot Web API and crawler | Local servers and synthetic data cover routing, rate limits, retries, match ingestion and missing timelines. | Search, rate limits and a short crawl with a real key. |
-| Blitz.gg | The 16.23 checks matched Ahri mid and Jinx bot on the website. PR #15 reported 50 rows in a live synergy query. | Repeat the build comparison after changes to exclusive items, starting item order and keystone fallback. |
+| Blitz.gg | PR #15 reported 50 rows in a live synergy query. All five live tests passed on the 16.24 run. Starting items matched on all six pages. | Recheck bot and support items and default recommendations after #17, #19 and #20. |
 | Engine | Unit tests cover the planner, build sources, settings, connector and polling. Windows benchmarks ran the engine with League open and with League closed. | Exercise the full flow through the post-game summary. |
 
 ## Implementation notes
@@ -250,10 +255,9 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
    the game. Check focus and visibility in Borderless and Windowed modes.
 3. Test summoner search on two platforms, rate limiting and a short crawl
    with a Riot API key. Limit the crawl with `CrawlerConfig::max_players`.
-4. Run `cargo test -p rl-blitz -- --ignored --nocapture` and compare the
-   builds with the website.
-5. Check tabs, sorting, menus, hovers, Show More and search across pages.
-   Repeat the release benchmarks with `rl-bench` on the same machine and
+4. Repeat the [website comparisons](docs/WINDOWS_VERIFICATION.md#live-blitz-comparison)
+   when the decoder changes.
+5. Repeat the release benchmarks with `rl-bench` on the same machine and
    measure frame time and memory while switching pages.
 6. Add matchup, one-trick and pro builds to champ select using
    `page_builds` with `BuildFilter` and `pro_matches`. Reuse the champion

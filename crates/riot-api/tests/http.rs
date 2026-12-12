@@ -258,6 +258,43 @@ async fn retries_429_after_retry_after() {
 }
 
 #[tokio::test]
+async fn application_429_blocks_other_methods_only_on_the_same_platform() {
+    for platform in [Platform::Euw1, Platform::Na1] {
+        let (base, _) = serve(vec![
+            Reply::status(429)
+                .header("Retry-After", "60")
+                .header("X-Rate-Limit-Type", "application"),
+        ])
+        .await;
+        let api = RiotApi::new("RGAPI-test", platform)
+            .expect("client")
+            .with_base_url(base)
+            .with_max_retries(0);
+        let sent = tokio::time::Instant::now();
+        assert!(matches!(
+            api.summoner_by_puuid("p").await,
+            Err(Error::RateLimited { .. })
+        ));
+
+        // Freeze time after the HTTP exchange. A regional account lookup can
+        // still run, but a rank lookup on the same platform has to wait.
+        tokio::time::pause();
+        let start = tokio::time::Instant::now();
+        let region = platform.account_region().host();
+        api.limiter()
+            .acquire(region, &format!("{region}/account-v1.getByRiotId"))
+            .await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        let host = platform.host();
+        api.limiter()
+            .acquire(host, &format!("{host}/league-v4.getLeagueEntriesByPUUID"))
+            .await;
+        assert!(sent.elapsed() >= Duration::from_secs(60));
+        tokio::time::resume();
+    }
+}
+
+#[tokio::test]
 async fn missing_retry_after_waits_one_second() {
     let (base, seen) = serve(vec![
         Reply::status(429),
