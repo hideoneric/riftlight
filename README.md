@@ -21,10 +21,9 @@
 </div>
 
 Riftlight is a desktop companion for League of Legends, written in Rust with
-the [gpui](https://gpui.rs) UI framework. It covers the feature set of the
-Blitz.gg League app. It imports runes, items and summoner spells in champion
-select, and shows builds, tier lists, your profile and match history, live
-player cards and objective timers.
+the [gpui](https://gpui.rs) UI framework. It imports runes, items and
+summoner spells in champion select. It shows builds, tier lists, your
+profile and match history, live player cards and objective timers.
 
 Riftlight is an independent project, not affiliated with or endorsed by
 Blitz.gg or Riot Games. It has its own name and logo. Its colors and the look
@@ -33,17 +32,17 @@ Riftlight's own drawings, and Riot's position, rank, mode and objective art
 loads at runtime from CommunityDragon.
 
 > [!WARNING]
-> Riftlight is early work. It has been tried with a real League client and
-> game only once, by the owner. Every image on this page comes from demo mode,
-> which fills the app with invented players and numbers. See
-> [HANDOFF.md](HANDOFF.md) for what is verified and what is not.
+> Riftlight is in early development. The fixes from the first live test
+> still need a full draft and game on Windows or macOS. The screenshots
+> below use demo players and statistics. See the
+> [verification notes](HANDOFF.md#what-is-verified-and-what-is-not).
 
 ## A quick tour
 
 <div align="center">
 <img src="docs/images/readme/tour.webp" width="100%" alt="Animated tour of ten Riftlight pages: profile, match details, champion select, champion builds, counters, tier lists, champion stats, live game, Arena augments and overlays">
 <br>
-<sub>Ten pages in 26 seconds. All data is invented by demo mode. Champion, item, rune and spell art comes from Riot's Data Dragon.</sub>
+<sub>Ten pages in 26 seconds. Demo mode supplies the players and statistics. Champion, item, rune and spell art comes from Riot's Data Dragon.</sub>
 </div>
 
 <br>
@@ -52,18 +51,19 @@ loads at runtime from CommunityDragon.
 
 <img src="docs/images/readme/act-1.svg" width="100%" alt="Act I, champion select. An animation shows the rune page, item set and summoner spells importing one after another after lock-in.">
 
-When you lock in, Riftlight writes your rune page, item set and summoner
-spells through the League client's local API. You choose which of the three
-it touches, and an "Import now" button works on a hovered champion too.
+Choose whether Riftlight imports your rune page, item set and summoner
+spells when you lock in. "Import now" requests all three through the League
+client's local API, even when you're hovering a champion.
 
-- Build variants (AP, burst, poke and so on) with games played and win rate.
-- Runes, starting items, build order, situational items and the ability max
-  order, each with its own auto-import toggle.
-- Flash goes on the key you pick, D or F.
-- Ban and pick suggestions, both teams' player cards, and ARAM and Arena
-  layouts.
-- Auto-accept for the ready check, off by default, with a delay of 0 to 8
-  seconds.
+- Click a build variant, keystone or spell pair to import your selection.
+  These clicks use the enabled import switches. If all three are off, a
+  click requests all three parts.
+- Review win rates, items and skill order. Choose D or F for Flash.
+- See team ranks, draft synergies and ban and pick suggestions.
+  **Clicking a ban suggestion during your turn confirms the ban.**
+  Turn off "1-Click Champion Picks" to preview picks before locking in.
+- Ready check auto-accept is off by default. You can set a delay of 0 to
+  8 seconds.
 
 <table>
 <tr>
@@ -102,17 +102,17 @@ strong this patch, what beats your pick, and which augments to take.
 
 <img src="docs/images/readme/act-2.svg" width="100%" alt="Act II, in game. An animation shows dragon, baron and voidgrub timers counting down and a gold lead bar moving.">
 
-Once the game loads, Riftlight reads Riot's Live Client Data API on
-`localhost:2999`. It never reads game memory and never touches the game
-process.
+The League client supplies the roster. Once the game loads, Riftlight
+reads events and player stats through Riot's Live Client Data API on
+`localhost:2999`. It never reads game memory.
 
-- Player cards for all ten players, with rank, mastery and team damage split
-  into AD, AP and true damage.
-- A live scoreboard with items, CS, KDA and gold difference.
-- Timers for dragon, baron, herald, voidgrubs, Atakhan and inhibitors. Jungle
-  camps are manual: you click when a camp dies.
-- Overlays for objective notifications, benchmarks, jungle pathing, skill
-  order, item value difference and augments.
+- Player cards show rank, mastery and recent results on each champion.
+  The team damage bars use historical champion statistics.
+- "Return to game" takes you back to Live Game from other pages.
+- Timers cover dragon, baron, herald, voidgrubs, Atakhan and inhibitors.
+  Click to start a jungle camp timer. Both sides share one timer per camp type.
+- Overlays show objective alerts, performance benchmarks, skill order and
+  item value differences. Augment and Arena item offers use demo data only.
 
 <table>
 <tr>
@@ -129,11 +129,13 @@ process.
 
 <img src="docs/images/readme/act-3.svg" width="100%" alt="Act III, after the game. An animation draws an LP history line, lights up ten match results and shows plus 96 LP.">
 
-- Your profile: ranks for every queue, LP history, champion performance and
-  your champion pool.
-- Every match opens into a detail page with a performance analysis, the
-  scoreboard, stats, a timeline, graphs and win probability.
-- Summoner search finds any player by Riot ID (needs your own Riot API key).
+- Live Game shows the post-game summary when the client sends the results.
+  The Match Details button appears once the game enters your history.
+- Your profile shows ranks, LP history, recent matches and your champion pool.
+- Match Details includes performance analysis, a scoreboard and stats.
+  Timeline data powers the graphs and estimated win probability. Arena and
+  ARAM Mayhem have Overview and Stats only, with details for known augments.
+- Search by Riot ID on your selected platform with your own Riot API key.
 
 <table>
 <tr>
@@ -167,6 +169,7 @@ back.
 | `rl-blitz` | blitz.gg data API client and build decoder |
 | `rl-stats` | SQLite store, aggregation, tier lists and the match crawler |
 | `rl-engine` | Settings, build sources, the import planner and the actor |
+| `rl-bench` | Measures client discovery time, app CPU use and memory |
 | `riftlight` | The gpui app, its pages, the overlay and demo mode |
 
 No library crate depends on gpui, so game, network and data logic is tested
@@ -177,30 +180,38 @@ client. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full contracts.
 
 | Feature | Status |
 | --- | --- |
-| Auto-import of runes, item sets and summoner spells on lock-in | Built, not tested with a real client |
-| Auto-accept ready check (optional, with delay) | Built, not tested with a real client |
-| Champion select: builds, ban and pick suggestions, player cards, ARAM and Arena layouts | Built, ban button is a hint only |
-| Builds from Blitz.gg, local statistics, or your own override files | Built |
-| Tier lists, champion stats tables, champion pages (builds, ARAM, Arena, pro builds, one tricks, counters, synergies, abilities) | Built |
-| League Classic, augment tier lists, articles | Built |
-| Profile: ranks, matches, LP history, champion pool; match details with stats, timeline, graphs and analysis | Built, not tested with a real client |
-| Summoner search by Riot ID | Built, needs your Riot API key |
-| Live game scoreboard and player cards | Built, not tested with a running game |
-| Objective timers, manual jungle camp timers | Built, not tested with a running game |
-| In-game overlays (timers, benchmarks, loading screen, item difference, augments) | Built, not tested with a running game; the game must run Borderless or Windowed |
-| Enemy spell and ultimate timers, automatic camp detection | Out of scope: needs game memory |
+| Lock-in imports and optional ready check auto-accept | Implemented. A full client retest is pending. |
+| Champion select | Builds, ban and pick suggestions, ally synergies, player cards and ARAM trades. Arena suggestions and builds have demo data only. |
+| Builds | Blitz.gg, local statistics or overrides. Matchup, one-trick and pro builds are on the champion page only. |
+| Champion pages, stats and tier lists | Includes counters, synergies, Arena item and augment statistics, and ARAM Mayhem augment tiers. |
+| League Classic and articles | Mastery and rune calculators work. Articles use Riot's news feed. Guides appear only in demo mode. |
+| Profile and match history | Ranks, LP history, champion pool, post-game summary and match details. |
+| Summoner search | Requires a Riot API key. Failed rank and match requests can look like missing data. |
+| Live Game | Player cards, team damage and builds. Arena item tiers appear only in demo mode. |
+| Overlays | Use Borderless or Windowed mode. Lane win rates and jungle routes are missing. Offer overlays are demo only. |
+| Enemy spell cooldowns, ultimate cooldowns and automatic camp detection | Out of scope. Riftlight does not read game memory. |
 
 [docs/FEATURES.md](docs/FEATURES.md) has the full list, with the data source
 for each feature and the reasons for what is out of scope.
 
 ## Get started
 
-Try it without League installed. Demo mode fills every page with invented
-data and starts no engine:
+You can try demo mode without League installed. Clone the repository first.
 
 ```sh
 git clone https://github.com/hideoneric/blitzgg-rust riftlight
 cd riftlight
+```
+
+In PowerShell, start a separate process to keep demo mode local to this run.
+
+```powershell
+powershell -NoProfile -Command '$env:RIFTLIGHT_DEMO = 1; cargo run --release'
+```
+
+In a POSIX shell, set the variable for just this command.
+
+```sh
 RIFTLIGHT_DEMO=1 cargo run --release
 ```
 
@@ -271,21 +282,23 @@ Logging uses `tracing`. Set `RUST_LOG`, for example
 
 <br>
 
-Demo mode shows every page with invented data, without a League client, a game
-or a Riot API key. The engine does not start, so the app talks to nothing but
-Data Dragon and CommunityDragon (for art, cached after the first run).
-Settings changes are not saved.
+Demo mode uses synthetic players, matches and statistics. It needs no
+League client, game or Riot API key. It still downloads game data and art
+from Data Dragon and CommunityDragon, plus League Classic data from the
+Blitz.gg CDN. Settings changes last only for the session.
 
 ```sh
 RIFTLIGHT_DEMO=1 cargo run -p riftlight
 RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=live_game cargo run -p riftlight
+RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=post_game cargo run -p riftlight
 ```
 
 | Variable | Effect |
 | --- | --- |
 | `RIFTLIGHT_DEMO=1` | Demo mode |
-| `RIFTLIGHT_PAGE=<page>` | Start page, for example `home`, `match_detail`, `champ_select`, `champion_detail`, `champion_counters`, `tier_list`, `champion_stats`, `augments_arena`, `live_game`, `overlays`, `settings` or `overlay`. `StartPage::parse` in `crates/app/src/demo/mod.rs` lists them all |
-| `RIFTLIGHT_WINDOW_TITLE=<title>` | Main window title; the overlay window becomes "<title> Overlay" |
+| `RIFTLIGHT_PAGE=<page>` | Start page, such as `home`, `match_detail`, `champ_select`, `live_game`, `post_game`, `overlays` or `settings`. [The demo module](crates/app/src/demo/mod.rs) lists all names in `StartPage::parse`. |
+| `RIFTLIGHT_DEMO_STATE=in-game` | Show the return banner on another page, such as `home`. |
+| `RIFTLIGHT_WINDOW_TITLE=<title>` | Sets the main window title. Each overlay window uses `<title> Overlay <Widget>`. |
 
 `RIFTLIGHT_PAGE` and `RIFTLIGHT_WINDOW_TITLE` also work outside demo mode.
 
@@ -296,10 +309,10 @@ RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=live_game cargo run -p riftlight
 
 <br>
 
-Riftlight needs your own Riot API key only for Summoner Search and for the
-local statistics crawler. Everything else works without one: client
-automation, your own profile and match history (from the League client), live
-game data, and builds and tier lists from Blitz.gg.
+Summoner search and the local statistics crawler require your Riot API
+key. A key also enables mastery lookups in champion select and backup
+requests for the live roster, ranks and masteries. You can use imports,
+your own profile and match history, timers and Blitz.gg builds without one.
 
 To get a key:
 
@@ -308,18 +321,18 @@ To get a key:
 3. For a key that does not expire, apply for a personal API key on the same
    site. Riot reviews each application.
 
-Then paste the key in Settings, Riot API, and pick your region. Riftlight
-stores it in the system keychain: the Credential Manager on Windows (a
-generic credential named `riftlight://riot-api-key`), the Keychain on macOS.
+Open **App Settings**, find **Riot API**, paste the key and choose your
+region. Riftlight uses Credential Manager on Windows under
+`riftlight://riot-api-key` and Keychain on macOS.
 A key found in the settings file from an older version moves there at the
 next start. When no keychain is available, the key stays in the settings
 file in your user profile, and Settings says so. You can also set
 `RIOT_API_KEY` in the environment. It wins over the saved key and is never
 written to disk.
 
-With a development key, Riot allows 20 requests per second and 100 per two
-minutes. A summoner search makes about 15 requests. The crawler stays inside
-the limit by itself and needs many hours for a full ladder.
+Riftlight starts with limits of 20 requests per second and 100 per two
+minutes, then follows Riot's rate limit headers. A search requests the
+account, profile, ranks and match list, then up to 20 individual matches.
 
 </details>
 
@@ -328,19 +341,20 @@ the limit by itself and needs many hours for a full ladder.
 
 <br>
 
-Settings, Data, Build source picks one of three sources. A build override file
-always wins over all of them.
+Under **League of Legends**, open **Settings** and find **Build Source**.
+A champion's override file takes priority for imports.
 
 - Blitz.gg (default). Riftlight reads the same public JSON endpoints the
   blitz.gg champion pages load (`data.v2.iesdev.com`). This is not an official
-  or documented API, and it may change or break at any time. When it fails,
-  Riftlight falls back to local statistics and says why in the build label.
-  Riftlight caches responses in memory for 2 hours, sends `Riftlight/<version>`
-  as its user agent, and never stores or redistributes Blitz.gg data. The
-  base URL is editable in Settings.
+  or documented API, and it may change at any time. If a build request
+  fails in champion select, Riftlight can use local statistics. The main
+  stats and tier list tables require Blitz.gg data. Riftlight caches build
+  responses in memory for two hours and sends `Riftlight/<version>` as its
+  user agent. You can change the base URL in Settings.
 - Local statistics. The crawler downloads ranked solo matches of Master,
   Grandmaster and Challenger players on your platform with your API key and
-  aggregates them in a local SQLite database. Turn it on in Settings, Data.
+  aggregates them in a local SQLite database. In **App Settings**, find
+  **Riot API** and turn on **Crawl ranked matches** or click **Start Now**.
 - Overrides only.
 
 A build override is a JSON file named after the Data Dragon champion id, in
@@ -371,12 +385,13 @@ field is optional. Riftlight checks the rune page before importing it.
 
 <br>
 
-On Windows:
-
-- `%APPDATA%\riftlight\Riftlight\config\settings.toml`: settings
-- `%APPDATA%\riftlight\Riftlight\config\builds\`: build overrides
-- `%APPDATA%\riftlight\Riftlight\data\stats.sqlite`: local statistics
-- `%LOCALAPPDATA%\riftlight\Riftlight\cache\`: Data Dragon data and images
+| Contents | Windows path |
+| --- | --- |
+| Settings | `%APPDATA%\riftlight\Riftlight\config\settings.toml` |
+| LP history | `%APPDATA%\riftlight\Riftlight\config\lp_history.json` |
+| Build overrides | `%APPDATA%\riftlight\Riftlight\config\builds\` |
+| Local statistics | `%APPDATA%\riftlight\Riftlight\data\stats.sqlite` |
+| Game data and images | `%LOCALAPPDATA%\riftlight\Riftlight\cache\` |
 
 On macOS the same files are in
 `~/Library/Application Support/gg.riftlight.Riftlight/` and
@@ -390,12 +405,13 @@ On macOS the same files are in
 
 <br>
 
-Set League's window mode to Borderless or Windowed. No window can draw over
-exclusive fullscreen. Each overlay widget is its own small window, kept
-above the game (`WS_EX_TOPMOST` on Windows, the pop-up window level on
-macOS). Clicking a widget does not take keyboard focus from the game. A
-widget takes the clicks inside its own bounds, so the game under it is not
-clickable there.
+Set League to Borderless or Windowed and turn on **Enable overlays** in
+**App Settings**. Under **League of Legends**, open **Overlays** to choose
+widgets. Each widget has its own window and intercepts clicks inside it.
+
+On Windows, Riftlight requests that widgets stay above the game without
+taking keyboard focus. On macOS, widgets use the pop-up window level.
+The Windows fix still needs verification over a running game.
 
 </details>
 
@@ -405,9 +421,9 @@ clickable there.
 <br>
 
 `.github/workflows/macos-build.yml` builds `Riftlight.app` for Intel Macs
-(macOS 10.15 or newer) on GitHub. Start it under Actions, "macOS build",
-"Run workflow" (the workflow has to be on `main` for that button), or push a
-`v*` tag. The zip is under the run's Artifacts.
+(macOS 10.15 or newer) on GitHub. Open Actions, select "macOS build" and
+click "Run workflow". Pushing a `v*` tag also triggers the build. Download
+the zip under the run's Artifacts.
 
 The app has only an ad-hoc signature, not an Apple Developer ID. On the
 first start macOS refuses to open it. Open System Settings, Privacy &
@@ -463,9 +479,9 @@ Blitz's name in its branding, and it does not include any Blitz code, assets
 or data.
 
 Riftlight does not read game memory, inject into the game or automate
-gameplay. It only uses the League client's local API, the Live Client Data
-API, Data Dragon, CommunityDragon, the Riot API with your own key, and the
-public blitz.gg data endpoints.
+gameplay. It uses the League client's local API, the Live Client Data API,
+Data Dragon, CommunityDragon, Riot's news pages, the Riot API with your
+own key and public Blitz.gg endpoints.
 
 ## License
 

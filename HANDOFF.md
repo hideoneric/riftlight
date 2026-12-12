@@ -1,27 +1,32 @@
 # Handoff
 
-Status as of 2026-11-25.
+Status as of 2026-12-12 on `main` at `efc44ad`.
 
-The UI was rebuilt to match the owner's 130 reference screenshots of the
-Blitz.gg app (`/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo).
-Every page in those screenshots now exists in Riftlight: profile with LP
-history and champion pool, match details (overview, stats, timeline, graphs,
-win probability, analysis), champion pages with every tab, champion stats
-tables, tier lists, League Classic, augment tier lists, articles, champ
-select, live game, the overlay widgets, and the settings and overlays
-dialogs. Each page was compared with its reference at 1:1 pixels in demo
-mode and fixed until the remaining differences were things that must not or
-cannot be copied (see "Known bugs and limitations").
+**The next step is a full draft and game on Windows or macOS.** The owner
+reported 14 problems during the first recorded run on 2026-11-25.
+[PR #2](https://github.com/hideoneric/blitzgg-rust/pull/2) merged the fixes
+on 2026-12-11. The Windows checks below cover parts of the UI, but a full
+game with the fixes is still unverified.
 
-The most important fact for the next person: **most client and game code
-has been tried only once, by the owner, on 2026-11-25.** That first run with
-a real client and game found the 14 issues listed under "First test run".
-Everything else is checked only with synthetic fixtures, local test servers
-and the LCU schema.
+## Other changes on main
+
+- [PR #12](https://github.com/hideoneric/blitzgg-rust/pull/12) added a
+  "Return to game" banner on other pages during a game.
+- [PR #13](https://github.com/hideoneric/blitzgg-rust/pull/13) fixed Windows
+  title bar controls, embedded Inter and fixed tooltip wrapping. Hovering a
+  champion opens Builds except during your ban turn. A cancelled draft
+  returns you to the previous page. Bans and lock-ins now use one LCU
+  `PATCH` with `completed: true`.
+- [PR #15](https://github.com/hideoneric/blitzgg-rust/pull/15) added ally
+  synergies in draft and separate loading, unranked, ranked and unknown
+  states for player cards.
+- [PR #14](https://github.com/hideoneric/blitzgg-rust/pull/14) added CI and
+  fixed the demo region and import report. Demo players use EUW and
+  "Import now" reports the current pick and build.
 
 ## First test run (2026-11-25)
 
-The owner's report and what changed (branch `fix-first-test-run-issues`):
+The following fixes are on `main` through PR #2.
 
 - Names and champion portraits in champ select, the live game and the post
   game page open the player's profile (when the Riot ID is known) or the
@@ -29,8 +34,8 @@ The owner's report and what changed (branch `fix-first-test-run-issues`):
 - Wheel scrolling animates over 140 ms instead of jumping three lines, and
   a page change keeps the scroll offset per page in the back and forward
   history.
-- Champ select: the keystone chips and spell rows of the build card are
-  clickable and import the chosen rune page or spell pair.
+- In champ select, clicking a keystone or spell pair updates the build
+  and triggers an import.
 - The nav row shows a green "Live Game", "Champ Select" or "Post Game" entry
   while one of those is going on, so the page can be reopened.
 - The Riot API key moves to the system keychain (`keychain.rs`, setting
@@ -42,8 +47,7 @@ The owner's report and what changed (branch `fix-first-test-run-issues`):
   the old one stays on screen, and switches once it shows no skeletons or
   loading images, or after two seconds (a thin accent bar shows the wait after
   150 ms). Tab switches within a page wait the same way.
-- The own profile no longer loads forever when the match history request
-  fails.
+- Your profile stops loading if the match history request fails.
 - Build rows and keystone chips show the secondary tree as a small badge on
   the keystone (`build_widget::keystone_icon`), and the live game build panel shows
   the full rune page.
@@ -56,40 +60,33 @@ The owner's report and what changed (branch `fix-first-test-run-issues`):
 - Mouse back and forward buttons move through the history.
 - The root view holds keyboard focus, so Ctrl+K and other shortcuts work
   without clicking first.
-- Overlay windows stay above the game on Windows. gpui gives Windows
-  pop-ups no topmost flag, so `overlay::keep_on_top` sets `WS_EX_TOPMOST`
-  and `WS_EX_NOACTIVATE` (a click on a widget leaves focus with the game),
-  and raises the windows again on every live update, in case the game makes
-  its own window topmost. The game must run Borderless or Windowed. In the
-  owner's first run the widgets showed only after tabbing out of the game,
-  in both Fullscreen and Borderless: the missing topmost flag.
-- The end of game stats show a post game summary on the Live Game page,
-  with a Match Details button once the game is in the history.
-
-Riftlight is built for and used on Windows and macOS; Linux is only for
-debugging and rough testing. Checked on Linux with screenshots in demo mode, `cargo clippy`
-for `x86_64-pc-windows-gnu`, and the whole test suite as Windows binaries
-under Wine (427 passed). The app does not start under Wine (Wine's
-DirectWrite lacks functions gpui calls), so nothing has run on Windows
-itself: the overlay on top of the game, the Credential Manager, the click
-handlers, hover tooltips, mouse side buttons and the wheel animation.
+- In the first run the overlay appeared only after tabbing out, even in
+  Borderless mode. On Windows, `overlay::keep_on_top` now sets
+  `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE` and raises the widgets on each
+  live update. Check visibility and keyboard focus in Borderless and
+  Windowed modes.
+- The Live Game page shows a post-game summary when the client sends the
+  results. The Match Details button appears once the game enters history.
 
 ## Checks
 
-Results at the end of this pass:
+All six [CI](.github/workflows/ci.yml) jobs passed on PR #14. CI checks
+formatting, builds and tests the workspace on Linux and Windows, runs
+Clippy on both platforms and builds the Rust docs on Linux. Clippy and
+rustdoc treat warnings as errors. CI also checks the minimum Rust version
+of 1.95. The [Intel Mac build](.github/workflows/macos-build.yml) runs
+separately on demand or on a `v*` tag.
 
-- `cargo build --workspace`: passes.
-- `cargo test --workspace`: 427 passed, 0 failed, 7 ignored (the live
-  network tests). Per crate: `riftlight` 63, `rl-blitz` 63, `rl-ddragon` 21,
-  `rl-engine` 134, `rl-lcu` 44, `rl-live-client` 34, `rl-riot-api` 36,
-  `rl-stats` 32.
-- `cargo clippy --workspace --all-targets -- -D warnings`: clean.
-- `cargo fmt --all --check`: clean.
-- CI (`.github/workflows/ci.yml`) runs fmt, build and test, clippy and
-  docs with `-D warnings`, and a check on the `rust-version` (1.95), for
-  every pull request and every push to `main`. A cold run took 40 min on
-  Linux and 64 min on Windows before CI dropped optimization and debug
-  info and split clippy into its own job.
+The Windows app ran natively with MSVC builds. Wine runs the Windows tests
+on Linux, but its DirectWrite implementation cannot run the gpui app.
+[AGENTS.md](AGENTS.md) lists the commands and demo states.
+
+## Performance history
+
+These measurements predate the change that renders a new page out of view
+while its data and images load. Repeat them before drawing conclusions
+about the current build.
+
 - Performance pass (2026-11-24), measured in demo mode on a debug build:
   title bar, nav and menu frames reuse the cached page (19 to 46 ms down to
   1 to 2.5 ms); the Champions stats table builds only visible rows (29 to
@@ -135,58 +132,42 @@ Results at the end of this pass:
     MB, mostly gpui's per-frame layout and element storage, which grows
     with the number of elements on the page (Home and match history).
     Building only the visible rows of long lists would shrink both.
-- Demo mode renders every page and every reference state. Fresh screenshots
-  of the profile, champ select, tier list, champion page and live game are
-  in `docs/images/`. AGENTS.md lists the variables that pick a page, a
-  clicked state or a scroll offset.
 
 ## What is verified and what is not
 
-| Area | Verified | Not verified |
+| Area | Evidence | Still to check |
 | --- | --- | --- |
-| League client (LCU) | Endpoint paths and payloads checked against the LCU schema for client 16.21 (including the trade endpoints and `PUT /lol-perks/v1/pages/{id}`). Parsers tested with synthetic fixtures. Connector loop tested with a fake stream. | Discovery, TLS, WebSocket events, champ select view, auto-import (rune page overwrite, item sets, spells), ready check accept, match history, end of game stats. None of it has run against a real client. The rune page overwrite path has no test at all, because there is no mock LCU server. |
-| Live Client Data API | Models and objective timers tested with synthetic fixtures; client tested against a local server. Timer durations checked against the patch 26.1 notes and the League wiki. | Parsing a real game's payload, timers in a real game, the poll modes. |
-| Data Dragon | A one-off check against the live CDN on 16.23.1 passed. Stat shard icon paths checked with `curl -I` on 16.23. Demo mode loads and draws real Data Dragon data and images. | Locales other than `en_US`. |
-| Riot Web API | Routing, rate limiter, retries and DTOs tested against local servers and synthetic fixtures. | Any request with a real key: search, the crawler, rate limit behavior against Riot's servers. |
-| Blitz.gg data API | The ignored live tests matched the website for Ahri mid and Jinx bot on 16.23, and the decoder docs record matches for Lee Sin jungle and Thresh support. | The decoder changed afterwards (exclusive items, starting item order, keystone fallback). Those fixes have offline tests, but these notes do not record a live re-run. |
-| Stats and crawler | Ingest, aggregation, tier lists and the crawler tested with synthetic matches and a fake API server, including the timeline re-fetch fix. | A real crawl. |
-| Engine runtime | Planner, build sources, settings, connector and poll intervals have unit tests. | The actor end to end with real sources. The app was last started with the real engine (not demo mode) before the layout pass; it ran 12 seconds without a panic, disconnected. |
-| UI | Every page and state in the reference screenshots rendered in demo mode and was compared with its reference at 1:1 pixels. States that need a click (open menus, hovers, tooltips, scrolled pages) are shown through demo-only variables. | Clicks: there is no `xdotool` on this machine, and `ydotool`/`wtype` would move the owner's real mouse, so tab switches, sorting, Show More, menus, hovers and the search box were never clicked in a running app. The demo states show how they look, not that the click handlers work. |
+| League client (LCU) | First live run on 2026-11-25, schema checks against 16.21, synthetic payloads and a fake event stream. Tests cover the ban and lock-in request body and the import planner. | Repeat the draft and imports with the merged fixes. The rune page write has no end-to-end test. |
+| Live Client Data API | Synthetic game events and a local HTTP server cover parsing and timers. Timer durations come from the patch 26.1 notes and the League wiki. | Compare events, timers and overlay visibility against a running game. |
+| Windows UI | PRs #2, #12 and #13 exercised navigation to Tier List and Articles, Back, Return to game, scrolling, title bar controls and tooltip wrapping in demo mode. PR #15 checked the rank placeholders. | Test the other page controls, side buttons, Ctrl+K and Credential Manager. Check the same flows and Keychain on macOS. |
+| Data Dragon | The live CDN check passed on 16.23.1. Demo mode loads real images. | Locales other than `en_US`. |
+| Riot Web API and crawler | Local servers and synthetic data cover routing, rate limits, retries, match ingestion and missing timelines. | Search, rate limits and a short crawl with a real key. |
+| Blitz.gg | The 16.23 checks matched Ahri mid and Jinx bot on the website. PR #15 reported 50 rows in a live synergy query. | Repeat the build comparison after changes to exclusive items, starting item order and keystone fallback. |
+| Engine | Unit tests cover the planner, build sources, settings, connector and polling. Windows benchmarks ran the engine with League open and with League closed. | Exercise the full flow through the post-game summary. |
 
-## State per crate
+## Implementation notes
 
-| Crate | State |
-| --- | --- |
-| `rl-lcu` | Done. New `update_perk_page` (PUT a full page). |
-| `rl-ddragon` | Done. |
-| `rl-riot-api` | Done. `account_by_puuid`, `league_entries` and `active_game_by_puuid` have no caller. |
-| `rl-live-client` | Done. |
-| `rl-stats` | Done. New `match_state`; the crawler now adds missing timelines (see the review). |
-| `rl-blitz` | Done. The three known gaps are fixed: no two items from one exclusive group in late and situational items, starting items cheapest first, and a keystone fallback that fixes Ezreal's ARAM "AP" variant. |
-| `rl-engine` | Done. Uses `rl-blitz` through `builds.rs`: build source setting, editable base URL, build tier, `StaticRefs` from Data Dragon, Blitz.gg for champ select, the Champions page and tier lists, local stats as fallback. Rune pages are overwritten in place and never deleted. |
-| `riftlight` | Every page of the reference screenshots is built and follows UI_REFERENCE.md. Title bar and nav row with menus replace the old sidebar. Pages are routed through `Page` with `Copy` sub-routes plus a `Modal` layer for dialogs. Demo data lives in `src/demo/`, one file per area. |
+[The feature table](docs/FEATURES.md) lists what works on each page.
+[The architecture guide](docs/ARCHITECTURE.md) describes the crate contracts.
+The app uses `Page` for navigation and `Modal` for dialogs. The UI review
+compared the demo against 130 reference screenshots. Demo fixtures live in
+`crates/app/src/demo/`.
 
-## State per feature
-
-[docs/FEATURES.md](docs/FEATURES.md) has the full table. In short:
-
-- Built, unverified with a real client: auto-import of runes, items and
-  spells; auto-accept; champ select view; Home profile and match history; end
-  of game summary; live scoreboard; objective timers.
-- Built and visible in demo mode: profile pages, match details, champion
-  pages (builds, ARAM, Mayhem, Arena, Classic, pro builds, one tricks,
-  counters, synergies, abilities), stats tables, tier lists, League Classic,
-  augment tier lists, articles, settings and overlays dialogs, overlay
-  widgets, manual camp timers.
-- Partial: see FEATURES.md. Notably the overlay (no click-through), percentiles in match analysis, and Arena champ select data.
-- Out of scope: everything that needs game memory, and gameplay automation.
+- `RIFTLIGHT_DEMO=1` with `RIFTLIGHT_PAGE=post_game` opens the summary
+  with synthetic end-of-game stats. Use `RIFTLIGHT_DEMO_STATE=in-game`
+  on another page to check the return banner.
+- The League client supplies the live roster. With a Riot API key,
+  `rl-engine` can also call `active_game_by_puuid` for a missing roster
+  and request ranks and masteries. Summoner search requests ranks and up
+  to 20 games. It does not request masteries.
+- The champion page already calls `arena_champion` for item and augment
+  statistics. Match Details requests the mode's augment list and uses it
+  to resolve IDs to names, descriptions and icons. Unknown IDs fall back
+  to `Augment <id>`.
 
 ## Review results
 
-Three areas were reviewed. Every finding was checked, found real, and fixed
-with a regression test.
-
-Automation (`rl-engine`, `rl-lcu`):
+### Champion selection and imports
 
 - After a champ select trade, Riftlight kept importing for the champion the
   player traded away, because `champion_choice` read the completed pick
@@ -196,15 +177,15 @@ Automation (`rl-engine`, `rl-lcu`):
 - Replacing a rune page deleted the old page before creating the new one, so
   a failed POST lost the page, which could be the user's own selected page.
   Local validation also let through stat shards the client rejects (5002,
-  5003, or a shard in the wrong row). Fixed: the import overwrites the page in
-  place with `PUT /lol-perks/v1/pages/{id}`, creates a page only on 404,
-  never deletes, and leaves the old page untouched on any other failure. Only
-  editable Riftlight pages are reused. `validate_rune_page` checks perks 6 to
-  8 against `STAT_SHARD_ROWS` with or without static data.
-  `ImportPlan::page_to_delete` is now `page_to_replace`. The new import path
-  has no test (no mock LCU server).
+  5003, or a shard in the wrong row). The planner now reuses an editable
+  Riftlight page or creates one in a free slot. When the list is full it
+  can replace the selected editable page only with the user's permission.
+  The engine updates a page in place with `PUT /lol-perks/v1/pages/{id}`.
+  If that page disappeared and the client returns 404, it tries to create
+  a new page. It never deletes a page. `validate_rune_page` checks perks
+  6 to 8 against `STAT_SHARD_ROWS` with or without static data.
 
-Data (`rl-stats`):
+### Match crawler
 
 - The crawler skipped every stored match before checking whether it had a
   timeline. When Data Dragon fell back to an older cached version, current
@@ -214,10 +195,8 @@ Data (`rl-stats`):
   is from another patch; otherwise it fetches it again and
   `ingest_match` adds the timeline. Test:
   `timelines_are_added_once_the_patch_is_current`.
-- Not done: passing no patch filter when Data Dragon falls back. With the fix
-  it is no longer needed to avoid losing data.
 
-App (`riftlight`):
+### Out-of-order responses
 
 - A late `ChampionBuild` answer for an earlier selection overwrote the newer
   one, and the page then showed its loading skeleton forever. Fixed with
@@ -234,79 +213,68 @@ App (`riftlight`):
 
 ## Known bugs and limitations
 
-Engine and data:
+### Engine and data
 
-- After a build tier change (Platinum+ or Master+), an out-of-order answer can
-  still show the old tier's data. The fix needs a request id echoed in
-  `EngineEvent::ChampionBuild`.
+- `EngineEvent::ChampionBuild` identifies the champion and role but leaves
+  out the request ID and build tier. Live Game can show an old build after
+  the player switches between Platinum+ and Master+. The champion page's
+  separate `ChampionPart` requests already include the rank filter.
 - `EngineEvent::SummonerLookup` carries no request id either, which is why
   the app serializes lookups.
-- In a summoner search, failed league entries, masteries or matches look like
-  "no data". The UI cannot tell them apart.
-- Camp timers are per camp type, not per side (one Blue timer, not two).
-- Champ select has no matchup, one-trick or pro builds. Blitz.gg has the
-  data (`page_builds` with a `BuildFilter`, `pro_matches`), but champ
-  select only requests the default build variants.
-- Arena and other queues without Blitz.gg data get no Blitz.gg build.
-- The Blitz.gg API is undocumented and may change at any time. Every failure
-  falls back to local statistics, which are empty until the user crawls with
-  a Riot API key.
+- If a rank or match list request fails, summoner search logs the error
+  and shows empty data. Failed individual matches disappear from the list.
+- Each camp type shares one timer across both sides of the map.
+- Champ select requests default variants only. The matchup selector changes
+  suggestions, but it does not request matchup builds. The Live Game
+  opponent selector also leaves the build request unchanged.
+- Clicking a ban suggestion during your turn confirms the ban immediately.
+  The UI has no separate click to preview a ban. The "1-Click Champion
+  Picks" setting applies to picks.
+- The engine leaves `ChampSelectView::arena`, `LiveRoster::arena` and
+  `LiveRoster::augments` empty. The Live Client API does not expose the
+  offers on screen. The loading overlay also lacks lane matchup win rates.
+- If Blitz.gg fails, champ select can use local builds after a crawl.
+  Champion page tabs and the main stats and tier list tables have no
+  equivalent local fallback.
 
-UI:
+### UI
 
-- gpui 0.2.2's `truncate()` draws no ellipsis. Labels were widened, wrapped
-  or cut with `truncate_chars` where someone noticed; others may still clip.
-- gpui has no click-through windows, so each overlay widget takes the
-  clicks inside its bounds. The overlay text outline cannot be drawn (no text shadow in
-  gpui 0.2.2).
+- Check long names and item or rune text for clipping. Some views use
+  `truncate_chars`. Rich tooltips now wrap in a fixed-width box.
+- Each overlay widget intercepts clicks inside its bounds. gpui 0.2.2
+  lacks text shadows for the overlay outline.
 - `TextInput` has a fixed 36px height.
-- Not copied on purpose: Blitz's name, logo and art (splash panels,
-  mastery tree art, parchment frames, the cat on the Builds tab), premium
-  and ad elements, copy-link buttons (Riftlight has no web pages).
-- Icon gaps after the 2026-11-24 icon round: the Arena mode icon has no
-  CommunityDragon file, so the drawn SVG stays; Riot art loaded from disk
-  cannot be tinted, so the objective alert keeps its drawn icon; medal
-  glows cannot be drawn (no blur in gpui 0.2.2); the changelog unread dot
-  is missing; a few small badge glyphs are guesses from blurry crops.
-- No data source, so left out or shown empty: "Previous Build" and
-  "Matchup Builds" groups, percentile rows in the analysis tooltip, the
-  Arena God Challenge for looked-up players, ultimate cooldowns (the overlay
-  shows R1 to R3), mastery artwork in League Classic (cells show codes),
-  ability videos, video thumbnails in articles.
-- The ARAM Mayhem update page's section buttons do not stay pinned or
-  follow the scroll. Article table of contents entries do not scroll.
-- The game switcher lists only League of Legends.
-
-Demo mode:
-
-- `RIFTLIGHT_PAGE=post_game` shows the post game summary with synthetic end
-  of game stats.
+- The champion page's Classic tab shows mastery initials. The separate
+  League Classic calculator already loads icons from CommunityDragon.
+- Missing content includes the Previous Build group, analysis percentiles,
+  the Arena God Challenge for looked-up players, ability videos, article
+  video thumbnails and the changelog unread dot. The news feed has no
+  guides. The ultimate widget shows ranks only.
+- The ARAM Mayhem section buttons filter the page. They do not stay pinned
+  or follow the scroll. Article contents lists do not jump to headings.
 
 ## Next steps
 
-In priority order:
-
-1. Test with a real League client. This needs Windows or macOS: Vanguard
-   keeps League from running under Wine. Check discovery and the WebSocket,
-   the champ select view through a full draft (including a trade), each
-   import part (watch the rune page overwrite and the "page full" case),
-   auto-accept, match history and end of game stats. Fix what breaks.
-2. Test in a real game: Live Client parsing, the scoreboard, objective
-   timers, the overlay.
-3. Test with a real Riot API key: a summoner search on two platforms and a
-   short crawl (`CrawlerConfig::max_players`).
-4. Re-run `cargo test -p rl-blitz -- --ignored --nocapture` and compare with
-   the website.
-5. Add request ids to `Command::LoadChampionBuild` and
-   `Command::LookupSummoner` and echo them in the events. Then remove the
-   lookup serialization in `AppState`.
-6. Champ select: add matchup and one-trick build variants (Blitz.gg
-   `page_builds` with a `BuildFilter`) to the Builds tab.
-7. Report partial summoner search failures instead of showing empty data.
-8. Track camp timers per side.
-9. Click through every page in a running app (tabs, sorting, menus,
-    hovers, Show More, search) to check the handlers behind the demo
-    states. Add a height option to `TextInput`.
+1. Repeat the client test on Windows or macOS. Check discovery,
+   WebSocket updates, ready checks, bans, pick hovers, lock-in, a trade
+   and a cancelled draft. Test each import, including rune page overwrite
+   and a full page list. Verify match history and the post-game summary.
+2. In a game, compare the live roster, objective timers and overlay with
+   the game. Check focus and visibility in Borderless and Windowed modes.
+3. Test summoner search on two platforms, rate limiting and a short crawl
+   with a Riot API key. Limit the crawl with `CrawlerConfig::max_players`.
+4. Run `cargo test -p rl-blitz -- --ignored --nocapture` and compare the
+   builds with the website.
+5. Check tabs, sorting, menus, hovers, Show More and search across pages.
+   Repeat the release benchmarks with `rl-bench` on the same machine and
+   measure frame time and memory while switching pages.
+6. Add request IDs to `Command::LoadChampionBuild` and
+   `Command::LookupSummoner` and their answers. Remove lookup serialization
+   and report partial search failures.
+7. Add matchup, one-trick and pro builds to champ select using
+   `page_builds` with `BuildFilter` and `pro_matches`. Reuse the champion
+   page's Arena stats in champ select and Live Game where applicable.
+8. Track camps per side and allow a configurable `TextInput` height.
 
 ## Decisions already made
 
@@ -315,15 +283,17 @@ In priority order:
   are our own SVGs drawn to match the reference shapes, both at the owner's
   request. Riot's position, rank, mode and objective art loads at runtime
   from CommunityDragon and is never committed.
-- Builds come from blitz.gg's public data API by default. The API is
-  undocumented and may change. The crate identifies itself honestly, caches
-  each request for 2 hours, and keeps none of Blitz's data in the repo.
+- Builds come from Blitz.gg's public data API by default. The API is
+  undocumented and may change. The client uses `Riftlight/<version>` as its
+  user agent and caches build responses in memory for two hours. Keep
+  Blitz.gg data out of the repo.
 - Riftlight never reads game memory. Enemy summoner spell cooldowns, teammate
   ult timers and automatic camp detection are out of scope. Camp timers are
   manual.
 - Rune pages are overwritten in place and never deleted.
-- `vendor/xattr` patches a gpui transitive dependency so it builds with
-  current `libc`. See `vendor/xattr/PATCHED.md`.
+- The [xattr patch](vendor/xattr/PATCHED.md) fixes the Linux build with
+  current `libc`. The [gpui patch](vendor/gpui/PATCHED.md) lets the Windows
+  vsync thread sleep while no window needs a frame.
 - The reference screenshots of Blitz are in
   `/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo, and must
   stay out of it.
