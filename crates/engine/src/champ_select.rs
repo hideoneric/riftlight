@@ -733,7 +733,9 @@ pub struct SynergyList {
     pub entries: Vec<SynergyEntry>,
 }
 
-// ---------------------------------------------------------------- arena, no source yet
+// ---------------------------------------------------------------- arena
+//
+// Filled from Blitz.gg by `crate::arena`.
 
 /// An Arena champion row.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -788,7 +790,8 @@ pub struct ArenaBuild {
     pub skill_order: Vec<Skill>,
 }
 
-/// Arena suggestions and the build for the pick.
+/// Arena suggestions and the build for the pick: general Blitz.gg
+/// statistics, not the augments or items the game offers.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArenaData {
     /// Champions the community picks most.
@@ -803,4 +806,8 @@ pub struct ArenaData {
     pub trios: Vec<ArenaTrio>,
     /// Build for the local pick.
     pub build: Option<ArenaBuild>,
+    /// True while the teammate's synergies are loading.
+    pub synergies_loading: bool,
+    /// True while the local pick's build is loading.
+    pub build_loading: bool,
 }

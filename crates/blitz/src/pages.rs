@@ -209,6 +209,8 @@ pub struct ArenaChampion {
     pub augments: Vec<ArenaPick>,
     /// Most picked first.
     pub items: Vec<ArenaPick>,
+    /// Duo partners by champion key, most picked first.
+    pub teammates: Vec<ArenaPick>,
     /// The most played skill order.
     pub skill_order: Vec<u8>,
 }
@@ -663,6 +665,8 @@ struct RawArenaData {
     augments: HashMap<String, RawArenaStat>,
     #[serde(deserialize_with = "flex::lenient")]
     items: HashMap<String, RawArenaStat>,
+    #[serde(deserialize_with = "flex::lenient")]
+    teammates: HashMap<String, RawArenaStat>,
     #[serde(deserialize_with = "flex::lenient")]
     skill_orders: Vec<RawArenaSkillOrder>,
 }
@@ -1336,6 +1340,12 @@ impl BlitzClient {
                 .filter_map(|(id, s)| arena_pick(id, s))
                 .collect(),
         );
+        let teammates = by_pick_rate(
+            d.teammates
+                .iter()
+                .filter_map(|(id, s)| arena_pick(id, s))
+                .collect(),
+        );
         let skill_order = d
             .skill_orders
             .iter()
@@ -1352,6 +1362,7 @@ impl BlitzClient {
             tier: tier_of(d.totals.tier),
             augments,
             items,
+            teammates,
             skill_order,
         }))
     }

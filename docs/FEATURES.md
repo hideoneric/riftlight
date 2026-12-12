@@ -20,7 +20,7 @@ the Windows demo checks and remaining live tests.
 | Summoner spell import | Built | Build source, LCU my-selection | Flash goes on the key you choose (D or F); spells the mode does not allow are skipped |
 | Import on lock-in, or by button | Built | LCU champ select session | Lock-in imports the enabled parts and follows trades. "Import now" requests all three parts, even for a hovered champion. |
 | ARAM and URF builds | Built | Blitz.gg ARAM and URF queues | Picked from the queue id or map |
-| Arena-specific build import | Not built | No Arena build queue in `rl-blitz` | Arena champion statistics are available separately. |
+| Arena-specific build import | Not built | No Arena build queue in `rl-blitz` | Champ select shows the Arena build from Blitz.gg `arena_champion`, but Riftlight does not write it to the client. |
 
 ## Champion select
 
@@ -38,7 +38,7 @@ the Windows demo checks and remaining live tests.
 | Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
 | ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
 | Synergy lists | Built | Blitz.gg `champion_synergies_stats_unlimited` | With Blitz.gg as the build source, draft suggestions show a list for each eligible ally with a champion and role outside your ban turn. |
-| Arena suggestions and build | Partial | Demo fixtures and saved favorites | Outside demo mode, favorite picks remain available but the suggestion lists and build panel have no Arena data. |
+| Arena suggestions and build | Built | Blitz.gg `arena_champions`, `arena_trios` and `arena_champion`; saved favorites | Needs Blitz.gg as the build source. Crowd favorites, best champions, best 3v3 teams, the teammate's best duo partners and the pick's items and skill order. These are general tiers, not offers. |
 | Matchup, one-trick and pro builds in champ select | Not built | Available on the champion page | The matchup selector affects suggestions. Champ select requests only default build variants. |
 
 ## Champions and tier list
@@ -93,7 +93,7 @@ the Windows demo checks and remaining live tests.
 | Live Game player cards and team damage | Built | LCU roster, ranks, mastery and history, optional Riot API fallback and Blitz.gg damage stats | Summoner's Rift, ARAM and Arena layouts. Cards show rank, mastery, premades and recent results on the champion. |
 | Live Game build panel | Partial | Champion and role build request | Changing the opponent does not fetch matchup builds. Changing the build tier reloads the selected build. |
 | Live Game banner | Built | LCU gameflow phase | "Return to game" opens Live Game from other pages during a game. |
-| Arena item and augment tiers in Live Game | Partial | Demo fixtures | The live roster does not load the item and augment data used on the Arena champion page. |
+| Arena item and augment tiers in Live Game | Built | Blitz.gg `arena_champion` for your champion, augment names and icons from the Arena augment list | Your champion only; the champion menu shows a note for other players. ARAM Mayhem live games show no augment tiers. |
 | Loading screen overlay | Partial | Live Game roster | Lane matchup win rates show "--". Click to hide the overlay. |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |
 | Objective alerts | Built | Same as objective timers | 90 s before a spawn |
@@ -104,7 +104,7 @@ the Windows demo checks and remaining live tests.
 | Skill order and trinket reminders | Built | Live Client Data API, build of the current champion | The skill marker sits above the level-up button so the button stays clickable |
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
-| Augment and Arena item offer overlays | Partial | Demo fixtures | The Live Client API does not expose the offers on screen. |
+| Augment and Arena item offer overlays | Partial | Demo fixtures | The Live Client API does not expose the offers on screen, and Riftlight does not guess them from general tiers, so these overlays show only in demo mode. |
 | Overlay windows | Partial | gpui pop-ups and Windows window flags | Use Borderless or Windowed mode. Each widget intercepts clicks inside it. The Windows visibility fix needs a live retest. |
 
 ## App

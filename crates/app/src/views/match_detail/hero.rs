@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, Window, deferred, div,
     linear_color_stop, linear_gradient, prelude::*, px,
 };
-use rl_engine::content::AugmentMode;
+use rl_engine::content::{AugmentList, AugmentMode};
 use rl_engine::profile::{MatchDetailView, MatchView};
 
 use crate::assets::icons;
@@ -47,29 +47,44 @@ pub fn augments(game: &MatchView, ids: &[i64], state: &AppState) -> Vec<AugmentI
     } else {
         AugmentMode::AramMayhem
     };
+    augments_of(mode, ids, state)
+}
+
+/// The augments `ids` looked up in the augment list of `mode`.
+pub fn augments_of(mode: AugmentMode, ids: &[i64], state: &AppState) -> Vec<AugmentInfo> {
     let list = match state.content.augments(&state.commands, mode) {
         Slot::Ready(list) => Some(list.clone()),
         _ => None,
     };
     ids.iter()
         .map(|&id| {
-            match list
-                .as_ref()
-                .and_then(|l| l.augments.iter().find(|a| a.id == id))
-            {
-                Some(a) => AugmentInfo {
-                    name: a.name.clone(),
-                    description: a.description.clone(),
-                    icon: state.content.image(&state.commands, &a.icon_url),
-                },
-                None => AugmentInfo {
-                    name: format!("Augment {id}"),
-                    description: String::new(),
-                    icon: None,
-                },
-            }
+            augment_info(list.as_deref(), id, |url| {
+                state.content.image(&state.commands, url)
+            })
         })
         .collect()
+}
+
+/// Augment `id` in `list`, or "`Augment <id>`" without text or icon when
+/// the list is missing or does not have it. `icon` finds an icon file by
+/// URL.
+fn augment_info(
+    list: Option<&AugmentList>,
+    id: i64,
+    icon: impl Fn(&str) -> Option<PathBuf>,
+) -> AugmentInfo {
+    match list.and_then(|l| l.augments.iter().find(|a| a.id == id)) {
+        Some(a) => AugmentInfo {
+            name: a.name.clone(),
+            description: a.description.clone(),
+            icon: icon(&a.icon_url),
+        },
+        None => AugmentInfo {
+            name: format!("Augment {id}"),
+            description: String::new(),
+            icon: None,
+        },
+    }
 }
 
 /// A round augment icon of `size`; a placeholder glyph until the icon is
@@ -429,4 +444,41 @@ pub fn hero(
                         ),
                 ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rl_engine::content::{Augment, AugmentRarity};
+
+    #[test]
+    fn unknown_augments_fall_back_to_their_id() {
+        let list = AugmentList {
+            patch: "16.24".into(),
+            augments: vec![Augment {
+                id: 7,
+                name: "Quiet Genius".into(),
+                description: "Gain haste.".into(),
+                rarity: AugmentRarity::Prismatic,
+                tier: Some(1),
+                top_champions: Vec::new(),
+                icon_url: "https://example.invalid/eureka_large.png".into(),
+            }],
+        };
+        let icon = |url: &str| Some(PathBuf::from(url.rsplit('/').next().unwrap_or(url)));
+
+        let known = augment_info(Some(&list), 7, icon);
+        assert_eq!(known.name, "Quiet Genius");
+        assert_eq!(known.description, "Gain haste.");
+        assert_eq!(known.icon, Some(PathBuf::from("eureka_large.png")));
+
+        for unknown in [
+            augment_info(Some(&list), 99, icon),
+            augment_info(None, 99, icon),
+        ] {
+            assert_eq!(unknown.name, "Augment 99");
+            assert!(unknown.description.is_empty());
+            assert_eq!(unknown.icon, None);
+        }
+    }
 }

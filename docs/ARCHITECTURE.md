@@ -381,7 +381,9 @@ every caller and this document.
   `otp_players(champion, role)`, `item_stats(champion, role, rank) ->
   Vec<ItemStat>` (`impact()` is win rate minus pre-buy win rate). `rank` is
   a `RankFilter`; `pro_matches(champion, Option<Role>)` (games over
-  20 minutes, newest first), `arena_champion(champion)`,
+  20 minutes, newest first), `arena_champion(champion)` (stats, augments,
+  items and duo partners (`teammates`), each an `ArenaPick`, and the most
+  played skill order),
   `mayhem_champion(champion)`, `augments(AugmentMode, patch)`,
   `champion_insights(champion)`, `classic_builds(champion)`,
   `classic_masteries(url)`, `classic_runes(url)`, and
@@ -615,8 +617,12 @@ every caller and this document.
     (`SelectMeta`: damage split and win rate change from Blitz.gg),
     `local_insight` (recent games and masteries), `synergies` (one
     `SynergyList` per ally with a champion and a role, from Blitz.gg, in
-    draft queues with Blitz.gg as the build source), and `arena`, which
-    stays empty because no source exists yet. `None` when
+    draft queues with Blitz.gg as the build source), and `arena`
+    (`ArenaData`: crowd favorites, best champions, the teammate's best
+    partners, best 3v3 teams and the pick's item build, with
+    `synergies_loading` and `build_loading`; filled by `rl_engine::arena`
+    in Arena with Blitz.gg as the build source, `None` while the tables
+    load). `None` when
     champ select ends. `received_at` changes only when the timer's phase or
     time left changes, so the countdown does not restart on other updates.
     A view equal to the last one sent is not sent again.
@@ -630,9 +636,13 @@ every caller and this document.
     data as the last one (a paused game) sends nothing.
   - `LiveRoster(Option<Result<Arc<LiveRoster>, String>>)`: the players of
     the current game with rank, mastery, recent record on their champion and
-    premade groups, plus Blitz.gg damage splits and benchmark targets.
-    Loaded once per game id when the gameflow session reports a game;
-    `None` when the game ends.
+    premade groups, plus Blitz.gg damage splits and benchmark targets. In
+    Arena also the local champion's item tiers and skill order (`arena`)
+    and best augments (`augments`, `AugmentTier` ids with tier and pick
+    rate) from `arena_champion`. `offers` (`OfferTier`) holds the tiers of
+    the offers on screen; the engine leaves it empty because no source
+    reports offers. Loaded once per game id when the gameflow session
+    reports a game; `None` when the game ends.
   - `StaticDataReady(Arc<StaticData>)`,
     `ImageReady { kind, name, path }`.
   - `CrawlerProgress(CrawlProgress)`.
@@ -670,7 +680,8 @@ every caller and this document.
   matches, end of game summary), Champion Select (build and ban suggestion
   tabs), Champions (tier list, champion page with build, counters and
   abilities tabs), Live Game (team damage, player cards with rank,
-  mastery and champion record, the build panel; Arena item tiers), Summoner Search, Settings. The top bar search finds
+  mastery and champion record, the build panel; Arena item tiers, skill
+  order and augments), Summoner Search, Settings. The top bar search finds
   champions by name and players by Riot ID (Ctrl K).
 - Settings open as a dialog (`Modal::Settings(SettingsTab)`, frame in
   `views/dialogs.rs`, tabs in `views/settings/`): App, League of Legends
@@ -682,7 +693,9 @@ every caller and this document.
   per widget, placed like the reference screenshots: loading screen,
   benchmark box and its settings panel, objective alert, item difference,
   skill order, trinket reminder, ultimate ranks, ARAM relic timers, augment
-  and Arena item tiers, and the objective and camp timer panel.
+  and Arena item offer tiers (shown only when `LiveRoster::offers` has
+  three entries, which only demo mode provides), and the objective and
+  camp timer panel.
   `overlay::sync` opens and closes them on every state change while
   `overlay.enabled` is on (`views/overlay_widgets.rs` decides what shows).
 - Profile page (`Page::Profile(ProfileTab)`: Overview, Champion Pool, LP

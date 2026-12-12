@@ -11,6 +11,7 @@
 //! [`riot_api`], [`live_client`], [`stats`]) so the app only needs this crate as a
 //! dependency.
 
+pub mod arena;
 pub mod builds;
 pub mod champ_select;
 pub mod champion_page;
@@ -41,7 +42,8 @@ pub use events::{
     ImportReport, LiveGameSnapshot, MemberRank, Notification, NotificationLevel, RankView,
 };
 pub use live_game::{
-    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RosterPlayer, TieredItem,
+    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, OfferTier, RosterPlayer,
+    TieredItem,
 };
 pub use paths::Paths;
 pub use planner::{ImportParts, ImportPlan, PlanInput, plan_import};

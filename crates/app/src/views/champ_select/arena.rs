@@ -1,18 +1,19 @@
-//! Arena: favorite picks, champion lists and best 3v3 teams on the
-//! Suggestions tab, and the augment-free Arena build (prismatic, common
-//! and starting items, skill order) on the Builds tab.
+//! Arena: favorite picks, champion lists, teammate synergies and best 3v3
+//! teams on the Suggestions tab, and the augment-free Arena build
+//! (prismatic, common and starting items, skill order) on the Builds tab.
 //!
-//! Riftlight has no source for Arena statistics yet, so the engine sends
-//! no [`ArenaData`] and both tabs show their empty states outside demo
-//! mode.
+//! The engine fills [`ArenaData`] from Blitz.gg (`rl_engine::arena`) when
+//! Blitz.gg is the build source. These are general tiers and placements,
+//! not the augments or items the game will offer.
 
 use gpui::{AnyElement, Context, Div, IntoElement, MouseButton, deferred, div, prelude::*, px};
 use rl_engine::champ_select::{ArenaChampion, ArenaData, ArenaItem};
+use rl_engine::settings::BuildSource;
 use rl_engine::stats::{Build, Skill};
 use rl_engine::{ChampSelectView, Command};
 
 use super::{ChampSelectPage, Hover, name_of, tier_shield};
-use crate::components::{champion_icon, empty_state, item_icon, tabular, truncate_chars};
+use crate::components::{champion_icon, empty_state, item_icon, skeleton, tabular, truncate_chars};
 use crate::state::AppState;
 use crate::theme;
 use crate::views::build_widget::skill_order;
@@ -22,8 +23,40 @@ const FAVORITES: usize = 12;
 /// Height of an Arena list row.
 const ROW_HEIGHT: gpui::Pixels = px(46.);
 
-const NO_DATA: &str = "Riftlight has no source for Arena statistics yet. Your picks and \
-                       the player cards below still update live.";
+const NEEDS_BLITZ: &str = "Arena statistics come from Blitz.gg. Choose Blitz.gg as the build \
+                           source in Settings to see them.";
+const NO_LIST: &str = "Blitz.gg has no Arena statistics right now.";
+
+/// Hint text in a list column.
+fn hint(text: impl Into<gpui::SharedString>) -> Div {
+    div()
+        .text_size(theme::META)
+        .text_color(theme::TEXT_HINT)
+        .child(text.into())
+}
+
+/// Skeleton rows at the size of [`champion_list`] rows.
+fn rows_skeleton(rows: usize) -> Div {
+    div().flex().flex_col().children((0..rows).map(|_| {
+        div()
+            .flex()
+            .items_center()
+            .gap(theme::SPACE_2)
+            .h(ROW_HEIGHT)
+            .child(skeleton(px(36.), px(36.)))
+            .child(skeleton(px(120.), px(14.)))
+    }))
+}
+
+/// What a tab shows without [`ArenaData`]: the source hint when Blitz.gg is
+/// not the build source, else a loading skeleton.
+fn no_data(state: &AppState, rows: usize) -> Div {
+    if state.settings.build_source == BuildSource::Blitz {
+        rows_skeleton(rows)
+    } else {
+        empty_state(NEEDS_BLITZ)
+    }
+}
 
 fn section_title(text: &'static str) -> Div {
     div()
@@ -93,7 +126,23 @@ pub(super) fn suggestions(
             .flex_col()
             .gap(theme::SPACE_4)
             .child(favorites)
-            .child(empty_state(NO_DATA));
+            .child(no_data(state, 6));
+    };
+    let list = |i: usize, champions: &[ArenaChampion]| {
+        if champions.is_empty() {
+            hint(NO_LIST)
+        } else {
+            champion_list(page, state, i, champions, cx)
+        }
+    };
+    let synergies = match data.teammate {
+        None => hint("Shows once your teammate picks."),
+        Some(_) if data.synergies_loading => rows_skeleton(4),
+        Some(mate) if data.synergies.is_empty() => hint(format!(
+            "Blitz.gg has no duo statistics for {}.",
+            name_of(state, mate)
+        )),
+        Some(_) => champion_list(page, state, 2, &data.synergies, cx),
     };
     div()
         .flex()
@@ -111,9 +160,9 @@ pub(super) fn suggestions(
                         .flex_1()
                         .gap(theme::SPACE_2)
                         .child(section_title("Crowd Favorites"))
-                        .child(champion_list(page, state, 0, &data.crowd_favorites, cx))
+                        .child(list(0, &data.crowd_favorites))
                         .child(section_title("Best Arena Champions").mt(theme::SPACE_2))
-                        .child(champion_list(page, state, 1, &data.best_champions, cx)),
+                        .child(list(1, &data.best_champions)),
                 )
                 .child(
                     div()
@@ -122,14 +171,7 @@ pub(super) fn suggestions(
                         .flex_1()
                         .gap(theme::SPACE_2)
                         .child(section_title("Best Synergies with Teammate"))
-                        .child(if data.teammate.is_none() || data.synergies.is_empty() {
-                            div()
-                                .text_size(theme::META)
-                                .text_color(theme::TEXT_HINT)
-                                .child("Shows once your teammate picks.")
-                        } else {
-                            champion_list(page, state, 2, &data.synergies, cx)
-                        }),
+                        .child(synergies),
                 )
                 .child(
                     div()
@@ -138,7 +180,11 @@ pub(super) fn suggestions(
                         .flex_1()
                         .gap(theme::SPACE_2)
                         .child(section_title("Best Arena 3v3"))
-                        .child(trios(state, data)),
+                        .child(if data.trios.is_empty() {
+                            hint(NO_LIST)
+                        } else {
+                            trios(state, data)
+                        }),
                 ),
         )
 }
@@ -327,12 +373,20 @@ pub(super) fn builds(
     cx: &Context<ChampSelectPage>,
 ) -> Div {
     let state = page.state.read(cx);
-    let Some(build) = view.arena.as_ref().and_then(|a| a.build.as_ref()) else {
-        return div().child(empty_state(if view.my_pick.is_some() {
-            NO_DATA
-        } else {
-            "Hover or lock in a champion to see its build."
-        }));
+    let Some(pick) = view.my_pick.as_ref().filter(|p| p.champion_id > 0) else {
+        return div().child(empty_state("Hover or lock in a champion to see its build."));
+    };
+    let Some(data) = &view.arena else {
+        return no_data(state, 3);
+    };
+    let Some(build) = &data.build else {
+        if data.build_loading {
+            return rows_skeleton(3);
+        }
+        return div().child(empty_state(format!(
+            "Blitz.gg has no Arena build for {} right now.",
+            name_of(state, pick.champion_id)
+        )));
     };
     let mut skills = Build {
         skill_order: build.skill_order.clone(),

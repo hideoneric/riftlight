@@ -12,8 +12,8 @@ use rl_engine::live_client::AllGameData;
 use rl_engine::live_client::models::{Abilities, Ability};
 use rl_engine::stats::Role;
 use rl_engine::{
-    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RankView, RosterPlayer,
-    TieredItem,
+    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, OfferTier, RankView,
+    RosterPlayer, TieredItem,
 };
 
 use super::{ME_PUUID, MY_TEAM, NAMES, THEIR_TEAM};
@@ -276,7 +276,12 @@ pub fn roster() -> LiveRoster {
             kill_participation: Some(0.58),
         }),
         arena: (mode() == LiveMode::Arena).then(arena_build),
-        augments: augments(),
+        augments: if mode() == LiveMode::Arena {
+            augments()
+        } else {
+            Vec::new()
+        },
+        offers: offers(),
         lane_win_rates: MY_TEAM
             .iter()
             .zip(THEIR_TEAM)
@@ -470,24 +475,42 @@ fn arena_build() -> ArenaBuild {
             (3158, 4, 0.063),
             (3006, 4, 0.038),
         ]),
+        skill_order: super::role_build(Role::Middle).skill_order,
     }
 }
 
+/// The champion's best augments. Ids come from the demo augment list
+/// (`demo/content.rs`: eight per rarity from 9000, 9100 and 9200), so names
+/// and icons resolve.
 fn augments() -> Vec<AugmentTier> {
-    let list: [(&str, &str, u8, f64); 6] = [
-        ("Pursuit of Power", "Damage", 1, 0.2447),
-        ("Goliath", "Resilience", 1, 0.2447),
-        ("Overflow", "Damage", 2, 0.1602),
-        ("Dreadbringer", "Resilience", 2, 0.1602),
-        ("Pinball", "Utility", 3, 0.0812),
-        ("Dual Wield", "Damage", 4, 0.0077),
+    let list: [(i64, u8, f64); 8] = [
+        (9000, 1, 0.2447),
+        (9101, 1, 0.1931),
+        (9002, 2, 0.1602),
+        (9203, 2, 0.1102),
+        (9104, 2, 0.0950),
+        (9005, 3, 0.0812),
+        (9206, 3, 0.0420),
+        (9107, 4, 0.0077),
     ];
     list.into_iter()
-        .map(|(name, category, tier, pick_rate)| AugmentTier {
-            name: name.to_owned(),
-            category: category.to_owned(),
+        .map(|(augment_id, tier, pick_rate)| AugmentTier {
+            augment_id,
             tier,
             pick_rate,
+        })
+        .collect()
+}
+
+/// Tiers of three offers on screen, for the overlay scenes. Only demo mode
+/// has these: the game does not report its offers.
+fn offers() -> Vec<OfferTier> {
+    let mayhem = mode() == LiveMode::Aram;
+    [(1, 0.2447), (2, 0.1602), (4, 0.0077)]
+        .into_iter()
+        .map(|(tier, rate)| OfferTier {
+            tier,
+            pick_rate: (!mayhem).then_some(rate),
         })
         .collect()
 }

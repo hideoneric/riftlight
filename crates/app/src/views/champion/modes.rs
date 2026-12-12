@@ -9,6 +9,7 @@ use gpui::{
     AnyElement, Context, Div, IntoElement, Rgba, div, linear_color_stop, linear_gradient,
     prelude::*, px,
 };
+use rl_engine::arena::{ItemGroup, item_group};
 use rl_engine::blitz::{
     ArenaPick, Augment, AugmentMode, ClassicBuild, ClassicRune, MasteryTree, Queue,
 };
@@ -163,15 +164,10 @@ impl ChampionPage {
             let data = ctx.state.static_data.as_deref();
             let (mut prismatic, mut common, mut starting) = (Vec::new(), Vec::new(), Vec::new());
             for pick in &arena.items {
-                let item = data.and_then(|d| d.item(pick.id));
-                let boots = item.is_some_and(|i| i.tags.iter().any(|t| t == "Boots"));
-                let cheap = item.is_some_and(|i| i.gold.total > 0 && i.gold.total < 1000);
-                if (440_000..450_000).contains(&pick.id) {
-                    prismatic.push(pick);
-                } else if boots || cheap {
-                    starting.push(pick);
-                } else {
-                    common.push(pick);
+                match item_group(pick.id, data) {
+                    ItemGroup::Prismatic => prismatic.push(pick),
+                    ItemGroup::Common => common.push(pick),
+                    ItemGroup::Starting => starting.push(pick),
                 }
             }
             let item_grid = |title: &'static str, picks: &[&ArenaPick]| {

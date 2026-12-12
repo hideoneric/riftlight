@@ -635,6 +635,7 @@ fn arena() -> ArenaChampion {
         tier: Some(2),
         augments: picks(&ARENA_AUGMENTS.map(|a| a.0), 4),
         items,
+        teammates: picks(&[50, 89, 25, 12, 117], 5),
         skill_order: vec![1, 2, 3, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2],
     }
 }
