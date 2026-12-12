@@ -186,7 +186,7 @@ client. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full contracts.
 | Champion pages, stats and tier lists | Includes counters, synergies, Arena item and augment statistics, and ARAM Mayhem augment tiers. |
 | League Classic and articles | Mastery and rune calculators work. Articles use Riot's news feed. Guides appear only in demo mode. |
 | Profile and match history | Ranks, LP history, champion pool, post-game summary and match details. |
-| Summoner search | Requires a Riot API key. Failed rank and match requests can look like missing data. |
+| Summoner search | Requires a Riot API key. The profile shows rank and match errors alongside the data that loaded. |
 | Live Game | Player cards, team damage and builds. Arena item tiers appear only in demo mode. |
 | Overlays | Use Borderless or Windowed mode. Lane win rates and jungle routes are missing. Offer overlays are demo only. |
 | Enemy spell cooldowns, ultimate cooldowns and automatic camp detection | Out of scope. Riftlight does not read game memory. |

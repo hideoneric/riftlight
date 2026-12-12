@@ -79,7 +79,7 @@ the Windows demo checks and remaining live tests.
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
 | Post-game summary | Built | LCU end-of-game stats | Live Game shows the summary. Match Details opens once the game appears in history. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
-| Summoner search by Riot ID | Partial | Riot API with your key | Requests ranks and up to 20 matches on the selected platform. Searches run one at a time. Rank and match failures can look like missing data. Search does not request masteries. |
+| Summoner search by Riot ID | Partial | Riot API with your key | Requests ranks and up to 20 matches on the selected platform. Only the latest search updates the profile. Rank and match errors appear alongside the available data. Search does not request masteries. |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
 | Performance analysis (farming, combat, deaths) | Built | Blitz.gg `postmatch_stats` averages per champion, role and rank group | Scores and win probability change per death are estimates; Blitz.gg gives averages only, no percentiles |
@@ -91,7 +91,7 @@ the Windows demo checks and remaining live tests.
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Live Game player cards and team damage | Built | LCU roster, ranks, mastery and history, optional Riot API fallback and Blitz.gg damage stats | Summoner's Rift, ARAM and Arena layouts. Cards show rank, mastery, premades and recent results on the champion. |
-| Live Game build panel | Partial | Champion and role build request | Changing the opponent does not fetch matchup builds. A build can still show the previous rank pool after a settings change. |
+| Live Game build panel | Partial | Champion and role build request | Changing the opponent does not fetch matchup builds. Changing the build tier reloads the selected build. |
 | Live Game banner | Built | LCU gameflow phase | "Return to game" opens Live Game from other pages during a game. |
 | Arena item and augment tiers in Live Game | Partial | Demo fixtures | The live roster does not load the item and augment data used on the Arena champion page. |
 | Loading screen overlay | Partial | Live Game roster | Lane matchup win rates show "--". Click to hide the overlay. |

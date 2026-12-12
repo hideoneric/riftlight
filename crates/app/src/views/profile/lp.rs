@@ -292,7 +292,12 @@ pub fn lp_tab(page: &ProfilePage, profile: &ProfileView, cx: &Context<ProfilePag
             |p, open| p.lp_menu = open,
             |p, i| p.lp_flex = i == 1,
         ));
-    let body = if pts.len() < 2 {
+    let body = if pts.len() < 2 && profile.lookup_errors.ranks.is_some() {
+        div()
+            .p(theme::SPACE_6)
+            .text_color(theme::LOSS)
+            .child("Current rank unavailable.")
+    } else if pts.len() < 2 {
         div()
             .h(px(300.))
             .flex()

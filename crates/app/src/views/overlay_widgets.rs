@@ -1232,7 +1232,7 @@ pub fn next_skill(order: &[Skill], level: u32, ranks: [u32; 4]) -> Option<Skill>
 fn next_skill_for(state: &AppState) -> Option<Skill> {
     let live = state.live_game.as_ref()?;
     let me = roster(state)?.me()?;
-    let view = state.live_build.1.as_ref()?;
+    let view = state.live_build.build.as_ref()?;
     if view.champion_id != me.champion_id {
         return None;
     }

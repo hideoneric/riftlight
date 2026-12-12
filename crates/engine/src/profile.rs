@@ -126,6 +126,17 @@ pub fn is_apex(tier: &str) -> bool {
     )
 }
 
+/// Failed requests within an otherwise successful Riot ID lookup.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LookupErrors {
+    /// League entries failed. Missing ranks do not mean unranked.
+    pub ranks: Option<String>,
+    /// The list of recent match IDs could not be loaded.
+    pub match_list: Option<String>,
+    /// Failed match IDs and their errors, in match list order.
+    pub matches: Vec<(String, String)>,
+}
+
 /// A player's profile with recent games.
 #[derive(Debug, Clone)]
 pub struct ProfileView {
@@ -147,6 +158,8 @@ pub struct ProfileView {
     pub matches: Vec<MatchView>,
     /// Recorded ranked standings, oldest first (see `lp_history`).
     pub lp_history: Vec<LpSnapshot>,
+    /// Failures that left this search result incomplete.
+    pub lookup_errors: LookupErrors,
     /// Client or Riot API.
     pub source: ProfileSource,
 }

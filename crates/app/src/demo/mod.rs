@@ -4,7 +4,7 @@
 //! - [`initial_events`] fills `AppState` at startup with invented data: a
 //!   summoner with ranks and 20 games, a champion select in progress with
 //!   both teams and a build, a live game with players, events and timers,
-//!   a summoner search result and crawler progress.
+//!   and crawler progress.
 //! - [`start_backend`] runs a small stand-in for the engine on its own
 //!   thread. It loads Data Dragon static data from the cache (downloading
 //!   only what is missing, so offline it still works with placeholders),
@@ -909,7 +909,6 @@ pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<Engi
             matches_skipped: 180,
             errors: 3,
         }),
-        EngineEvent::SummonerLookup(Ok(Box::new(profile::searched_profile(&lookup_riot_id())))),
     ]
 }
 
@@ -1088,7 +1087,7 @@ async fn backend(
                     }
                     Command::LoadTierList { role } => send(tier_list(role)),
                     Command::LoadMetaStats(query) => send(stats::meta_stats(query)),
-                    Command::LoadChampionBuild { champion_id, role } => {
+                    Command::LoadChampionBuild { request_id, champion_id, role } => {
                         let mut view = champion_build(champion_id, role);
                         if let (Some(dd), Some(data)) = (&dd, &static_data) {
                             if !details.contains_key(&champion_id)
@@ -1099,7 +1098,7 @@ async fn backend(
                             }
                             view.detail = details.get(&champion_id).cloned();
                         }
-                        send(EngineEvent::ChampionBuild(Box::new(view)));
+                        send(EngineEvent::ChampionBuild { request_id, view: Box::new(view) });
                     }
                     Command::LoadChampionDetail(champion_id) => {
                         if let (Some(dd), Some(data)) = (&dd, &static_data)
@@ -1122,10 +1121,11 @@ async fn backend(
                             });
                         }
                     }
-                    Command::LookupSummoner { riot_id } => {
-                        send(EngineEvent::SummonerLookup(Ok(Box::new(
-                            profile::searched_profile(&riot_id),
-                        ))));
+                    Command::LookupSummoner { request_id, riot_id } => {
+                        send(EngineEvent::SummonerLookup {
+                            request_id,
+                            result: Ok(Box::new(profile::searched_profile(&riot_id))),
+                        });
                     }
                     Command::LoadMatch { game_id, puuid, .. } => {
                         send(EngineEvent::MatchDetail {

@@ -198,31 +198,18 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 
 ### Out-of-order responses
 
-- A late `ChampionBuild` answer for an earlier selection overwrote the newer
-  one, and the page then showed its loading skeleton forever. Fixed with
-  `ChampionState::answers_selection`, which drops answers that do not match
-  the current champion and requested role. Test:
-  `late_build_for_an_earlier_selection_is_ignored`.
-- A stale `SummonerLookup` answer replaced the newer search and was recorded
-  under whatever region was current when it arrived. Fixed inside the app:
-  `AppState` sends one lookup at a time, remembers what it sent, and shows an
-  answer only if it matches the current search and region; otherwise it sends
-  the wanted search. `LookupState::Found` holds the region the lookup used.
-  Test: `lookup_answer_matches_the_wanted_search`. Trade-off: a search typed
-  while another is loading starts only after the first answer.
+- The champion page and Live Game track separate build request IDs and
+  reload their selections on a build tier change. Late answers cannot
+  overwrite either build.
+- Summoner searches can overlap. Only the latest request updates the
+  profile and recent searches. Changing platform restarts a pending
+  search. Rank, match list and individual game failures appear alongside
+  the available profile data with a Retry button.
 
 ## Known bugs and limitations
 
 ### Engine and data
 
-- `EngineEvent::ChampionBuild` identifies the champion and role but leaves
-  out the request ID and build tier. Live Game can show an old build after
-  the player switches between Platinum+ and Master+. The champion page's
-  separate `ChampionPart` requests already include the rank filter.
-- `EngineEvent::SummonerLookup` carries no request id either, which is why
-  the app serializes lookups.
-- If a rank or match list request fails, summoner search logs the error
-  and shows empty data. Failed individual matches disappear from the list.
 - Each camp type shares one timer across both sides of the map.
 - Champ select requests default variants only. The matchup selector changes
   suggestions, but it does not request matchup builds. The Live Game
@@ -268,13 +255,10 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 5. Check tabs, sorting, menus, hovers, Show More and search across pages.
    Repeat the release benchmarks with `rl-bench` on the same machine and
    measure frame time and memory while switching pages.
-6. Add request IDs to `Command::LoadChampionBuild` and
-   `Command::LookupSummoner` and their answers. Remove lookup serialization
-   and report partial search failures.
-7. Add matchup, one-trick and pro builds to champ select using
+6. Add matchup, one-trick and pro builds to champ select using
    `page_builds` with `BuildFilter` and `pro_matches`. Reuse the champion
    page's Arena stats in champ select and Live Game where applicable.
-8. Track camps per side and allow a configurable `TextInput` height.
+7. Track camps per side and allow a configurable `TextInput` height.
 
 ## Decisions already made
 
