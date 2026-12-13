@@ -73,6 +73,28 @@ synthetic `cargo test -p rl-blitz --test decode` cases force the incomplete
 tree and low-share keystone fallback paths. A valid live page alone cannot
 tell us whether the fallback ran.
 
+## Read-only League client check, 2026-12-13
+
+On Windows at `ea11c39`, a temporary `rl-lcu` test found a signed-in,
+idle client with `discover()`. `LcuEvents::connect` opened the WebSocket
+and sent the subscription. The test closed the stream before checking for
+events. All REST requests used GET.
+
+To repeat the check, use `LcuClient::new` with the discovered credentials
+and compare the following results in memory. Keep credentials, player
+details and response bodies out of the logs.
+
+- `gameflow_phase` returned `None`. There was no gameflow session, ready
+  check, champ select session or end-of-game stats block.
+- `current_summoner` returned both identifiers. `current_ranked_stats`,
+  `perk_pages`, `perk_inventory` and `item_sets` for that summoner decoded.
+  The page list was nonempty.
+- For the first entry in `current_match_history(0, 0)`, `game` returned
+  the same match ID and duration. `participant_by_puuid` found the signed-in
+  player and `game_timeline` returned frames.
+
+This checks a past match. A fresh end-of-game summary still needs a game.
+
 ## Local checks and remaining live work
 
 Run `cargo test --workspace --locked` for the offline tests. They cover

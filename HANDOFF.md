@@ -142,7 +142,7 @@ It lists the remaining checks that need Riot credentials or a real game.
 
 | Area | Evidence | Still to check |
 | --- | --- | --- |
-| League client (LCU) | First live run on 2026-11-25, schema checks against 16.21, synthetic payloads and a fake event stream. Tests cover the ban and lock-in request body and the import planner. | Repeat the draft and imports with the merged fixes. The rune page write has no end-to-end test. |
+| League client (LCU) | First live run on 2026-11-25, schema checks against 16.21, synthetic payloads and a fake event stream. A [read-only check](docs/WINDOWS_VERIFICATION.md#read-only-league-client-check-2026-12-13) on 2026-12-13 covered discovery, rune pages, item sets and match history. Tests cover the ban and lock-in request body and the import planner. | Repeat the draft and imports with the merged fixes. The rune page write has no end-to-end test. |
 | Live Client Data API | Synthetic game events and a local HTTP server cover parsing and timers. Timer durations come from the patch 26.1 notes and the League wiki. | Compare events, timers and overlay visibility against a running game. |
 | Windows UI | Demo interactions on every main page, including side buttons and Ctrl+K. PRs #13 and #15 also checked title bar controls, tooltip wrapping and rank placeholders. | Search needs a second click (#16). The post-game demo disagrees with Match Details (#18). Check Credential Manager and repeat on macOS with Keychain. |
 | Data Dragon | The live CDN check passed on 16.23.1. Demo mode loads real images. | Locales other than `en_US`. |
