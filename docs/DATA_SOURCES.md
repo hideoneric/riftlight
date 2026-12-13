@@ -166,10 +166,10 @@ match-v5; account-v1 uses the regional host, with `sea` mapped to `asia`.
 | `GET /riot/account/v1/accounts/by-riot-id/{gameName}/{tagLine}` | Summoner search |
 | `GET /lol/summoner/v4/summoners/by-puuid/{puuid}` | Summoner search |
 | `GET /lol/league/v4/entries/by-puuid/{puuid}` | Summoner search; Match Details of a looked-up player, once per player of the game |
-| `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Summoner search (count 10), crawler (queue 420, count 20, `startTime`) |
-| `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 10), Match Details of a looked-up player, crawler |
+| `GET /lol/match/v5/matches/by-puuid/{puuid}/ids` | Summoner search (count 20), crawler (queue 420, count 20, `startTime`) |
+| `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 20), Match Details of a looked-up player, crawler |
 | `GET /lol/match/v5/matches/{matchId}/timeline` | Match Details of a looked-up player, crawler (current patch only) |
-| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=10` | Summoner search; live game fallback with `count=50` when the LCU has no mastery |
+| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=50` | Live game fallback when the LCU has no mastery |
 | `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select, once per player with a PUUID, when a key is set (mastery level on the card, comfort score) |
 | `GET /lol/spectator/v5/active-games/by-summoner/{puuid}` | Live game player list when the LCU session has none (spectating) |
 | `GET /lol/league/v4/{challenger,grandmaster,master}leagues/by-queue/RANKED_SOLO_5x5` | Crawler seeds |
@@ -193,8 +193,8 @@ Rate limits:
   doubles. Both give up after 3 retries.
 - 30 s request timeout.
 
-What that means in practice with a development key: a summoner search makes
-about 15 requests, so it takes a few seconds. The crawler needs two requests
+A summoner search makes four requests plus one per match, up to 24
+requests in total before retries. The crawler needs two requests
 per new match (match and timeline) and runs one request at a time, so 100
 requests per two minutes limit it to roughly 50 new matches per two minutes.
 A full apex ladder crawl takes many hours.
@@ -202,13 +202,12 @@ A full apex ladder crawl takes many hours.
 Failures:
 
 - 401 and 403 become `Unauthorized` and `Forbidden`. Development keys expire
-  every 24 hours, which shows up this way. The crawler stops; a search shows
-  the error text.
+  every 24 hours. The crawler stops. A search reports the failure.
 - 404 on the account or summoner gives "No player named ..." or "... has no
   League of Legends profile on <platform>".
-- In a search, failures of league entries, masteries, the match id list or
-  single matches are logged and leave that part empty. The UI cannot tell
-  "failed" from "none".
+- Search reports rank and match list failures separately and counts failed
+  individual matches. The profile keeps the data that loaded. Search does
+  not request masteries.
 - In the crawler, a single failed request is counted in
   `CrawlProgress::errors` and skipped. A bad key, a database error or no
   reachable ladder ends the run with an error toast.

@@ -10,7 +10,8 @@
 //! `pool-menu`, `graph-cs`, `graph-gold`, `graph-level`,
 //! `graph-damage-taken`, `graph-team-gold-lead`, `augments` (the augment
 //! tooltip of the summary card). `RIFTLIGHT_DEMO_SCROLL=<px>` shows the
-//! pages scrolled down.
+//! pages scrolled down. On Search, `rank-error`, `match-list-error` and
+//! `match-error` simulate partial lookup failures.
 
 use std::collections::HashMap;
 
@@ -541,6 +542,7 @@ pub fn own_profile() -> ProfileView {
         } else {
             lp_history(90, 3 * 400 + 200 + 63)
         },
+        lookup_errors: Default::default(),
         source: ProfileSource::Client,
     }
 }
@@ -548,7 +550,7 @@ pub fn own_profile() -> ProfileView {
 /// The looked-up player's profile (`riot_id` gives the name).
 pub fn searched_profile(riot_id: &str) -> ProfileView {
     let (name, tag) = riot_id.split_once('#').unwrap_or((riot_id, "EUW"));
-    ProfileView {
+    let mut profile = ProfileView {
         puuid: SEARCHED_PUUID.to_owned(),
         game_name: name.to_owned(),
         tag_line: tag.to_owned(),
@@ -560,8 +562,24 @@ pub fn searched_profile(riot_id: &str) -> ProfileView {
             .map(|i| game(i, SEARCHED_BASE, SEARCHED_PUUID, name, tag))
             .collect(),
         lp_history: Vec::new(),
+        lookup_errors: Default::default(),
         source: ProfileSource::RiotApi,
+    };
+    if has_state("rank-error") {
+        profile.ranks.clear();
+        profile.lookup_errors.ranks = Some("Rank request failed.".into());
     }
+    if has_state("match-list-error") {
+        profile.matches.clear();
+        profile.lookup_errors.match_list = Some("Match list request failed.".into());
+    } else if has_state("match-error") {
+        let missing = profile.matches.remove(1);
+        profile.lookup_errors.matches.push((
+            format!("{PLATFORM}_{}", missing.game_id),
+            "Match request failed.".into(),
+        ));
+    }
+    profile
 }
 
 /// The game the `match_detail*` start pages open, by `RIFTLIGHT_DEMO_MATCH`.

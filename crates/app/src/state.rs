@@ -90,8 +90,8 @@ pub enum LookupState {
     /// Nothing searched yet.
     #[default]
     Idle,
-    /// Waiting for the engine; holds the Riot ID searched for.
-    Loading(String),
+    /// Only this request may replace the displayed search.
+    Loading { request_id: u64, platform: Platform },
     /// The player was found on the platform.
     Found(Box<ProfileView>),
     /// The lookup failed; holds the error text.
@@ -103,20 +103,16 @@ pub enum LookupState {
 pub struct ChampionState {
     /// Champion key and role last requested, `None` before the first.
     pub selected: Option<(i64, Option<Role>)>,
-    /// True between the request and the engine's answer.
-    pub loading: bool,
+    /// The only request that can supply this build.
+    pending: Option<u64>,
     /// Data for the selected champion, once loaded.
     pub build: Option<Box<ChampionBuildView>>,
 }
 
 impl ChampionState {
-    /// True when `view` answers the current selection: same champion, and
-    /// the same role when one was requested. The engine answers requests in
-    /// any order, so an answer to an earlier selection can arrive last.
-    fn answers_selection(&self, view: &ChampionBuildView) -> bool {
-        self.selected.is_some_and(|(champion_id, role)| {
-            view.champion_id == champion_id && role.is_none_or(|r| view.role == Some(r))
-        })
+    /// True between the request and the engine's answer.
+    pub fn loading(&self) -> bool {
+        self.pending.is_some()
     }
 }
 
@@ -199,10 +195,6 @@ pub enum MetaState {
 
 type ImageKey = (ImageKind, String);
 
-/// The Live Game page's build: the requested champion and role, and the
-/// answer once it arrives.
-pub type LiveBuild = (Option<(i64, Option<Role>)>, Option<Box<ChampionBuildView>>);
-
 /// Overlay window state that lives only while the app runs.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OverlayUi {
@@ -281,7 +273,7 @@ pub struct AppState {
     /// Build panel of the Live Game page: the champion and role last
     /// requested and its answer. Kept apart from `champion` so the Live
     /// Game page does not change the Champions page's selection.
-    pub live_build: LiveBuild,
+    pub live_build: ChampionState,
     /// Overlay window state that is not saved.
     pub overlay_ui: OverlayUi,
     /// Data Dragon static data, once loaded.
@@ -293,11 +285,8 @@ pub struct AppState {
     pub lookup: LookupState,
     /// The last Riot ID searched for (for Retry).
     pub last_lookup: String,
-    /// Riot ID and platform of the lookup the engine is working on. Its
-    /// answer does not say which request it belongs to and lookups finish
-    /// in any order, so only one is sent at a time (see
-    /// [`AppState::lookup_summoner`]).
-    lookup_sent: Option<(String, Platform)>,
+    // Shared across searches and both build panels.
+    next_request_id: u64,
     /// Champion page selection and data.
     pub champion: ChampionState,
     /// Champion page parts by request, as loaded (see
@@ -363,13 +352,13 @@ impl AppState {
             end_of_game: None,
             live_game: None,
             live_roster: None,
-            live_build: (None, None),
+            live_build: ChampionState::default(),
             overlay_ui: OverlayUi::default(),
             static_data: None,
             crawler: None,
             lookup: LookupState::Idle,
             last_lookup: String::new(),
-            lookup_sent: None,
+            next_request_id: 0,
             champion: ChampionState::default(),
             champion_parts: HashMap::new(),
             requested_parts: RefCell::new(HashSet::new()),
@@ -521,21 +510,8 @@ impl AppState {
             }
             // Handled above.
             EngineEvent::CrawlerProgress(_) | EngineEvent::LiveGame(_) => {}
-            EngineEvent::SummonerLookup(result) => {
-                let sent = self.lookup_sent.take();
-                match lookup_answer(&self.lookup, sent, self.settings.platform) {
-                    LookupAnswer::Show(platform) => {
-                        self.lookup = match result {
-                            Ok(profile) => {
-                                self.remember_profile(&profile, platform);
-                                LookupState::Found(profile)
-                            }
-                            Err(e) => LookupState::Failed(e),
-                        };
-                    }
-                    LookupAnswer::SendWanted => self.send_lookup(),
-                    LookupAnswer::Drop => {}
-                }
+            EngineEvent::SummonerLookup { request_id, result } => {
+                self.finish_lookup(request_id, result)
             }
             EngineEvent::ChampionDetail {
                 champion_id,
@@ -543,17 +519,7 @@ impl AppState {
             } => {
                 self.champion_details.insert(champion_id, detail);
             }
-            EngineEvent::ChampionBuild(view) => {
-                if self.live_build.0.is_some_and(|(champion_id, role)| {
-                    view.champion_id == champion_id && role.is_none_or(|r| view.role == Some(r))
-                }) {
-                    self.live_build.1 = Some(view.clone());
-                }
-                if self.champion.answers_selection(&view) {
-                    self.champion.loading = false;
-                    self.champion.build = Some(view);
-                }
-            }
+            EngineEvent::ChampionBuild { request_id, view } => self.finish_build(request_id, view),
             EngineEvent::TierList {
                 role,
                 patch,
@@ -587,17 +553,7 @@ impl AppState {
                 };
                 self.champion_parts.insert(request, part);
             }
-            EngineEvent::Settings(settings) => {
-                // Champion page parts depend on the build source and rank
-                // pool; load them again after either changes.
-                if settings.build_source != self.settings.build_source
-                    || settings.blitz_build_tier != self.settings.blitz_build_tier
-                {
-                    self.champion_parts.clear();
-                    self.requested_parts.borrow_mut().clear();
-                }
-                self.settings = *settings;
-            }
+            EngineEvent::Settings(settings) => self.apply_settings(*settings),
             EngineEvent::Notification(note) => self.push_toast(note.level, note.message),
             EngineEvent::Content(response) => self.content.apply(response),
         }
@@ -755,10 +711,7 @@ impl AppState {
         self.recent_champions.retain(|&id| id != champion_id);
         self.recent_champions.insert(0, champion_id);
         self.recent_champions.truncate(MAX_RECENT);
-        self.champion.selected = Some((champion_id, role));
-        self.champion.loading = true;
-        self.commands
-            .send(Command::LoadChampionBuild { champion_id, role });
+        self.champion = self.request_build(champion_id, role);
         self.navigate(Page::Champion(tab), cx);
         cx.notify();
     }
@@ -781,13 +734,36 @@ impl AppState {
         role: Option<Role>,
         cx: &mut Context<Self>,
     ) {
-        if self.live_build.0 == Some((champion_id, role)) {
+        if self.live_build.selected == Some((champion_id, role)) {
             return;
         }
-        self.live_build = (Some((champion_id, role)), None);
-        self.commands
-            .send(Command::LoadChampionBuild { champion_id, role });
+        self.live_build = self.request_build(champion_id, role);
         cx.notify();
+    }
+
+    fn request_build(&mut self, champion_id: i64, role: Option<Role>) -> ChampionState {
+        self.next_request_id += 1;
+        let request_id = self.next_request_id;
+        self.commands.send(Command::LoadChampionBuild {
+            request_id,
+            champion_id,
+            role,
+        });
+        ChampionState {
+            selected: Some((champion_id, role)),
+            pending: Some(request_id),
+            build: None,
+        }
+    }
+
+    fn finish_build(&mut self, request_id: u64, view: Box<ChampionBuildView>) {
+        for panel in [&mut self.champion, &mut self.live_build] {
+            if panel.pending == Some(request_id) {
+                panel.pending = None;
+                panel.build = Some(view);
+                break;
+            }
+        }
     }
 
     /// Removes a champion from the recent searches.
@@ -802,13 +778,7 @@ impl AppState {
         if riot_id.is_empty() {
             return;
         }
-        self.lookup = LookupState::Loading(riot_id.to_owned());
-        self.last_lookup = riot_id.to_owned();
-        // With a lookup in flight, this one is sent when that answer
-        // arrives (see the `SummonerLookup` arm of `apply`).
-        if self.lookup_sent.is_none() {
-            self.send_lookup();
-        }
+        self.send_lookup(riot_id.to_owned());
         cx.notify();
     }
 
@@ -877,16 +847,38 @@ impl AppState {
         self.recent_profiles.truncate(MAX_RECENT);
     }
 
-    /// Sends the lookup in `LookupState::Loading` with the current platform.
-    /// Settings changes go to the engine on the same channel first, so the
-    /// engine uses this platform too.
-    fn send_lookup(&mut self) {
-        let LookupState::Loading(riot_id) = &self.lookup else {
+    fn send_lookup(&mut self, riot_id: String) {
+        self.next_request_id += 1;
+        let request_id = self.next_request_id;
+        self.last_lookup = riot_id.clone();
+        self.lookup = LookupState::Loading {
+            request_id,
+            platform: self.settings.platform,
+        };
+        self.commands.send(Command::LookupSummoner {
+            request_id,
+            riot_id,
+        });
+    }
+
+    fn finish_lookup(&mut self, request_id: u64, result: Result<Box<ProfileView>, String>) {
+        let LookupState::Loading {
+            request_id: pending,
+            platform,
+        } = self.lookup
+        else {
             return;
         };
-        let riot_id = riot_id.clone();
-        self.lookup_sent = Some((riot_id.clone(), self.settings.platform));
-        self.commands.send(Command::LookupSummoner { riot_id });
+        if pending != request_id {
+            return;
+        }
+        self.lookup = match result {
+            Ok(profile) => {
+                self.remember_profile(&profile, platform);
+                LookupState::Found(profile)
+            }
+            Err(error) => LookupState::Failed(error),
+        };
     }
 
     /// Requests a stats table or tier list unless it is loaded or loading.
@@ -934,10 +926,37 @@ impl AppState {
         if settings == self.settings {
             return;
         }
-        self.settings = settings.clone();
-        self.commands
-            .send(Command::UpdateSettings(Box::new(settings)));
+        self.send_settings(settings);
         cx.notify();
+    }
+
+    fn send_settings(&mut self, settings: Settings) {
+        // The actor must see the settings before any replacement requests.
+        self.commands
+            .send(Command::UpdateSettings(Box::new(settings.clone())));
+        self.apply_settings(settings);
+    }
+
+    fn apply_settings(&mut self, settings: Settings) {
+        let old = std::mem::replace(&mut self.settings, settings);
+        if old.build_source != self.settings.build_source
+            || old.blitz_build_tier != self.settings.blitz_build_tier
+            || old.blitz_url() != self.settings.blitz_url()
+        {
+            self.champion_parts.clear();
+            self.requested_parts.borrow_mut().clear();
+            if let Some((id, role)) = self.champion.selected {
+                self.champion = self.request_build(id, role);
+            }
+            if let Some((id, role)) = self.live_build.selected {
+                self.live_build = self.request_build(id, role);
+            }
+        }
+        if old.platform != self.settings.platform
+            && matches!(self.lookup, LookupState::Loading { .. })
+        {
+            self.send_lookup(self.last_lookup.clone());
+        }
     }
 
     // ------------------------------------------------------------ toasts
@@ -1187,37 +1206,6 @@ impl AppState {
     }
 }
 
-/// What to do with a `SummonerLookup` answer.
-#[derive(Debug, PartialEq)]
-enum LookupAnswer {
-    /// Show it; the player was looked up on this platform.
-    Show(Platform),
-    /// It answers an older search: drop it and send the wanted one.
-    SendWanted,
-    /// Nothing wants it.
-    Drop,
-}
-
-/// Decides what to do with a lookup answer. `sent` is the request it
-/// answers, `None` for an answer nobody asked for (demo startup data).
-fn lookup_answer(
-    lookup: &LookupState,
-    sent: Option<(String, Platform)>,
-    platform: Platform,
-) -> LookupAnswer {
-    match (lookup, sent) {
-        (LookupState::Loading(wanted), Some((riot_id, sent_platform))) => {
-            if *wanted == riot_id && sent_platform == platform {
-                LookupAnswer::Show(sent_platform)
-            } else {
-                LookupAnswer::SendWanted
-            }
-        }
-        (LookupState::Loading(_), None) => LookupAnswer::Drop,
-        (_, sent) => LookupAnswer::Show(sent.map_or(platform, |(_, p)| p)),
-    }
-}
-
 /// Emitted by [`AppState`] instead of a notify when only `crawler` changed.
 /// Views that show crawler progress subscribe to it.
 #[derive(Debug, Clone, Copy)]
@@ -1325,58 +1313,126 @@ mod tests {
         }
     }
 
-    #[test]
-    fn late_build_for_an_earlier_selection_is_ignored() {
-        let champion = ChampionState {
-            selected: Some((222, None)),
-            loading: true,
-            build: None,
-        };
-        // Ahri (103) was opened first; its answer arrives after Jinx's.
-        assert!(!champion.answers_selection(&view(103, Some(Role::Middle))));
-        assert!(champion.answers_selection(&view(222, Some(Role::Bottom))));
+    fn test_state() -> (AppState, async_channel::Receiver<Command>) {
+        let (sender, rx) = async_channel::unbounded();
+        (
+            AppState::new(Settings::default(), Commands::new(sender), Vec::new()),
+            rx,
+        )
+    }
 
-        let champion = ChampionState {
-            selected: Some((103, Some(Role::Middle))),
-            ..champion
+    fn build_id(rx: &async_channel::Receiver<Command>) -> u64 {
+        let Command::LoadChampionBuild {
+            request_id,
+            champion_id: 103,
+            role: None,
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("expected an automatic role build for Ahri");
         };
-        // A late answer to `(103, None)` that resolved to another role.
-        assert!(!champion.answers_selection(&view(103, Some(Role::Top))));
-        assert!(champion.answers_selection(&view(103, Some(Role::Middle))));
-
-        let nothing = ChampionState::default();
-        assert!(!nothing.answers_selection(&view(103, None)));
+        request_id
     }
 
     #[test]
-    fn lookup_answer_matches_the_wanted_search() {
-        let loading = |id: &str| LookupState::Loading(id.to_owned());
-        let sent = |id: &str, p| Some((id.to_owned(), p));
-        let euw = Platform::Euw1;
-        let na = Platform::Na1;
+    fn late_auto_role_build_cannot_replace_a_new_selection() {
+        let (mut state, rx) = test_state();
+        state.champion = state.request_build(103, None);
+        let old = build_id(&rx);
+        state.champion = state.request_build(103, Some(Role::Middle));
+        let current = state.champion.pending.unwrap();
+        state.finish_build(old, Box::new(view(103, Some(Role::Middle))));
+        assert!(state.champion.loading());
+        state.finish_build(current, Box::new(view(103, Some(Role::Middle))));
+        state.finish_build(old, Box::new(view(103, Some(Role::Top))));
+        assert_eq!(state.champion.build.unwrap().role, Some(Role::Middle));
+    }
 
-        assert_eq!(
-            lookup_answer(&loading("B#2"), sent("B#2", euw), euw),
-            LookupAnswer::Show(euw)
+    #[test]
+    fn tier_change_replaces_loaded_and_pending_builds_independently() {
+        let (mut state, rx) = test_state();
+        state.champion = state.request_build(103, None);
+        state.live_build = state.request_build(103, None);
+        let old_page = build_id(&rx);
+        let old_live = build_id(&rx);
+        let build = || Box::new(view(103, Some(Role::Middle)));
+        state.finish_build(old_page, build());
+        assert!(state.live_build.loading());
+
+        let mut settings = state.settings.clone();
+        settings.blitz_build_tier = rl_engine::BlitzBuildTier::Pro;
+        state.send_settings(settings.clone());
+        assert!(matches!(rx.try_recv(), Ok(Command::UpdateSettings(_))));
+        let page = build_id(&rx);
+        let live = build_id(&rx);
+        state.apply_settings(settings);
+        assert!(
+            rx.is_empty(),
+            "the settings confirmation must not reload twice"
         );
-        // The user searched again while "A#1" was in flight.
-        assert_eq!(
-            lookup_answer(&loading("B#2"), sent("A#1", euw), euw),
-            LookupAnswer::SendWanted
-        );
-        // The region changed while the lookup was in flight.
-        assert_eq!(
-            lookup_answer(&loading("A#1"), sent("A#1", euw), na),
-            LookupAnswer::SendWanted
-        );
-        // Demo startup data: shown under the current region.
-        assert_eq!(
-            lookup_answer(&LookupState::Idle, None, na),
-            LookupAnswer::Show(na)
-        );
-        assert_eq!(
-            lookup_answer(&loading("A#1"), None, euw),
-            LookupAnswer::Drop
-        );
+        assert!(state.champion.build.is_none() && state.live_build.build.is_none());
+
+        state.finish_build(old_live, build());
+        assert!(state.champion.loading() && state.live_build.loading());
+        state.finish_build(live, build());
+        assert!(state.champion.loading());
+        assert!(!state.live_build.loading());
+        state.finish_build(page, build());
+        state.finish_build(old_live, Box::new(view(103, Some(Role::Top))));
+        for panel in [&state.champion, &state.live_build] {
+            assert_eq!(panel.build.as_ref().unwrap().role, Some(Role::Middle));
+        }
+    }
+
+    fn lookup_id(rx: &async_channel::Receiver<Command>, expected: &str) -> u64 {
+        let Command::LookupSummoner {
+            request_id,
+            riot_id,
+        } = rx.try_recv().unwrap()
+        else {
+            panic!("expected a lookup");
+        };
+        assert_eq!(riot_id, expected);
+        request_id
+    }
+
+    #[test]
+    fn overlapping_searches_and_retries_only_accept_the_latest_answer() {
+        let (mut state, rx) = test_state();
+        state.send_lookup("A#1".into());
+        state.send_lookup("B#2".into());
+        state.send_lookup("A#1".into());
+        let first = lookup_id(&rx, "A#1");
+        let second = lookup_id(&rx, "B#2");
+        let latest = lookup_id(&rx, "A#1");
+        let found = |id| Ok(Box::new(crate::demo::profile::searched_profile(id)));
+        state.finish_lookup(first, Err("stale".into()));
+        state.finish_lookup(second, found("B#2"));
+        assert!(matches!(state.lookup, LookupState::Loading { .. }));
+        assert!(state.recent_profiles.is_empty());
+
+        state.finish_lookup(latest, found("A#1"));
+        state.finish_lookup(second, Err("late".into()));
+        state.finish_lookup(first, found("Stale#1"));
+        assert!(matches!(&state.lookup, LookupState::Found(p) if p.riot_id() == "A#1"));
+        assert_eq!(state.recent_profiles.len(), 1);
+        assert_eq!(state.recent_profiles[0].riot_id, "A#1");
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn changing_platform_restarts_a_pending_lookup_before_the_old_answer() {
+        let (mut state, rx) = test_state();
+        state.send_lookup("A#1".into());
+        let old = lookup_id(&rx, "A#1");
+        let mut settings = state.settings.clone();
+        settings.platform = Platform::Euw1;
+        state.send_settings(settings);
+        assert!(matches!(rx.try_recv(), Ok(Command::UpdateSettings(_))));
+        let new = lookup_id(&rx, "A#1");
+        let profile = || Ok(Box::new(crate::demo::profile::searched_profile("A#1")));
+        state.finish_lookup(old, profile());
+        assert!(state.recent_profiles.is_empty());
+        state.finish_lookup(new, profile());
+        assert_eq!(state.recent_profiles[0].platform, Platform::Euw1);
     }
 }

@@ -171,7 +171,14 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                 .pt(px(20.))
                 .pb(px(22.))
                 .child(card_title("Ranked Solo"))
-                .child(standing),
+                .child(if profile.lookup_errors.ranks.is_some() {
+                    div()
+                        .text_size(theme::META)
+                        .text_color(theme::LOSS)
+                        .child("Rank unavailable")
+                } else {
+                    standing
+                }),
         )
         .child(divider().bg(theme::SHADE6))
         .child(
@@ -217,6 +224,9 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
 /// of ARAM Mayhem, ARAM and Arena.
 pub fn queues(profile: &ProfileView) -> Div {
     let record = |ids: &[i64]| {
+        if super::matches_unavailable(profile) {
+            return "Unavailable".to_owned();
+        }
         let t = totals(
             profile.matches.iter().filter(|m| ids.contains(&m.queue_id)),
             &profile.puuid,
@@ -224,7 +234,9 @@ pub fn queues(profile: &ProfileView) -> Div {
         format!("{}W - {}L", t.wins, t.losses)
     };
     let flex = profile.rank("RANKED_FLEX_SR").cloned().unwrap_or_default();
-    let flex_text = if flex.is_ranked() {
+    let flex_text = if profile.lookup_errors.ranks.is_some() {
+        "Unavailable".to_owned()
+    } else if flex.is_ranked() {
         format!("{} {} LP", rank_name(&flex), flex.league_points)
     } else {
         "Unranked".to_owned()

@@ -56,8 +56,8 @@ use crate::planner::{
     resolve_role, validate_rune_page,
 };
 use crate::profile::{
-    Benchmark, BenchmarkKey, MatchDetailView, MatchTimeline, MatchView, ProfileSource, ProfileView,
-    QueueRank, match_from_lcu, match_from_v5,
+    Benchmark, BenchmarkKey, LookupErrors, MatchDetailView, MatchTimeline, MatchView,
+    ProfileSource, ProfileView, QueueRank, match_from_lcu, match_from_v5,
 };
 use crate::settings::{BuildSource, Settings};
 
@@ -1063,12 +1063,15 @@ async fn lookup_summoner(
         api.league_entries_by_puuid(&account.puuid),
         api.match_ids_by_puuid(&account.puuid, query),
     );
+    let mut lookup_errors = LookupErrors::default();
     let league_entries = entries.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "lookup: league entries failed");
+        lookup_errors.ranks = Some(e.to_string());
         Vec::new()
     });
     let ids = ids.unwrap_or_else(|e| {
         tracing::warn!(error = %e, "lookup: match ids failed");
+        lookup_errors.match_list = Some(e.to_string());
         Vec::new()
     });
     let matches = futures::future::join_all(
@@ -1078,11 +1081,15 @@ async fn lookup_summoner(
     )
     .await
     .into_iter()
-    .filter_map(|r| {
-        r.map_err(|e| tracing::warn!(error = %e, "lookup: match failed"))
-            .ok()
+    .zip(ids)
+    .filter_map(|(result, id)| match result {
+        Ok(game) => Some(match_from_v5(&game)),
+        Err(e) => {
+            tracing::warn!(error = %e, "lookup: match failed");
+            lookup_errors.matches.push((id, e.to_string()));
+            None
+        }
     })
-    .map(|m| match_from_v5(&m))
     .collect();
     Ok(ProfileView {
         puuid: account.puuid.clone(),
@@ -1094,6 +1101,7 @@ async fn lookup_summoner(
         ranks: QueueRank::from_entries(&league_entries),
         matches,
         lp_history: Vec::new(),
+        lookup_errors,
         source: ProfileSource::RiotApi,
     })
 }
@@ -1282,7 +1290,10 @@ enum Internal {
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
     OwnGames(std::result::Result<Vec<MatchView>, String>),
-    LookedUp(std::result::Result<Box<ProfileView>, String>),
+    LookedUp {
+        request_id: u64,
+        result: std::result::Result<Box<ProfileView>, String>,
+    },
 }
 
 /// An ally's champion and role, and the local player's role.
@@ -1347,6 +1358,8 @@ struct Actor {
     crawler: Option<CancellationToken>,
     auto_crawl_done: bool,
 
+    /// Only the latest search may update LP history.
+    latest_lookup: Option<u64>,
     /// Recorded ranked standings by PUUID.
     lp_history: LpHistory,
     /// The logged-in summoner's ranks, from the last ranked stats.
@@ -1412,6 +1425,7 @@ impl Actor {
             riot: None,
             crawler: None,
             auto_crawl_done: false,
+            latest_lookup: None,
             lp_history: LpHistory::default(),
             own_ranks: Vec::new(),
             own_games: None,
@@ -1532,10 +1546,15 @@ impl Actor {
             }
             Command::ImportNow => self.import_now(),
             Command::UpdateSettings(settings) => self.update_settings(*settings),
-            Command::LookupSummoner { riot_id } => self.lookup(&riot_id),
-            Command::LoadChampionBuild { champion_id, role } => {
-                self.load_champion_build(champion_id, role)
-            }
+            Command::LookupSummoner {
+                request_id,
+                riot_id,
+            } => self.lookup(request_id, &riot_id),
+            Command::LoadChampionBuild {
+                request_id,
+                champion_id,
+                role,
+            } => self.load_champion_build(request_id, champion_id, role),
             Command::LoadChampionPart(request) => self.load_champion_part(request),
             Command::LoadChampionDetail(champion_id) => self.load_champion_detail(champion_id),
             Command::LoadTierList { role } => self.load_tier_list(role),
@@ -1924,6 +1943,7 @@ impl Actor {
             ranks: self.own_ranks.clone(),
             matches,
             lp_history,
+            lookup_errors: LookupErrors::default(),
             source: ProfileSource::Client,
         })));
     }
@@ -2848,13 +2868,20 @@ impl Actor {
                     self.emit_profile();
                 }
             }
-            Internal::LookedUp(Ok(mut profile)) => {
-                self.record_lp(&profile.puuid, &profile.ranks);
-                profile.lp_history = self.lp_history.of(&profile.puuid);
-                assign_lp_changes(&mut profile.matches, &profile.lp_history);
-                self.events.send(EngineEvent::SummonerLookup(Ok(profile)));
+            Internal::LookedUp {
+                request_id,
+                mut result,
+            } => {
+                if self.latest_lookup == Some(request_id)
+                    && let Ok(profile) = &mut result
+                {
+                    self.record_lp(&profile.puuid, &profile.ranks);
+                    profile.lp_history = self.lp_history.of(&profile.puuid);
+                    assign_lp_changes(&mut profile.matches, &profile.lp_history);
+                }
+                self.events
+                    .send(EngineEvent::SummonerLookup { request_id, result });
             }
-            Internal::LookedUp(Err(e)) => self.events.send(EngineEvent::SummonerLookup(Err(e))),
             Internal::Player { puuid, name, rank } => {
                 if let Some(name) = name {
                     self.players.names.insert(puuid.clone(), name);
@@ -3011,20 +3038,25 @@ impl Actor {
         Ok(api)
     }
 
-    fn lookup(&mut self, text: &str) {
+    fn lookup(&mut self, request_id: u64, text: &str) {
+        self.latest_lookup = Some(request_id);
+        let failed = |error| EngineEvent::SummonerLookup {
+            request_id,
+            result: Err(error),
+        };
         let Some((name, tag)) = parse_riot_id(text) else {
-            return self.events.send(EngineEvent::SummonerLookup(Err(
-                "Enter a Riot ID like Name#TAG.".into(),
-            )));
+            return self
+                .events
+                .send(failed("Enter a Riot ID like Name#TAG.".into()));
         };
         let api = match self.riot_api() {
             Ok(api) => api,
-            Err(e) => return self.events.send(EngineEvent::SummonerLookup(Err(e))),
+            Err(e) => return self.events.send(failed(e)),
         };
         let tx = self.internal.clone();
         self.spawn(async move {
             let result = lookup_summoner(api, name, tag).await.map(Box::new);
-            Self::send_internal(&tx, Internal::LookedUp(result));
+            Self::send_internal(&tx, Internal::LookedUp { request_id, result });
         });
     }
 
@@ -3096,7 +3128,7 @@ impl Actor {
 
     // ------------------------------------------------------------ champion pages
 
-    fn load_champion_build(&mut self, champion_id: i64, role: Option<Role>) {
+    fn load_champion_build(&mut self, request_id: u64, champion_id: i64, role: Option<Role>) {
         let req = self.build_request(champion_id, role);
         let detail_source = match (&self.ddragon, &self.static_data, &req.champion_key) {
             (Some(dd), Some(data), Some(key)) => {
@@ -3107,7 +3139,10 @@ impl Actor {
         let events = self.events.clone();
         self.spawn(async move {
             let view = champion_page(req, detail_source).await;
-            events.send(EngineEvent::ChampionBuild(Box::new(view)));
+            events.send(EngineEvent::ChampionBuild {
+                request_id,
+                view: Box::new(view),
+            });
         });
     }
 
@@ -3244,6 +3279,95 @@ mod tests {
         assert_eq!(parse_riot_id("NoTag"), None);
         assert_eq!(parse_riot_id("#TAG"), None);
         assert_eq!(parse_riot_id("Name#"), None);
+    }
+
+    // The rank and match list requests run concurrently. Route by path,
+    // so the test does not depend on which request reaches the server first.
+    async fn lookup_fixture(entries: &'static str, ids: &'static str) -> ProfileView {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut lines = BufReader::new(&mut socket).lines();
+                let request = lines.next_line().await.unwrap().unwrap();
+                while lines
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .is_some_and(|s| !s.is_empty())
+                {}
+                let path = request.split_whitespace().nth(1).unwrap();
+                let body = if path.starts_with("/riot/account/") {
+                    r#"{"puuid":"player"}"#
+                } else if path.starts_with("/lol/summoner/") {
+                    r#"{"summonerLevel":42}"#
+                } else if path.starts_with("/lol/league/") {
+                    entries
+                } else if path.contains("/by-puuid/player/ids") {
+                    ids
+                } else if path.ends_with("/EUW1_2") {
+                    r#"{"metadata":{"matchId":"EUW1_2"},"info":{"gameId":2,"gameCreation":0,
+                        "gameDuration":1000,"gameStartTimestamp":0,"gameVersion":"16.1",
+                        "gameMode":"CLASSIC","gameType":"MATCHED_GAME","queueId":420,
+                        "mapId":11,"platformId":"EUW1","participants":[],"teams":[]}}"#
+                } else {
+                    ""
+                };
+                let status = if body.is_empty() {
+                    "404 Not Found"
+                } else {
+                    "200 OK"
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let api = RiotApi::new("test", Platform::Euw1)
+            .unwrap()
+            .with_base_url(base.parse().unwrap());
+        let profile = lookup_summoner(api, "Player".into(), "TAG".into())
+            .await
+            .unwrap();
+        server.abort();
+        profile
+    }
+
+    #[tokio::test]
+    async fn lookup_keeps_successful_games_and_reports_rank_and_individual_failures() {
+        let profile = lookup_fixture("", r#"["EUW1_3","EUW1_2","EUW1_1"]"#).await;
+        assert_eq!(profile.level, 42);
+        assert!(profile.lookup_errors.ranks.is_some());
+        assert!(profile.lookup_errors.match_list.is_none());
+        assert_eq!(profile.matches.len(), 1);
+        assert_eq!(profile.matches[0].game_id, 2);
+        let failed: Vec<_> = profile
+            .lookup_errors
+            .matches
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect();
+        assert_eq!(failed, ["EUW1_3", "EUW1_1"]);
+    }
+
+    #[tokio::test]
+    async fn lookup_distinguishes_a_failed_match_list_from_an_empty_one() {
+        let profile =
+            lookup_fixture(r#"[{"queueType":"RANKED_SOLO_5x5","tier":"GOLD"}]"#, "").await;
+        assert_eq!(profile.ranks[0].tier, "GOLD");
+        assert!(profile.lookup_errors.ranks.is_none());
+        assert!(profile.lookup_errors.match_list.is_some());
+        assert!(profile.lookup_errors.matches.is_empty());
+
+        let empty = lookup_fixture("[]", "[]").await;
+        assert!(empty.matches.is_empty() && empty.ranks.is_empty());
+        assert_eq!(empty.lookup_errors, LookupErrors::default());
     }
 
     #[test]

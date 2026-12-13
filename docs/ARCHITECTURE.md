@@ -268,9 +268,9 @@ every caller and this document.
   `league_entries(queue, tier, division, page)`,
   `match_ids_by_puuid(puuid, MatchQuery { queue, start, count, start_time, .. })`,
   `match_by_id`, `timeline_by_id`, `active_game_by_puuid`,
-  `top_masteries_by_puuid(puuid, count)`. `account_by_puuid`,
-  `league_entries`, `active_game_by_puuid` and `top_masteries_by_puuid`
-  have no caller yet.
+  `top_masteries_by_puuid(puuid, count)`. Champion select and Live Game
+  request masteries. Summoner search requests ranks and matches.
+  `account_by_puuid` and `league_entries` have no caller yet.
 - `dto` module: match-v5 `MatchDto`, `InfoDto`, `ParticipantDto` (including
   `perks`, `item0..6`, `summoner1Id/2Id`, `teamPosition`), `TimelineDto` with
   `ITEM_PURCHASED`, `ITEM_UNDO`, `ITEM_SOLD`, `SKILL_LEVEL_UP` events.
@@ -504,7 +504,9 @@ every caller and this document.
   `QueueRank` and `MatchDetailView` (a game with its timeline and the
   players' ranks). The logged-in player's games come from the LCU (match
   history, then `game(id)` per entry), a looked-up player's from match-v5.
-  Both convert to the same view models.
+  Both convert to the same view models. `ProfileView.lookup_errors` holds
+  separate errors for ranks and the match list, plus each failed match ID
+  and its error. Successful empty responses leave these fields empty.
 - `lp_history` module: `LpSnapshot` and the store in
   `<config>/lp_history.json` (`Paths::lp_history_file`). No API reports LP
   history, so the engine saves a snapshot whenever a player's ranked
@@ -552,14 +554,16 @@ every caller and this document.
   - `ImportNow`: import the build for the current pick, even when it is
     only hovered or auto-import is off.
   - `UpdateSettings(Box<Settings>)`: replace and save the settings.
-  - `LookupSummoner { riot_id }`: Riot API lookup of `Name#TAG`.
+  - `LookupSummoner { request_id, riot_id }` searches for `Name#TAG` on
+    the current platform. Each search or retry gets a fresh `u64` ID.
   - `LoadMatch { platform, game_id, puuid }`: one game's details, the
     timeline and every player's rank. The LCU answers for the logged-in
     player, the Riot API for others.
   - `LoadBenchmark(BenchmarkKey)`: Blitz.gg averages for a champion, role,
     queue and rank group.
-  - `LoadChampionBuild { champion_id, role }`: Champions page data;
-    `role: None` uses the most popular or most played role.
+  - `LoadChampionBuild { request_id, champion_id, role }` requests a build
+    for the champion page or Live Game. The two pages share a sequence of
+    unique `u64` IDs. `role: None` uses the most popular or most played role.
   - `LoadChampionPart(PartRequest)`: one block of the champion page.
     `PartRequest { champion_id, role, rank, key: PartKey }`; `rank` is the
     page's `RankFilter` (stats, builds, matchups, synergies and item
@@ -635,13 +639,16 @@ every caller and this document.
   - `Content(ContentResponse)`: the answer to `LoadContent`, one variant per
     request kind, each holding `Result<Arc<T>, String>` (images and
     thumbnails hold `Option<PathBuf>`). See `rl_engine::content`.
-  - `SummonerLookup(Result<Box<ProfileView>, String>)`: the looked-up
-    player's profile with up to 10 matches. The answer does not say which
-    Riot ID it belongs to.
+  - `SummonerLookup { request_id, result }` echoes the ID on success and
+    failure. The result is a boxed `ProfileView` with up to 20 matches or
+    an error string if the search could not identify the player. Partial
+    failures keep the profile and all successful matches. Only the latest
+    search updates LP history.
   - `MatchDetail { game_id, result }`: answer to `LoadMatch`.
   - `Benchmark { key, result }`: answer to `LoadBenchmark`; `Ok(None)`
     when Blitz.gg has no games for the champion.
-  - `ChampionBuild(Box<ChampionBuildView>)`: champion, role, patch, build,
+  - `ChampionBuild { request_id, view }` echoes the ID with a boxed
+    `ChampionBuildView` containing the champion, role, patch, build,
     Blitz.gg variants and roles, Blitz.gg stats or error, local aggregate
     and matchups, Data Dragon detail.
   - `ChampionPart { request, result: Result<Arc<ChampionPart>, String> }`:
@@ -694,9 +701,13 @@ every caller and this document.
   region filters of the stats and tier list pages. `views/champion_stats.rs`
   (route `Page::ChampionStats`) and `views/tier_list.rs` (route
   `Page::TierList`) share filters, dropdowns and states from
-  `views/stats_common.rs`. Champion page answers that do not match the current
-  selection are dropped. Summoner lookups are sent one at a time, and an
-  answer is shown only if it matches the current search and platform.
+  `views/stats_common.rs`. The champion page and Live Game each accept
+  only their own pending build ID. Changing build tier, source or URL
+  clears both builds and requests the selected champions again. A new
+  search starts immediately. Changing platform restarts a pending search.
+  Only the latest ID can update the profile and recent searches. Partial
+  results offer Retry and distinguish unavailable data from an unranked
+  player or an empty match history.
 - `AppState::image` and its helpers return a cached path or request the
   download once; the view re-renders on `ImageReady`.
 - `AppState::content` (`content.rs`) holds what the League Classic, augment
@@ -715,7 +726,8 @@ every caller and this document.
   `RIFTLIGHT_DEMO_STATE` (demo only, comma-separated view states for
   screenshots: open nav menus `menu-<entry>` and `profiles` in
   `app_view.rs`, `combat`, `rank-menu`, `graph-gold` and others in
-  `demo/profile.rs`, `rank-menu` or `region-menu` on the stats and tier
+  `demo/profile.rs` (including `rank-error`, `match-list-error` and
+  `match-error` on Search), `rank-menu` or `region-menu` on the stats and tier
   list pages, champ select stages in `demo/champ_select.rs`,
   `item-tooltip` on League Classic items, `missions` on the ARAM Mayhem
   update page); `RIFTLIGHT_DEMO_SCROLL=<px>` (demo only, shows a page or

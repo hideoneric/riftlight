@@ -176,6 +176,9 @@ pub fn pool_tab(
     entity: &Entity<AppState>,
     cx: &Context<ProfilePage>,
 ) -> Div {
+    if super::matches_unavailable(profile) {
+        return div();
+    }
     let selected = QUEUES
         .iter()
         .position(|(_, q)| *q == page.pool_queue)
@@ -203,7 +206,9 @@ pub fn pool_tab(
                     .h(px(200.))
                     .items_center()
                     .justify_center()
-                    .child(empty_state("No games in this queue in the recent matches.")),
+                    .child(empty_state(
+                        "No games in this queue among the loaded matches.",
+                    )),
             )
         })
         .children(groups.into_iter().enumerate().map(|(gi, g)| {

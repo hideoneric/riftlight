@@ -542,7 +542,7 @@ impl ChampionPage {
     /// name, cooldown, cost, range and description from Data Dragon.
     pub(super) fn abilities(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
         let Some(detail) = ctx.detail else {
-            let loading = ctx.state.champion.loading;
+            let loading = ctx.state.champion.loading();
             return if loading {
                 block_skeleton(300.)
             } else {

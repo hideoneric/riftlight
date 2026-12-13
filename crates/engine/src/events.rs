@@ -41,12 +41,16 @@ pub enum Command {
     UpdateSettings(Box<Settings>),
     /// Look up a player by Riot ID (`Name#TAG`) with the Riot API.
     LookupSummoner {
+        /// Identifies this search, including retries.
+        request_id: u64,
         /// Riot ID, `GameName#TagLine`.
         riot_id: String,
     },
     /// Load the build, aggregate, matchups and Data Dragon detail of a
     /// champion. `role: None` uses the champion's most played role.
     LoadChampionBuild {
+        /// Unique across the champion page and Live Game.
+        request_id: u64,
         /// Champion key.
         champion_id: i64,
         /// Role, or `None` for the most played one.
@@ -506,7 +510,12 @@ pub enum EngineEvent {
     /// Crawler progress.
     CrawlerProgress(CrawlProgress),
     /// Result of [`Command::LookupSummoner`].
-    SummonerLookup(Result<Box<ProfileView>, String>),
+    SummonerLookup {
+        /// ID supplied by the caller.
+        request_id: u64,
+        /// Account and summoner failures are fatal. See the profile for partial errors.
+        result: Result<Box<ProfileView>, String>,
+    },
     /// Result of [`Command::LoadMatch`].
     MatchDetail {
         /// The requested game.
@@ -523,7 +532,12 @@ pub enum EngineEvent {
         result: Result<Option<Benchmark>, String>,
     },
     /// Result of [`Command::LoadChampionBuild`].
-    ChampionBuild(Box<ChampionBuildView>),
+    ChampionBuild {
+        /// ID supplied by the caller.
+        request_id: u64,
+        /// The build or its fallback, including any source error.
+        view: Box<ChampionBuildView>,
+    },
     /// Result of [`Command::LoadChampionPart`], with the request it answers.
     ChampionPart {
         /// The request, as sent.

@@ -189,7 +189,7 @@ impl Render for LiveGamePage {
         let role = self.role.or(me.as_ref().and_then(|p| p.position));
         if let Some(champion) = champion {
             let wanted = (champion, role);
-            if state.live_build.0 != Some(wanted) {
+            if state.live_build.selected != Some(wanted) {
                 let entity = self.state.clone();
                 cx.defer(move |cx| {
                     entity.update(cx, |s, cx| s.load_live_build(champion, role, cx));
@@ -1048,11 +1048,10 @@ impl LiveGamePage {
         cx: &Context<Self>,
     ) -> Div {
         let controls = self.controls(roster, champion, role, state, cx);
-        let view = state
-            .live_build
-            .1
-            .as_ref()
-            .filter(|v| Some(v.champion_id) == champion);
+        let view = state.live_build.build.as_ref().filter(|v| {
+            Some(v.champion_id) == champion
+                && state.live_build.selected == Some((v.champion_id, role))
+        });
         let patch = view.and_then(|v| v.patch.clone()).or_else(|| state.patch());
         let header = self.panel_header(controls);
         let patch = patch.map(|patch| {
@@ -1259,7 +1258,7 @@ impl LiveGamePage {
                 state,
                 state
                     .live_build
-                    .1
+                    .build
                     .as_ref()
                     .and_then(|v| v.build.as_ref())
                     .map(|b| b.build.skill_order.clone()),

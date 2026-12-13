@@ -12,7 +12,7 @@
 //! - LP History ([`lp`]): the recorded LP over time.
 //!
 //! States: waiting for the League client, loading skeletons, a failed
-//! lookup with Retry, and an empty match list.
+//! lookup or partial result with Retry, and an empty match list.
 
 pub mod cards;
 pub mod lp;
@@ -89,7 +89,7 @@ impl Render for ProfilePage {
 
         let profile = match (state.profile_looked_up, &state.lookup) {
             (true, LookupState::Found(profile)) => profile.as_ref(),
-            (true, LookupState::Loading(riot_id)) => return loading_view(Some(riot_id)),
+            (true, LookupState::Loading { .. }) => return loading_view(Some(&state.last_lookup)),
             (true, LookupState::Failed(error)) => return lookup_failed(error, &entity),
             (true, LookupState::Idle) => {
                 return div().child(card().child(empty_state(
@@ -103,10 +103,19 @@ impl Render for ProfilePage {
             },
         };
 
+        let warning = lookup_warning(profile).map(|message| lookup_failed(&message, &entity));
         let content = match tab {
-            ProfileTab::Overview => self.overview(profile, state, &entity, cx),
-            ProfileTab::ChampionPool => pool::pool_tab(self, profile, state, &entity, cx),
-            ProfileTab::LpHistory => lp::lp_tab(self, profile, cx),
+            ProfileTab::Overview => self.overview(profile, state, &entity, warning, cx),
+            ProfileTab::ChampionPool | ProfileTab::LpHistory => div()
+                .flex()
+                .flex_col()
+                .gap(px(20.))
+                .children(warning)
+                .child(if tab == ProfileTab::ChampionPool {
+                    pool::pool_tab(self, profile, state, &entity, cx)
+                } else {
+                    lp::lp_tab(self, profile, cx)
+                }),
         };
         let index = match tab {
             ProfileTab::Overview => 0,
@@ -145,6 +154,7 @@ impl ProfilePage {
         profile: &ProfileView,
         state: &AppState,
         entity: &Entity<AppState>,
+        warning: Option<Div>,
         cx: &Context<Self>,
     ) -> Div {
         let left = div()
@@ -155,9 +165,11 @@ impl ProfilePage {
             .gap(COLUMN_GAP)
             .child(cards::ranked_solo(profile, entity))
             .child(cards::queues(profile))
-            .child(cards::champion_performance(
-                self, profile, state, entity, cx,
-            ))
+            .when(!matches_unavailable(profile), |d| {
+                d.child(cards::champion_performance(
+                    self, profile, state, entity, cx,
+                ))
+            })
             .children(cards::played_with(self, profile, state, entity, cx))
             .children(cards::aram_mayhem(profile, state));
         let right = div()
@@ -166,6 +178,7 @@ impl ProfilePage {
             .flex_1()
             .min_w_0()
             .gap(px(20.))
+            .children(warning)
             .children(match_sessions(profile, state, entity));
         div()
             .flex()
@@ -253,6 +266,9 @@ fn match_sessions(
     state: &AppState,
     entity: &Entity<AppState>,
 ) -> Vec<AnyElement> {
+    if matches_unavailable(profile) {
+        return Vec::new();
+    }
     if profile.matches.is_empty() {
         let text = match profile.source {
             ProfileSource::Client => "No recent games. Play a game and it shows up here.",
@@ -518,6 +534,31 @@ fn loading_view(riot_id: Option<&String>) -> Div {
         )
 }
 
+fn matches_unavailable(profile: &ProfileView) -> bool {
+    profile.matches.is_empty()
+        && (profile.lookup_errors.match_list.is_some() || !profile.lookup_errors.matches.is_empty())
+}
+
+fn lookup_warning(profile: &ProfileView) -> Option<String> {
+    let errors = &profile.lookup_errors;
+    let mut messages = Vec::new();
+    if errors.ranks.is_some() {
+        messages.push("Could not load ranks.".to_owned());
+    }
+    if errors.match_list.is_some() {
+        messages.push("Could not load the recent match list.".to_owned());
+    } else if !errors.matches.is_empty() {
+        let missing = errors.matches.len();
+        let total = profile.matches.len() + missing;
+        messages.push(if total == 1 {
+            "Could not load the most recent match.".to_owned()
+        } else {
+            format!("Could not load {missing} of {total} recent matches.")
+        });
+    }
+    (!messages.is_empty()).then(|| messages.join(" "))
+}
+
 fn lookup_failed(error: &str, entity: &Entity<AppState>) -> Div {
     let retry = entity.clone();
     let settings = entity.clone();
@@ -544,4 +585,41 @@ fn lookup_failed(error: &str, entity: &Entity<AppState>) -> Div {
                 ))
             }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_lookup_warns_without_hiding_successful_matches() {
+        let mut profile = crate::demo::profile::searched_profile("Player#TAG");
+        assert!(lookup_warning(&profile).is_none());
+        profile.lookup_errors.ranks = Some("failed".into());
+        profile
+            .lookup_errors
+            .matches
+            .push(("EUW1_1".into(), "failed".into()));
+        assert_eq!(
+            lookup_warning(&profile).unwrap(),
+            "Could not load ranks. Could not load 1 of 11 recent matches."
+        );
+        assert!(!matches_unavailable(&profile));
+        profile.matches.clear();
+        assert!(matches_unavailable(&profile));
+        assert_eq!(
+            lookup_warning(&profile).unwrap(),
+            "Could not load ranks. Could not load the most recent match."
+        );
+        profile.lookup_errors.matches.clear();
+        profile.lookup_errors.match_list = Some("failed".into());
+        assert!(matches_unavailable(&profile));
+        assert_eq!(
+            lookup_warning(&profile).unwrap(),
+            "Could not load ranks. Could not load the recent match list."
+        );
+        profile.lookup_errors = Default::default();
+        assert!(!matches_unavailable(&profile));
+        assert!(lookup_warning(&profile).is_none());
+    }
 }

@@ -157,6 +157,9 @@ fn run(
         for event in demo_events.into_iter().flatten() {
             state.apply(event, cx);
         }
+        if demo_mode && !matches!(start_page, Some(StartPage::LookedUp(_))) {
+            state.lookup_summoner(&demo::lookup_riot_id(), cx);
+        }
         if let Some(start) = start_page {
             state.navigate(start.page(), cx);
         }
