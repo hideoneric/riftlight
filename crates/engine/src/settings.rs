@@ -227,6 +227,19 @@ pub struct Settings {
     pub seen_accounts: Vec<SeenAccount>,
     /// Champion select options and favorites.
     pub champ_select: ChampSelectSettings,
+    /// The first-run setup dialog was finished or skipped. A new install
+    /// starts with `false`. A settings file from before the dialog existed
+    /// lacks the key and loads as `true`, so people who already use
+    /// Riftlight do not see it.
+    #[serde(default = "old_files_finished_setup")]
+    pub onboarding_done: bool,
+    /// Ask GitHub for a newer Riftlight release at startup.
+    pub check_for_updates: bool,
+}
+
+/// `onboarding_done` for a settings file that does not have the key.
+fn old_files_finished_setup() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -252,6 +265,8 @@ impl Default for Settings {
             overlays: OverlayOptions::default(),
             seen_accounts: Vec::new(),
             champ_select: ChampSelectSettings::default(),
+            onboarding_done: false,
+            check_for_updates: true,
         }
     }
 }

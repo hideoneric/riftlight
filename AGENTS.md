@@ -70,6 +70,9 @@ crates/app/             riftlight: gpui binary
 vendor/xattr/           patched gpui dependency (see below)
 vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
+installer/riftlight.iss Inno Setup script for the Windows installer
+.github/workflows/      ci.yml; release.yml (installer on main, release on v* tags);
+                        macos-build.yml (run by hand or by release.yml)
 ```
 
 Each crate has `src/lib.rs` (or `main.rs`) with a module doc that explains it.
@@ -154,7 +157,8 @@ window shows, since nothing can be clicked in a scripted run:
   `champ_select`, `live_game`, `post_game`, `champion_build_ranked`,
   `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`, and
   `overlay_scene_<widget>` (the in-game overlay over a stand-in game screen,
-  in a second window titled "<title> Scene").
+  in a second window titled "<title> Scene"), and `onboarding` (the
+  first-run setup dialog).
 - `RIFTLIGHT_DEMO_STATE`: a state that needs a click, such as an open menu
   (`menu-champions`, `menu-game-switcher`, `profiles`), a champ select stage
   (`bans`, `picks`, `builds`, `lock-in`, `aram-pick`, `arena-hover`, ...),
@@ -162,6 +166,9 @@ window shows, since nothing can be clicked in a scripted run:
   area reads it in its own demo file. `in-game` puts the client in a game
   on any start page, which shows the "Live Game" banner; without it only
   the live game and overlay pages (or no `RIFTLIGHT_PAGE`) are in game.
+  `setup-champ-select`, `setup-in-game` and `setup-search` open the setup
+  dialog on a later step, and `update` shows the title bar's update
+  button.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
 - `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see

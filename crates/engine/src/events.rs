@@ -586,6 +586,11 @@ pub enum EngineEvent {
     },
     /// Settings in effect (sent at start and after every change).
     Settings(Box<Settings>),
+    /// GitHub has a Riftlight release newer than this build. Sent at most
+    /// once per check. Checks run at start and when
+    /// [`Settings::check_for_updates`] turns on; the app ignores the event
+    /// while the setting is off.
+    UpdateAvailable(crate::update::Release),
     /// A message for the user.
     Notification(Notification),
 }

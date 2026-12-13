@@ -193,6 +193,7 @@ impl StartPage {
             "changelog" => StartPage::Modal(Modal::Changelog),
             "feedback" => StartPage::Modal(Modal::Feedback),
             "language" => StartPage::Modal(Modal::Language),
+            "onboarding" => StartPage::Modal(Modal::Onboarding),
             "overlay" => StartPage::Overlay,
             scene if scene.starts_with("overlay_scene_") => StartPage::Overlay,
             _ => return None,
@@ -228,6 +229,8 @@ pub fn settings(start: Option<StartPage>) -> Settings {
         riot_api_key: Some(ApiKey("RGAPI-00000000-demo".to_owned())),
         platform: Platform::Euw1,
         api_key_in_keychain: true,
+        // The setup dialog opens only when asked for (`onboarding`).
+        onboarding_done: true,
         ..Settings::default()
     };
     settings.overlay.enabled = start == Some(StartPage::Overlay) && live_game::scene().is_none();
@@ -870,7 +873,21 @@ const SEARCHED: usize = 6;
 /// when no start page is named, when it is the live game or an overlay, or
 /// with `RIFTLIGHT_DEMO_STATE=in-game`. Other scripted pages stay out of
 /// game, so their screenshots and benchmarks have no banner.
+///
+/// `RIFTLIGHT_DEMO_STATE=update` adds a newer release, which shows the
+/// title bar's "Update" button.
 pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
+    let mut events = startup_events(settings, start);
+    if std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "update") {
+        events.push(EngineEvent::UpdateAvailable(rl_engine::update::Release {
+            version: "9.9.0".to_owned(),
+            url: rl_engine::update::RELEASES_PAGE.to_owned(),
+        }));
+    }
+    events
+}
+
+fn startup_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
     let in_game = start.is_none_or(|s| s.page() == Page::LiveGame)
         || std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "in-game");
     let phase = if in_game {

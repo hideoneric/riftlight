@@ -1,7 +1,8 @@
 //! Dialogs drawn over the page (`AppState::modal`): the search dialog, the
 //! settings dialog frame, the changelog, the feedback form and the language
 //! picker. [`render`] draws the backdrop and the dialog for a [`Modal`];
-//! clicking the backdrop or pressing Escape closes it.
+//! clicking the backdrop or pressing Escape closes it, except for the
+//! first-run setup dialog, which closes only through its own buttons.
 
 use gpui::{
     AnyElement, App, Context, Entity, IntoElement, MouseButton, SharedString, Window, div,
@@ -121,6 +122,7 @@ pub fn render(
         Modal::Settings(tab) => (settings_dialog(tab, state, pages, window, cx), false),
         Modal::Changelog => (pages.changelog().into_any_element(), false),
         Modal::Feedback => (pages.feedback().into_any_element(), false),
+        Modal::Onboarding => (pages.onboarding().into_any_element(), false),
         Modal::Language => {
             let locale = state.read(cx).settings.locale.clone();
             (language::dialog(state, &locale), false)
@@ -137,7 +139,10 @@ pub fn render(
         .bg(theme::alpha(theme::SHADE10, 0.72))
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-            close_state.update(cx, |s, cx| s.set_modal(None, cx))
+            // The setup dialog closes only through its own buttons.
+            if modal != Modal::Onboarding {
+                close_state.update(cx, |s, cx| s.set_modal(None, cx))
+            }
         })
         .child(
             // Clicks inside the dialog must not reach the backdrop.

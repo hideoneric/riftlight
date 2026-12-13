@@ -141,6 +141,7 @@ pub mod language;
 pub mod live_game;
 pub mod match_detail;
 pub mod match_row;
+pub mod onboarding;
 pub mod overlay;
 pub mod overlay_widgets;
 pub mod post_game;
@@ -338,6 +339,7 @@ pub struct Pages {
     support: Entity<support::SupportPage>,
     changelog: Entity<changelog::ChangelogDialog>,
     feedback: Entity<feedback::FeedbackDialog>,
+    onboarding: Entity<onboarding::OnboardingDialog>,
     classic: Entity<classic::ClassicPage>,
     augments: Entity<augments::AugmentsPage>,
     articles: Entity<articles::ArticlesPage>,
@@ -358,6 +360,7 @@ impl Pages {
             support: cx.new(|cx| support::SupportPage::new(state.clone(), cx)),
             changelog: cx.new(|cx| changelog::ChangelogDialog::new(state.clone(), cx)),
             feedback: cx.new(|cx| feedback::FeedbackDialog::new(state.clone(), cx)),
+            onboarding: cx.new(|cx| onboarding::OnboardingDialog::new(state.clone(), cx)),
             classic: cx.new(|cx| classic::ClassicPage::new(state.clone(), cx)),
             augments: cx.new(|cx| augments::AugmentsPage::new(state.clone(), cx)),
             articles: cx.new(|cx| articles::ArticlesPage::new(state.clone(), cx)),
@@ -377,6 +380,11 @@ impl Pages {
     /// The feedback dialog content.
     pub fn feedback(&self) -> AnyView {
         self.feedback.clone().into()
+    }
+
+    /// The first-run setup dialog content.
+    pub fn onboarding(&self) -> AnyView {
+        self.onboarding.clone().into()
     }
 
     /// The view to render for `page`.
@@ -441,4 +449,6 @@ pub enum Modal {
     Feedback,
     /// Language picker.
     Language,
+    /// First-run setup (see `views/onboarding.rs`).
+    Onboarding,
 }

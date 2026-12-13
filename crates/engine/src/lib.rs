@@ -26,6 +26,7 @@ pub mod planner;
 pub mod profile;
 mod runtime;
 pub mod settings;
+pub mod update;
 
 pub use rl_blitz as blitz;
 pub use rl_ddragon as ddragon;

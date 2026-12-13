@@ -24,7 +24,7 @@ const LEGAL_NOTICE: &str = "Riftlight is not endorsed by Riot Games and does not
     trademarks of Riot Games, Inc.";
 
 /// Where Riftlight gets its data, as (source, detail) lines for About.
-const DATA_SOURCES: [(&str, &str); 5] = [
+const DATA_SOURCES: [(&str, &str); 6] = [
     (
         "League Client API",
         "Local client on this computer: profile, ranked, match history, champ select, imports.",
@@ -45,6 +45,10 @@ const DATA_SOURCES: [(&str, &str); 5] = [
         "Blitz.gg",
         "blitz.gg's public website API: champion builds and tier lists, cached for 2 hours.",
     ),
+    (
+        "GitHub",
+        "api.github.com, once at start: the newest Riftlight release.",
+    ),
 ];
 
 impl SettingsPage {
@@ -58,7 +62,7 @@ impl SettingsPage {
             self.general(&settings).into_any_element(),
             self.riot_api(&settings, crawler.as_ref(), cx)
                 .into_any_element(),
-            self.about().into_any_element(),
+            self.about(&settings).into_any_element(),
         ]
     }
 
@@ -179,7 +183,7 @@ impl SettingsPage {
         )
     }
 
-    fn about(&self) -> Div {
+    fn about(&self, settings: &Settings) -> Div {
         let state = self.state.clone();
         let changelog = soft_button("settings-changelog", "Changelog").on_click(move |_, _, cx| {
             state.update(cx, |s, cx| s.set_modal(Some(Modal::Changelog), cx))
@@ -196,6 +200,14 @@ impl SettingsPage {
                 format!("Riftlight {}", env!("CARGO_PKG_VERSION")),
                 "League of Legends companion app.",
                 changelog,
+            ),
+            self.toggle_row(
+                "settings-check-updates",
+                "Check for updates",
+                "Ask GitHub for a newer release when Riftlight starts. An Update button then \
+                 appears at the top.",
+                settings.check_for_updates,
+                |s, on| s.check_for_updates = on,
             ),
             row(
                 "Help and feedback",

@@ -1,14 +1,14 @@
 # Builds Riftlight.app for Intel Macs and uploads it as a zip. GitHub's Mac
 # runners have Apple Silicon, so the build cross-compiles for x86_64.
-# Runs by hand (Actions, "macOS build", "Run workflow") and on version
-# tags. The app is not signed with an Apple Developer ID, so macOS asks
-# before the first start (see README, "macOS build").
+# Runs by hand (Actions, "macOS build", "Run workflow") and from the
+# release workflow on version tags, which attaches the zip to the release.
+# The app is not signed with an Apple Developer ID, so macOS asks before
+# the first start (see README, "macOS build").
 name: macOS build
 
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
+  workflow_call:
 
 jobs:
   build:

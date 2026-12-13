@@ -1539,6 +1539,20 @@ impl Actor {
             Ok(history) => self.lp_history = history,
             Err(e) => tracing::warn!(error = %e, "could not read the LP history, starting empty"),
         }
+        if self.settings.check_for_updates {
+            self.check_for_update();
+        }
+    }
+
+    /// Asks GitHub for a newer release in the background and tells the UI
+    /// if there is one.
+    fn check_for_update(&self) {
+        let events = self.events.clone();
+        self.spawn(async move {
+            if let Some(release) = crate::update::check(crate::update::LATEST_RELEASE_URL).await {
+                events.send(EngineEvent::UpdateAvailable(release));
+            }
+        });
     }
 
     fn stop(&mut self) {
@@ -1666,6 +1680,9 @@ impl Actor {
                 self.emit_champ_select();
             }
             self.invalidate_build();
+        }
+        if !old.check_for_updates && self.settings.check_for_updates {
+            self.check_for_update();
         }
         if !self.settings.auto_accept
             && let Some(task) = self.accept_task.take()
