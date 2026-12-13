@@ -930,16 +930,19 @@ fn build_columns(
                     ),
             )
             .child(
+                // Block layout, not a flex column: a flex column here could
+                // take its height from a measure that wrapped the item rows
+                // one icon per line, which stretched the whole panel.
                 div()
-                    .flex()
-                    .flex_col()
+                    .block()
                     .flex_none()
                     .w(px(200.))
-                    .gap(theme::SPACE_3)
                     .child(spells)
-                    .child(spell_list())
-                    .child(items.mt(theme::SPACE_2))
-                    .child(item_groups(PREFIX, build, &sourced.late_items, state)),
+                    .child(div().mt(theme::SPACE_3).child(spell_list()))
+                    .child(items.mt(theme::SPACE_3 + theme::SPACE_2))
+                    .child(
+                        item_groups(PREFIX, build, &sourced.late_items, state).mt(theme::SPACE_3),
+                    ),
             )
     };
     div()
