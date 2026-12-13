@@ -1,4 +1,4 @@
-//! Crawler tests against a local mock of the Riot API.
+//! Crawler tests against a local mock of the Riot API, plus an opt-in live check.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -97,6 +97,57 @@ fn api(base: Url) -> RiotApi {
         .expect("api")
         .with_base_url(base)
         .with_max_retries(0)
+}
+
+/// Keep the live check small and separate from the user's match history.
+async fn short_crawl(api: RiotApi) {
+    let db = Arc::new(StatsDb::open_in_memory().expect("db"));
+    let config = CrawlerConfig {
+        tiers: vec![ApexTier::Challenger],
+        max_players: Some(1),
+        ids_per_player: 2,
+        ..CrawlerConfig::default()
+    };
+    let (tx, _rx) = watch::channel(CrawlProgress::default());
+    let p = Crawler::new(api, db.clone(), config)
+        .run(&CancellationToken::new(), &tx)
+        .await
+        .expect("crawl");
+    assert_eq!(p.state, CrawlState::Finished);
+    assert_eq!(p.errors, 0);
+    assert_eq!(p.players_done, 1);
+    assert!(
+        (1..=2).contains(&p.matches_found),
+        "expected recent ranked games"
+    );
+    assert_eq!(p.matches_ingested, p.matches_found);
+    assert_eq!(
+        db.match_count(None).expect("count") as usize,
+        p.matches_ingested
+    );
+}
+
+#[tokio::test]
+async fn short_crawl_requests_two_ids_for_one_player() {
+    let (base, seen) = mock_riot().await;
+    short_crawl(api(base)).await;
+    let requests = seen.lock();
+    let mut lists = requests.iter().filter(|r| r.contains("/by-puuid/"));
+    let list = lists.next().expect("match list");
+    assert!(list.split(['?', '&']).any(|param| param == "count=2"));
+    assert!(lists.next().is_none());
+}
+
+#[tokio::test]
+#[ignore = "network: queries Riot's EUW ladder and match history with RIOT_API_KEY"]
+async fn live_short_crawl() {
+    let Some(key) = std::env::var("RIOT_API_KEY")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+    else {
+        panic!("set RIOT_API_KEY");
+    };
+    short_crawl(RiotApi::new(&key, Platform::Euw1).expect("client")).await;
 }
 
 #[tokio::test]

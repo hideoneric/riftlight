@@ -311,9 +311,9 @@ Verification: the ignored live tests (`cargo test -p rl-blitz -- --ignored`)
 matched the website for Ahri mid and Jinx bot on patch 16.23.
 `live_meta_tables` loaded every stats table on patch 16.23 (Ranked 269 rows,
 ARAM 173, URF 0, Mastery 381, Synergies 200, Arena 173, Arena 3v3 13, ARAM
-Mayhem 173, League Classic 149). The decoder was
-changed after that run (exclusive items, starting item order, keystone
-fallback) and the live tests were not re-run as part of this work.
+Mayhem 173, League Classic 149). The [16.24 comparison](WINDOWS_VERIFICATION.md#live-blitz-comparison)
+repeated the live checks after the decoder changes. All five tests passed,
+but several default recommendations differed from the website.
 
 A failed benchmark request shows an error with Retry in the Match Details
 analysis. The rest of the page does not need Blitz.gg.
