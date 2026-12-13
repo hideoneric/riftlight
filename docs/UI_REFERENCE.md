@@ -102,7 +102,8 @@ shots. Measured at 1:1 on the 2560x1392 shots.
 ```
 window
   title bar   40px, shade8
-    left      "RIFTLIGHT" 15 bold, version 12 semibold shade3, back,
+    left      Halo mark 24px, 4px gap, RIFTLIGHT wordmark 93x12,
+              version 12 semibold shade3 at window widths of 1080px or more, back,
               forward, reload and settings buttons (30px, 17px icons)
     middle    search field 448x28, title_field fill, 21px icon, placeholder
               12 medium shade2, "Ctrl" and "K" chips; centered in the window

@@ -71,7 +71,7 @@ impl Render for SupportPage {
                     ))
                     .border_2()
                     .border_color(theme::alpha(theme::SHADE0, 0.18))
-                    .child(icon(icons::LOGO, px(76.), theme::ACCENT)),
+                    .child(gpui::img(icons::LOGO).size(px(76.))),
             );
 
         div()

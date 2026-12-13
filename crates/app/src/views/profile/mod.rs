@@ -28,7 +28,7 @@ use rl_engine::{Command, NotificationLevel};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, avatar, button, card, champion_icon, empty_state, error_state, icon, icon_button,
+    ButtonStyle, avatar, button, card, champion_icon, empty_state, error_state, icon_button,
     micro_text, skeleton, skeleton_rounded, tab_bar, tabular, tooltip,
 };
 use crate::state::{AppState, LookupState};
@@ -430,7 +430,7 @@ fn waiting_view(entity: &Entity<AppState>) -> Div {
                     .flex()
                     .items_center()
                     .gap(theme::SPACE_3)
-                    .child(icon(icons::LOGO, px(40.), theme::PRIMARY))
+                    .child(gpui::img(icons::LOGO).size(px(40.)))
                     .child(
                         div()
                             .flex()

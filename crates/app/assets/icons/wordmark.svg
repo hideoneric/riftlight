@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 32">
+  <title>Riftlight</title>
+  <g fill="#fff" transform="skewX(-10)">
+    <path transform="translate(6 0)" d="M0 0H22L28 6V16L22 21 30 32H20L10 15H19V7.5H8.5V32H0Z"/>
+    <path transform="translate(38 0)" d="M0 0H9V32H0Z"/>
+    <path transform="translate(51 0)" d="M0 0H26V8H9V13H23L21 20H9V32H0Z"/>
+    <path transform="translate(80 0)" d="M0 0H28V8H18.5V32H9.5V8H0Z"/>
+    <path transform="translate(111.5 0)" d="M0 0H9V24H24L22 32H0Z"/>
+    <path transform="translate(139 0)" d="M0 0H9V32H0Z"/>
+    <path transform="translate(152 0)" d="M29 0 27 8H9V24.5H20.5V20H15V13H29V32H6L0 26V6L6 0Z"/>
+    <path transform="translate(185 0)" d="M0 0H9V12H21V0H30V32H21V20H9V32H0Z"/>
+    <path transform="translate(218.5 0)" d="M0 0H28L26 8H18.5V32H9.5V8H0Z"/>
+  </g>
+</svg>
