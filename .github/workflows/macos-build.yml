@@ -33,8 +33,14 @@ jobs:
         run: |
           version=$(cargo pkgid -p riftlight | sed 's/.*[#@]//')
           app=dist/Riftlight.app
-          mkdir -p "$app/Contents/MacOS"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist/Riftlight.iconset
           cp target/x86_64-apple-darwin/release/riftlight "$app/Contents/MacOS/riftlight"
+          for size in 16 32 128 256 512; do
+            base="dist/Riftlight.iconset/icon_${size}x${size}"
+            sips -Z "$size" docs/logos/flare-r-halo.png --out "$base.png"
+            sips -Z "$((size * 2))" docs/logos/flare-r-halo.png --out "$base@2x.png"
+          done
+          iconutil -c icns dist/Riftlight.iconset -o "$app/Contents/Resources/Riftlight.icns"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,6 +50,7 @@ jobs:
             <key>CFBundleDisplayName</key><string>Riftlight</string>
             <key>CFBundleIdentifier</key><string>gg.riftlight.Riftlight</string>
             <key>CFBundleExecutable</key><string>riftlight</string>
+            <key>CFBundleIconFile</key><string>Riftlight.icns</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>${version}</string>
             <key>CFBundleVersion</key><string>${version}</string>

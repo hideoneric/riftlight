@@ -47,8 +47,10 @@ icons! {
     MINIMIZE => "minimize.svg",
     /// Window maximize.
     MAXIMIZE => "maximize.svg",
-    /// Riftlight's mark.
+    /// Riftlight's Halo mark. Use img for the red gradient or icon for a tint.
     LOGO => "logo.svg",
+    /// Riftlight lettering for the title bar.
+    WORDMARK => "wordmark.svg",
     /// Dropdown caret.
     CARET_DOWN => "caret-down.svg",
     /// Copy link.

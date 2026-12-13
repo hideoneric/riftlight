@@ -499,18 +499,21 @@ impl AppView {
                             .pl(px(16.))
                             .child(
                                 div()
-                                    .text_size(px(15.))
-                                    .font_weight(theme::BOLD)
-                                    .text_color(theme::TEXT)
-                                    .child("RIFTLIGHT"),
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::SPACE_1)
+                                    .child(icon(icons::LOGO, px(24.), theme::PRIMARY))
+                                    .child(icon(icons::WORDMARK, px(12.), theme::TEXT).w(px(93.))),
                             )
-                            .child(
-                                div()
-                                    .text_size(theme::META)
-                                    .font_weight(theme::SEMIBOLD)
-                                    .text_color(theme::SHADE3)
-                                    .child(VERSION),
-                            ),
+                            .when(window.viewport_size().width >= px(1080.), |d| {
+                                d.child(
+                                    div()
+                                        .text_size(theme::META)
+                                        .font_weight(theme::SEMIBOLD)
+                                        .text_color(theme::SHADE3)
+                                        .child(VERSION),
+                                )
+                            }),
                     )
                     .child(
                         title_button("nav-back", icons::CHEVRON_LEFT, "Back")
