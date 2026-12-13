@@ -18,7 +18,7 @@ use std::fmt;
 use std::io::Write;
 use std::path::Path;
 
-use rl_blitz::{BuildTier, DEFAULT_BASE_URL};
+use rl_blitz::{BuildTier, DEFAULT_BASE_URL, RankFilter};
 use rl_riot_api::Platform;
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +73,15 @@ impl BlitzBuildTier {
         match self {
             BlitzBuildTier::Standard => BuildTier::Standard,
             BlitzBuildTier::Pro => BuildTier::Pro,
+        }
+    }
+
+    /// The rank filter of champion page requests that use this build pool
+    /// ([`BuildTier::for_rank`] maps it back).
+    pub fn rank_filter(self) -> RankFilter {
+        match self {
+            BlitzBuildTier::Standard => RankFilter::PlatinumPlus,
+            BlitzBuildTier::Pro => RankFilter::MasterPlus,
         }
     }
 

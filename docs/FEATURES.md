@@ -18,7 +18,7 @@ the Windows demo checks and remaining live tests.
 | Rune page import | Built | Build source, written with LCU perks endpoints | Overwrites a Riftlight page in place, else creates one; overwrites your selected page only if you allow it; never deletes a page |
 | Item set import | Built | Build source, LCU item sets | Blocks: starting, core, boots, late, situational, consumables; only Riftlight's own set per champion is replaced |
 | Summoner spell import | Built | Build source, LCU my-selection | Flash goes on the key you choose (D or F); spells the mode does not allow are skipped |
-| Import on lock-in, or by button | Built | LCU champ select session | Lock-in imports the enabled parts and follows trades. "Import now" requests all three parts, even for a hovered champion. |
+| Import on lock-in, or by button | Built | LCU champ select session | Lock-in imports the enabled parts and follows trades. A build you clicked for the pick stays its import. "Import now" requests all three parts, even for a hovered champion. |
 | ARAM and URF builds | Built | Blitz.gg ARAM and URF queues | Picked from the queue id or map |
 | Arena-specific build import | Not built | No Arena build queue in `rl-blitz` | Champ select shows the Arena build from Blitz.gg `arena_champion`, but Riftlight does not write it to the client. |
 
@@ -27,19 +27,19 @@ the Windows demo checks and remaining live tests.
 | Blitz feature | Riftlight status | Data source | Notes |
 | --- | --- | --- | --- |
 | Build panel | Built | Blitz.gg by default, local stats or overrides | Hovering a champion opens Builds except during your ban turn. Runes, items and spells have separate import switches. Skill order is a recommendation. |
-| Build variants, keystones and spell pairs | Built | Blitz.gg | Click a variant, keystone or spell pair to update the displayed build and import it. The import uses the enabled parts, or all three if none are enabled. |
+| Build variants, keystones and spell pairs | Built | Blitz.gg | Click a variant, keystone or spell pair to update the displayed build and import it. The import uses the enabled parts, or all three if none are enabled. The clicked build stays the pick's import on lock-in. |
 | Teammate names and ranks | Built | LCU summoner and ranked endpoints | Cards distinguish loading, unranked and ranked players. Hidden players and failed lookups have no rank label. |
 | Player cards: mastery, recent record, most played | Built | LCU match history per player, Riot API masteries (needs a key) | Mastery shows "0" without masteries for the champion |
-| Bans and picks tier lists with champion popups | Built | Role tier list and Blitz.gg win rate changes | Clicking a ban suggestion during your turn confirms the ban immediately. Turn off "1-Click Champion Picks" to hover a pick before locking it in. |
+| Bans and picks tier lists with champion popups | Built | Role tier list and Blitz.gg win rate changes | Clicking a ban suggestion, tier list row or favorite during your turn hovers the ban; the header's "Ban X" button confirms it. Turn off "1-Click Champion Picks" to hover a pick before locking it in. |
 | Ban and pick suggestions with weights | Built | Tier list, Blitz.gg counters and damage, your masteries and recent games | Seven presets, locks, counter balance, mastery floor |
 | Favorite bans and picks | Built | Recorded from completed actions while Riftlight runs | Right click removes one |
 | Team damage bars, send to lobby chat | Built | Blitz.gg damage split per champion, LCU chat | Message is sent only on click |
-| Ban and Lock in buttons | Built | LCU champ select actions | The header shows the action for a hovered champion during your turn. Riftlight sends it only on click. |
+| Ban and Lock in buttons | Built | LCU champ select actions | The header shows the action for a hovered champion during your turn, whether you hovered it in the client or in Riftlight. Riftlight sends it only on click. |
 | Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
 | ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
 | Synergy lists | Built | Blitz.gg `champion_synergies_stats_unlimited` | With Blitz.gg as the build source, draft suggestions show a list for each eligible ally with a champion and role outside your ban turn. |
 | Arena suggestions and build | Built | Blitz.gg `arena_champions`, `arena_trios` and `arena_champion`; saved favorites | Needs Blitz.gg as the build source. Crowd favorites, best champions, best 3v3 teams, the teammate's best duo partners and the pick's items and skill order. These are general tiers, not offers. |
-| Matchup, one-trick and pro builds in champ select | Not built | Available on the champion page | The matchup selector affects suggestions. Champ select requests only default build variants. |
+| Matchup, one-trick and pro builds in champ select | Built | Blitz.gg `champion_builds_tags` (`match_up_champion_id`, `is_otp`), `pro_match_ids` | In draft with Blitz.gg as the build source, the Builds tab lists builds against the matchup from the header dropdown, one-trick builds and pro builds under the pick's own variants. Pro imports take the stat shards from the recommended build. |
 
 ## Champions and tier list
 

@@ -586,13 +586,19 @@ every caller and this document.
   - `ChampSelectAction { champion_id, complete }`: hover the champion in the
     local player's ban or pick action, and lock it when `complete` (only
     while the action is in progress; a ban is refused before the turn).
+    Clicks on ban suggestions send `complete: false`; only the header's
+    "Ban X" button sends a ban with `complete: true`.
   - `BenchSwap(champion_id)`: ARAM bench swap.
   - `RequestTrade(cell_id)`: ask a teammate to trade, when the trade is
     `AVAILABLE`.
   - `SendLobbyChat(String)`: post to the champ select chat room.
-  - `ImportBuild(Box<SourcedBuild>)`: import a build variant the user
-    clicked, with the enabled auto-import parts (all parts when none is
-    enabled).
+  - `ImportBuild { champion_id, build: Box<SourcedBuild> }`: import a
+    build the user clicked (a variant, matchup, one-trick or pro build),
+    with the enabled auto-import parts (all parts when none is enabled).
+    The engine keeps it as the build of that champion and assigned role,
+    so the import on lock-in and "Import now" use it, until another build
+    is clicked or champ select ends. Ignored with a note when the pick is
+    no longer `champion_id`.
   - `FetchImage { kind, name }`: download a Data Dragon image.
   - `LoadContent(ContentRequest)`: League Classic champions, masteries or
     runes, an augment tier list (`AugmentMode::AramMayhem` or `Arena`),

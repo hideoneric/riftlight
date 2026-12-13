@@ -133,10 +133,17 @@ pub(super) fn scored(
         .collect()
 }
 
+/// True when a click on a champion also confirms the action. Picks lock in
+/// with "1-Click Champion Picks" on. Bans never do: the click hovers the
+/// ban in the client, and the header's "Ban X" button confirms it.
+fn click_completes(ban: bool, one_click: bool) -> bool {
+    !ban && one_click
+}
+
 /// What a click on a champion does in this turn.
 fn click_label(ban: bool, one_click: bool) -> &'static str {
     match (ban, one_click) {
-        (true, _) => "Click to Ban",
+        (true, _) => "Click to Hover Ban",
         (false, true) => "Click to Lock In",
         (false, false) => "Click to Hover",
     }
@@ -378,7 +385,7 @@ fn tier_row(
     let name = name_of(state, id);
     let hovered = page.hover == Some(Hover::TierRow(id));
     let target = Hover::TierRow(id);
-    let action = act(state, id, ban || page.one_click);
+    let action = act(state, id, click_completes(ban, page.one_click));
     let row = champion_row(
         ("cs-tier-row", index),
         state,
@@ -480,8 +487,8 @@ fn games_text(games: u64) -> Div {
         .child(format!("{} GAMES", format_count(games)))
 }
 
-/// The hover state of a row: dimmed, with "Click to Ban X" or "Click to
-/// Lock In X" over it.
+/// The hover state of a row: dimmed, with "Click to Hover Ban X" or
+/// "Click to Lock In X" over it.
 fn click_overlay(state: &AppState, id: i64, name: &str, ban: bool, one_click: bool) -> Div {
     let color = if ban { theme::RED } else { theme::ONLINE };
     div()
@@ -769,7 +776,7 @@ fn favorites(
         };
         let name = name_of(state, id);
         let target = Hover::Favorite(id);
-        let action = act(state, id, ban || page.one_click);
+        let action = act(state, id, click_completes(ban, page.one_click));
         let taken = gone.contains(&id);
         let entity = page.state.clone();
         let hovered = page.hover == Some(target);
@@ -805,7 +812,11 @@ fn favorites(
                 .child(champion_icon(state.champion_image(id), &name, px(40.))),
         );
         if hovered {
-            let verb = if ban { "ban" } else { "pick" };
+            let hint = if ban {
+                format!("to hover {name} as your ban")
+            } else {
+                format!("to pick {name}")
+            };
             let ring = if ban { theme::RED } else { theme::ONLINE };
             // A 2px ring 3px outside the portrait, and the hint centered
             // above it.
@@ -836,11 +847,7 @@ fn favorites(
                                 .bg(theme::SHADE10)
                                 .border_color(theme::SHADE10)
                                 .rounded(theme::RADIUS_CARD)
-                                .child(mouse_hint(
-                                    icons::CS_MOUSE_LEFT,
-                                    "[Left Click]",
-                                    format!("to {verb} {name}"),
-                                ))
+                                .child(mouse_hint(icons::CS_MOUSE_LEFT, "[Left Click]", hint))
                                 .child(mouse_hint(
                                     icons::CS_MOUSE_RIGHT,
                                     "[Right Click]",
@@ -1067,7 +1074,7 @@ fn suggestion_card(
 ) -> AnyElement {
     let id = entry.stats.champion_id;
     let name = name_of(state, id);
-    let action = act(state, id, ban || page.one_click);
+    let action = act(state, id, click_completes(ban, page.one_click));
     let target = Hover::Suggestion(index);
     card_frame()
         .id(("cs-suggestion", index))
@@ -1549,4 +1556,22 @@ fn checkbox_row(
                 .text_color(theme::TEXT)
                 .child(label),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ban_clicks_only_hover() {
+        // A ban is never confirmed by the click on a suggestion, tier list
+        // row or favorite, whatever "1-Click Champion Picks" says.
+        assert!(!click_completes(true, true));
+        assert!(!click_completes(true, false));
+        assert_eq!(click_label(true, true), "Click to Hover Ban");
+        // Picks lock in only with 1-Click Champion Picks on.
+        assert!(click_completes(false, true));
+        assert!(!click_completes(false, false));
+        assert_eq!(click_label(false, false), "Click to Hover");
+    }
 }

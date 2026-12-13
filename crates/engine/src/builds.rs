@@ -15,10 +15,10 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rl_blitz::{
-    BlitzBuild, BuildOptions, ChampionRoleStats, ItemInfo, PageBuild, Queue, RuneRows, StaticRefs,
-    exclusive_item_groups,
+    BlitzBuild, BuildOptions, ChampionRoleStats, ItemInfo, PageBuild, ProMatch, Queue, RuneRows,
+    StaticRefs, exclusive_item_groups,
 };
-use rl_ddragon::StaticData;
+use rl_ddragon::{STAT_SHARD_ROWS, StaticData};
 use rl_stats::{Build, ChampionStats, Role, RunePage, Skill, TierEntry, TierGrade};
 
 use crate::settings::BuildSource;
@@ -173,11 +173,120 @@ impl SourcedBuild {
         }
     }
 
+    /// The build of one pro game: its runes, spells, items in purchase
+    /// order and skill order. Pro games list only six runes, so `shards`
+    /// fills the three stat shards (zeros leave them empty, which the
+    /// import planner rejects).
+    pub fn from_pro(m: &ProMatch, shards: [i64; 3]) -> SourcedBuild {
+        let mut perks = [0i64; 9];
+        for (slot, &perk) in perks.iter_mut().zip(m.runes.iter().take(6)) {
+            *slot = perk;
+        }
+        perks[6..].copy_from_slice(&shards);
+        let skill_order = skills_from_slots(&m.skill_order);
+        let path = if m.build_path.is_empty() {
+            &m.items
+        } else {
+            &m.build_path
+        };
+        let build = Build {
+            runes: RunePage {
+                primary_style: m.primary_tree,
+                sub_style: m.secondary_tree,
+                perks,
+            },
+            spells: [
+                m.spells.first().copied().unwrap_or(0),
+                m.spells.get(1).copied().unwrap_or(0),
+            ],
+            starting_items: Vec::new(),
+            core_items: path.clone(),
+            boots: None,
+            situational_items: Vec::new(),
+            skill_max: max_order(&skill_order),
+            skill_order,
+            games: 0,
+            win_rate: 0.,
+        };
+        let mut who = m.player.clone();
+        if !m.team.is_empty() {
+            who.push_str(&format!(" ({})", m.team));
+        }
+        let result = if m.win { "win" } else { "loss" };
+        SourcedBuild {
+            build,
+            late_items: Vec::new(),
+            origin: BuildOrigin::Blitz,
+            label: format!(
+                "Blitz.gg · pro game of {who} · {result}, {}/{}/{}",
+                m.kills, m.deaths, m.assists
+            ),
+            patch: None,
+            name_tags: Vec::new(),
+            fallback: None,
+            options: None,
+        }
+    }
+
     /// The variant name from its playstyle tags ("Crit / On-Hit"), `None`
     /// without tags.
     pub fn variant_name(&self) -> Option<String> {
         (!self.name_tags.is_empty()).then(|| self.name_tags.join(" / "))
     }
+}
+
+/// The stat shards of `page` when each is valid for its row, else the
+/// first shard of each row (adaptive force, adaptive force, health).
+pub fn stat_shards_or_default(page: Option<&RunePage>) -> [i64; 3] {
+    let shards = page.map(|p| [p.perks[6], p.perks[7], p.perks[8]]);
+    match shards {
+        Some(s)
+            if STAT_SHARD_ROWS
+                .iter()
+                .zip(&s)
+                .all(|(row, id)| row.contains(id)) =>
+        {
+            s
+        }
+        _ => STAT_SHARD_ROWS.map(|row| row[0]),
+    }
+}
+
+/// Skills from Blitz.gg slot numbers (1 Q to 4 R). Other numbers are
+/// skipped.
+pub fn skills_from_slots(order: &[u8]) -> Vec<Skill> {
+    order
+        .iter()
+        .filter_map(|&s| Skill::from_slot(i32::from(s)))
+        .collect()
+}
+
+/// The order in which Q, W and E reach their last rank, from a level
+/// order. Skills never maxed follow in the order they were last taken.
+pub fn max_order(order: &[Skill]) -> [Skill; 3] {
+    let mut counts = [0usize; 3];
+    let mut maxed: Vec<Skill> = Vec::new();
+    for &skill in order {
+        let i = match skill {
+            Skill::Q => 0,
+            Skill::W => 1,
+            Skill::E => 2,
+            Skill::R => continue,
+        };
+        counts[i] += 1;
+        if counts[i] == 5 {
+            maxed.push(skill);
+        }
+    }
+    let mut rest: Vec<(usize, Skill)> = [Skill::Q, Skill::W, Skill::E]
+        .into_iter()
+        .enumerate()
+        .filter(|(_, s)| !maxed.contains(s))
+        .map(|(i, s)| (counts[i], s))
+        .collect();
+    rest.sort_by_key(|r| std::cmp::Reverse(r.0));
+    maxed.extend(rest.into_iter().map(|(_, s)| s));
+    [maxed[0], maxed[1], maxed[2]]
 }
 
 /// `PLATINUM` as "Platinum+"; `ALL` and blank as `None`.
@@ -431,6 +540,88 @@ mod tests {
         assert_eq!(rank_floor_label("MASTER").as_deref(), Some("Master+"));
         assert_eq!(rank_floor_label("ALL"), None);
         assert_eq!(rank_floor_label(""), None);
+    }
+
+    #[test]
+    fn max_order_follows_the_fifth_point() {
+        use Skill::{E, Q, R, W};
+        let order = [Q, W, E, Q, Q, R, Q, E, Q, E, R, E, E, W, W, R, W, W];
+        assert_eq!(max_order(&order), [Q, E, W]);
+        assert_eq!(max_order(&[W, Q]), [Q, W, E]);
+    }
+
+    fn pro_match() -> ProMatch {
+        ProMatch {
+            player: "Player One".into(),
+            team: "TST".into(),
+            region: "EUW1".into(),
+            timestamp_ms: 0,
+            duration_secs: 1800,
+            win: true,
+            kills: 7,
+            deaths: 2,
+            assists: 9,
+            champion_id: 103,
+            opponent_id: 7,
+            lane: "MIDDLE".into(),
+            items: vec![3020, 6655, 3340],
+            runes: vec![8112, 8139, 8138, 8135, 8226, 8210],
+            primary_tree: 8100,
+            secondary_tree: 8200,
+            spells: vec![4, 14],
+            build_path: vec![1056, 6655, 3020],
+            skill_order: vec![1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2],
+        }
+    }
+
+    #[test]
+    fn pro_build_takes_the_shards_it_is_given() {
+        let shards = [5005, 5008, 5001];
+        let b = SourcedBuild::from_pro(&pro_match(), shards);
+        assert_eq!(
+            b.build.runes.perks,
+            [8112, 8139, 8138, 8135, 8226, 8210, 5005, 5008, 5001]
+        );
+        assert_eq!(
+            (b.build.runes.primary_style, b.build.runes.sub_style),
+            (8100, 8200)
+        );
+        assert_eq!(b.build.spells, [4, 14]);
+        assert_eq!(b.build.core_items, [1056, 6655, 3020]);
+        assert_eq!(b.build.skill_max, [Skill::Q, Skill::E, Skill::W]);
+        assert_eq!(b.origin, BuildOrigin::Blitz);
+        assert!(b.label.contains("Player One (TST)"), "{}", b.label);
+        assert!(crate::planner::validate_rune_page(&b.build.runes, None).is_ok());
+        // Without a build path the final items are used.
+        let mut m = pro_match();
+        m.build_path.clear();
+        assert_eq!(
+            SourcedBuild::from_pro(&m, shards).build.core_items,
+            [3020, 6655, 3340]
+        );
+    }
+
+    #[test]
+    fn stat_shards_fall_back_per_page() {
+        let page = |shards: [i64; 3]| RunePage {
+            primary_style: 8100,
+            sub_style: 8200,
+            perks: [1, 2, 3, 4, 5, 6, shards[0], shards[1], shards[2]],
+        };
+        assert_eq!(
+            stat_shards_or_default(Some(&page([5007, 5010, 5013]))),
+            [5007, 5010, 5013]
+        );
+        // A shard in the wrong row, an empty page or none: the defaults.
+        assert_eq!(
+            stat_shards_or_default(Some(&page([5011, 5008, 5008]))),
+            [5008, 5008, 5011]
+        );
+        assert_eq!(
+            stat_shards_or_default(Some(&page([0, 0, 0]))),
+            [5008, 5008, 5011]
+        );
+        assert_eq!(stat_shards_or_default(None), [5008, 5008, 5011]);
     }
 
     #[test]

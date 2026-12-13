@@ -20,6 +20,10 @@ game with the fixes is still unverified.
 - [PR #15](https://github.com/hideoneric/blitzgg-rust/pull/15) added ally
   synergies in draft and separate loading, unranked, ranked and unknown
   states for player cards.
+- Issue #6, the rest: the champ select Builds tab lists builds against the
+  header's matchup, one-trick builds and pro builds. A clicked build stays
+  the pick's import on lock-in and for "Import now". Clicks on ban
+  suggestions only hover the ban; the header's "Ban X" button confirms it.
 - [PR #14](https://github.com/hideoneric/blitzgg-rust/pull/14) added CI and
   fixed the demo region and import report. Demo players use EUW and
   "Import now" reports the current pick and build.
@@ -218,12 +222,12 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 ### Engine and data
 
 - Each camp type shares one timer across both sides of the map.
-- Champ select requests default variants only. The matchup selector changes
-  suggestions, but it does not request matchup builds. The Live Game
-  opponent selector also leaves the build request unchanged.
-- Clicking a ban suggestion during your turn confirms the ban immediately.
-  The UI has no separate click to preview a ban. The "1-Click Champion
-  Picks" setting applies to picks.
+- The Live Game opponent selector leaves the build request unchanged; only
+  champ select requests matchup builds.
+- Champ select matchup, one-trick and pro builds need Blitz.gg as the build
+  source and a draft queue. Pro games list no stat shards, so their import
+  takes the shards of the pick's recommended build (or adaptive, adaptive,
+  health without one).
 - Arena champ select and Live Game use Blitz.gg `arena_champions`,
   `arena_trios` and `arena_champion` (`rl_engine::arena`), with Blitz.gg as
   the build source only. Live Game loads items and augments for your own
@@ -266,8 +270,9 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
    when the decoder changes.
 5. Repeat the release benchmarks with `rl-bench` on the same machine and
    measure frame time and memory while switching pages.
-6. Add matchup, one-trick and pro builds to champ select using
-   `page_builds` with `BuildFilter` and `pro_matches`.
+6. In a real draft, check the ban hover and the "Ban X" confirmation, and
+   that a clicked matchup, one-trick or pro build stays the import on
+   lock-in.
 7. Track camps per side and allow a configurable `TextInput` height.
 
 ## Decisions already made
