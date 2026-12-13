@@ -57,11 +57,15 @@ client's local API, even when you're hovering a champion.
 
 - Click a build variant, keystone or spell pair to import your selection.
   These clicks use the enabled import switches. If all three are off, a
-  click requests all three parts.
+  click requests all three parts. The build you click stays your import
+  when you lock in.
+- In draft with Blitz.gg builds, also pick from builds against your lane
+  opponent, one-trick builds and pro builds.
 - Review win rates, items and skill order. Choose D or F for Flash.
 - See team ranks, draft synergies and ban and pick suggestions.
-  **Clicking a ban suggestion during your turn confirms the ban.**
-  Turn off "1-Click Champion Picks" to preview picks before locking in.
+  Clicking a ban suggestion during your turn only hovers the champion;
+  click "Ban" in the header to confirm. Turn off "1-Click Champion Picks"
+  to preview picks before locking in.
 - Ready check auto-accept is off by default. You can set a delay of 0 to
   8 seconds.
 
