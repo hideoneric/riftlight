@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use futures::{Stream, StreamExt};
 use rl_blitz::{
-    BlitzClient, BuildFilter, BuildKey, BuildTier, ChampionRoleStats, MetaQuery, Queue, StaticRefs,
+    ArenaChampion as ArenaPage, BlitzClient, BuildFilter, BuildKey, BuildTier, ChampionRoleStats,
+    MetaQuery, MetaStats, MetaTable, Queue, StaticRefs,
 };
 use rl_ddragon::{DataDragon, ImageCache, StaticData, patch_of};
 use rl_lcu::models::{
@@ -34,13 +35,14 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::arena;
 use crate::builds::{
     BuildOrigin, SourcedBuild, blitz_queue, blitz_role, blitz_roles, blitz_tier_list, first_build,
     source_order, static_refs, stats_role,
 };
 use crate::champ_select::{
-    PlayerInsight, SelectMeta, SelectMode, SynergyEntry, SynergyList, TurnKind, add_favorite,
-    completed_actions, records_from_history, synergy_allies, synergy_entries,
+    ArenaData, PlayerInsight, SelectMeta, SelectMode, SynergyEntry, SynergyList, TurnKind,
+    add_favorite, completed_actions, records_from_history, synergy_allies, synergy_entries,
 };
 use crate::champion_page::PartRequest;
 use crate::error::{Error, Result};
@@ -1284,6 +1286,12 @@ enum Internal {
     /// Synergies for an ally's champion and role with the local role.
     /// `None` when the request failed.
     Synergies(SynergyKey, Option<Vec<SynergyEntry>>),
+    /// The Arena champion and trio tables from the Blitz.gg URL; a failed
+    /// table is empty.
+    ArenaTables(String, Arc<MetaStats>, Arc<MetaStats>),
+    /// A champion's Arena page from the Blitz.gg URL; `None` when Blitz.gg
+    /// had none or failed.
+    ArenaPage(String, i64, Option<Arc<ArenaPage>>),
     Pickable(Vec<i64>),
     Live(Option<Box<AllGameData>>),
     /// Roster of the game with this id.
@@ -1327,6 +1335,12 @@ struct Actor {
     /// Blitz.gg synergies requested this champ select, `None` while the
     /// request runs.
     synergies: HashMap<SynergyKey, Option<Vec<SynergyEntry>>>,
+    /// Blitz.gg Arena champion and trio tables, once they answered.
+    arena_tables: Option<(Arc<MetaStats>, Arc<MetaStats>)>,
+    arena_tables_pending: bool,
+    /// Blitz.gg Arena pages requested this champ select by champion key:
+    /// `None` while loading, `Some(None)` when Blitz.gg had none or failed.
+    arena_pages: HashMap<i64, Option<Option<Arc<ArenaPage>>>>,
     /// ARAM choices and the session state they were fetched for.
     pickable: Vec<i64>,
     pickable_key: Option<(i64, u64, usize)>,
@@ -1404,6 +1418,9 @@ impl Actor {
             select_meta: None,
             meta_pending: None,
             synergies: HashMap::new(),
+            arena_tables: None,
+            arena_tables_pending: false,
+            arena_pages: HashMap::new(),
             pickable: Vec::new(),
             pickable_key: None,
             recorded_actions: HashSet::new(),
@@ -1618,9 +1635,15 @@ impl Actor {
             if old.build_source != self.settings.build_source
                 || old.blitz_url() != self.settings.blitz_url()
             {
-                // Synergies come from Blitz.gg only; fetch them again from
-                // the new URL, or drop them for another source.
+                // Synergies and Arena data come from Blitz.gg only; fetch
+                // them again from the new URL, or drop them for another
+                // source.
                 self.synergies.clear();
+                self.arena_tables = None;
+                self.arena_tables_pending = false;
+                self.arena_pages.clear();
+                self.ensure_arena();
+                self.emit_champ_select();
             }
             self.invalidate_build();
         }
@@ -2106,6 +2129,8 @@ impl Actor {
                     self.insight_requested.clear();
                     self.players.insights.clear();
                     self.synergies.clear();
+                    self.arena_tables = None;
+                    self.arena_pages.clear();
                     self.pickable.clear();
                     self.pickable_key = None;
                     self.recorded_actions.clear();
@@ -2129,6 +2154,7 @@ impl Actor {
                 self.record_favorites();
                 self.ensure_build();
                 self.ensure_synergies();
+                self.ensure_arena();
                 self.emit_champ_select();
                 self.maybe_auto_import();
             }
@@ -2174,6 +2200,7 @@ impl Actor {
                 .collect();
         }
         view.pickable = self.pickable.clone();
+        view.arena = self.arena_view(session);
         if let Some((_, meta)) = &self.select_meta {
             view.meta = Arc::clone(meta);
         }
@@ -2184,6 +2211,109 @@ impl Actor {
         self.sent_champ_select = Some(view.clone());
         self.events
             .send(EngineEvent::ChampSelect(Some(Box::new(view))));
+    }
+
+    /// True in Arena champ select with Blitz.gg as the build source, the
+    /// only source of Arena statistics.
+    fn arena_wanted(&self, session: &ChampSelectSession) -> bool {
+        SelectMode::from_queue(session.queue_id, session.bench_enabled) == SelectMode::Arena
+            && self.settings.build_source == BuildSource::Blitz
+    }
+
+    /// Arena suggestions and the build for the view. `None` outside Arena,
+    /// without Blitz.gg as the source, or while the tables load.
+    fn arena_view(&self, session: &ChampSelectSession) -> Option<Arc<ArenaData>> {
+        if !self.arena_wanted(session) {
+            return None;
+        }
+        let (champions, trios) = self.arena_tables.as_ref()?;
+        let page = |champion: Option<i64>| match champion.and_then(|c| self.arena_pages.get(&c)) {
+            None => arena::PageState::Missing,
+            Some(None) => arena::PageState::Loading,
+            Some(Some(page)) => arena::PageState::Loaded(page.as_deref()),
+        };
+        let teammate = arena::teammate(session);
+        Some(Arc::new(arena::select_data(
+            champions,
+            trios,
+            teammate,
+            page(teammate),
+            page(my_pick(session).map(|p| p.champion_id).filter(|&c| c > 0)),
+            self.static_data.as_deref(),
+        )))
+    }
+
+    /// Fetches the Blitz.gg Arena tables once per champ select, and the
+    /// Arena page of the local pick and the teammate's champion once per
+    /// champion. Failures are not retried until the next champ select.
+    fn ensure_arena(&mut self) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        if !self.arena_wanted(session) {
+            return;
+        }
+        let wanted: Vec<i64> = [
+            my_pick(session).map(|p| p.champion_id),
+            arena::teammate(session),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|&c| c > 0 && !self.arena_pages.contains_key(&c))
+        .collect();
+        let tables = self.arena_tables.is_none() && !self.arena_tables_pending;
+        if wanted.is_empty() && !tables {
+            return;
+        }
+        let Some(client) = self.blitz_client() else {
+            // No client for this URL: answer with empty data so the view
+            // shows its empty states instead of loading forever.
+            if tables {
+                self.arena_tables = Some(Default::default());
+            }
+            for champion in wanted {
+                self.arena_pages.insert(champion, Some(None));
+            }
+            return;
+        };
+        let url = self.settings.blitz_url().to_owned();
+        if tables {
+            self.arena_tables_pending = true;
+            let client = client.clone();
+            let tx = self.internal.clone();
+            let url = url.clone();
+            self.spawn(async move {
+                let table = |table| {
+                    let client = client.clone();
+                    async move {
+                        let query = MetaQuery::new(table, Default::default(), Default::default());
+                        client.meta_stats(query).await.unwrap_or_else(|e| {
+                            tracing::debug!(error = %e, "Blitz.gg Arena table failed");
+                            Arc::new(MetaStats::default())
+                        })
+                    }
+                };
+                let (champions, trios) =
+                    futures::join!(table(MetaTable::Arena), table(MetaTable::ArenaTrios));
+                Self::send_internal(&tx, Internal::ArenaTables(url, champions, trios));
+            });
+        }
+        for champion in wanted {
+            self.arena_pages.insert(champion, None);
+            let client = client.clone();
+            let tx = self.internal.clone();
+            let url = url.clone();
+            self.spawn(async move {
+                let page = match client.arena_champion(champion).await {
+                    Ok(page) => page.map(Arc::new),
+                    Err(e) => {
+                        tracing::debug!(error = %e, "Blitz.gg Arena page failed");
+                        None
+                    }
+                };
+                Self::send_internal(&tx, Internal::ArenaPage(url, champion, page));
+            });
+        }
     }
 
     /// The local role synergies are for: the assigned lane, else the
@@ -2915,6 +3045,27 @@ impl Actor {
                     self.synergies.remove(&key);
                 }
             },
+            // Answers are dropped when champ select ended or the Blitz.gg
+            // URL changed while the request ran.
+            Internal::ArenaTables(url, champions, trios) => {
+                if url != self.settings.blitz_url() {
+                    return;
+                }
+                self.arena_tables_pending = false;
+                if self.session.is_some() {
+                    self.arena_tables = Some((champions, trios));
+                    self.emit_champ_select();
+                }
+            }
+            Internal::ArenaPage(url, champion, page) => {
+                if url != self.settings.blitz_url() {
+                    return;
+                }
+                if let Some(slot) = self.arena_pages.get_mut(&champion) {
+                    *slot = Some(page);
+                    self.emit_champ_select();
+                }
+            }
             Internal::Pickable(ids) => {
                 if ids != self.pickable {
                     self.pickable = ids;
@@ -2999,6 +3150,7 @@ impl Actor {
                 .division
                 .blitz_tier()
                 .to_owned(),
+            static_data: self.static_data.clone(),
         };
         let tx = self.internal.clone();
         self.spawn(async move {

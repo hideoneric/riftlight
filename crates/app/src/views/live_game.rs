@@ -31,13 +31,15 @@ use gpui::{
     linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::DamageShare;
+use rl_engine::content::AugmentMode;
+use rl_engine::settings::BuildSource;
 use rl_engine::stats::{Role, Skill};
-use rl_engine::{ArenaBuild, LiveMode, LiveRoster, RosterPlayer, TieredItem};
+use rl_engine::{ArenaBuild, AugmentTier, LiveMode, LiveRoster, RosterPlayer, TieredItem};
 
 use crate::assets::icons;
 use crate::components::{
     avatar, card, champion_icon, dropdown_button, empty_state, error_state, icon, item_icon,
-    rank_crest, role_icon, role_name, skeleton, skeleton_rounded, tabular, truncate_chars,
+    rank_crest, role_icon, role_name, skeleton, skeleton_rounded, tabular, tooltip, truncate_chars,
 };
 use crate::sized_image::sized_img;
 use crate::state::AppState;
@@ -46,6 +48,7 @@ use crate::views::build_widget::{
     BuildExtras, build_list_row, item_groups, key_color, rune_page, skill_order_with,
 };
 use crate::views::champ_select::{open_champion_on_click, player_name};
+use crate::views::match_detail::hero::{augment_icon, augments_of};
 
 /// Card size on Summoner's Rift and ARAM.
 const CARD_W: Pixels = px(208.);
@@ -1246,23 +1249,24 @@ impl LiveGamePage {
     }
 
     /// Arena: prismatic, common, starting and boots items with tiers and
-    /// pick rates, and the skill order.
+    /// pick rates, the skill order and the best augments of the local
+    /// champion. These are Blitz.gg tiers over all Arena games, not the
+    /// offers on screen.
     fn arena_panel(&self, roster: &LiveRoster, state: &AppState, cx: &Context<Self>) -> Div {
-        let champion = self.champion.or(roster.me().map(|p| p.champion_id));
+        let mine = roster.me().map(|p| p.champion_id);
+        let champion = self.champion.or(mine);
         let controls = self.controls(roster, champion, None, state, cx);
         let header = self.panel_header(controls);
         let body = match &roster.arena {
-            None => empty_state("No Arena item data is available for this champion."),
-            Some(build) => arena_items(
-                build,
-                state,
-                state
-                    .live_build
-                    .build
-                    .as_ref()
-                    .and_then(|v| v.build.as_ref())
-                    .map(|b| b.build.skill_order.clone()),
+            _ if champion != mine => {
+                empty_state("Arena items and augments are loaded for your champion only.")
+            }
+            None if state.settings.build_source != BuildSource::Blitz => empty_state(
+                "Arena item tiers come from Blitz.gg. Choose Blitz.gg as the build source in \
+                 Settings to see them.",
             ),
+            None => empty_state("Blitz.gg has no Arena items for this champion right now."),
+            Some(build) => arena_items(build, &roster.augments, state),
         };
         panel().child(header).child(body)
     }
@@ -1343,7 +1347,18 @@ const ARENA_ITEM_GAP: Pixels = px(21.);
 /// A 52px framed item with its tier badge on the bottom edge and the pick
 /// rate under it.
 fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> {
-    let fill = tier_fill(item.tier);
+    tier_tile(
+        id,
+        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(8.)).into_any_element(),
+        item.tier,
+        item.pick_rate,
+    )
+}
+
+/// An item or augment `image` framed in its tier color, with the tier
+/// badge on the bottom edge and the pick rate under it.
+fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful<Div> {
+    let fill = tier_fill(tier);
     let label = |text: String| {
         tabular(div())
             .text_size(theme::META)
@@ -1366,10 +1381,7 @@ fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> 
                 .rounded(px(5.))
                 .border_2()
                 .border_color(theme::mix(theme::SHADE8, fill, 0.45))
-                .child(item_icon(
-                    state.item_image(item.item_id),
-                    ARENA_ITEM - px(8.),
-                ))
+                .child(image)
                 .child(
                     div()
                         .absolute()
@@ -1390,11 +1402,11 @@ fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> 
                                 .text_size(theme::CAPTION)
                                 .font_weight(theme::BOLD)
                                 .text_color(theme::SHADE10)
-                                .child(tier_letter(item.tier)),
+                                .child(tier_letter(tier)),
                         ),
                 ),
         )
-        .child(label(format!("{:.1}%", item.pick_rate * 100.0)).mt(px(12.)))
+        .child(label(format!("{:.1}%", pick_rate * 100.0)).mt(px(12.)))
         .child(label("PR".into()))
 }
 
@@ -1428,7 +1440,7 @@ fn arena_title(title: &'static str) -> Div {
         .child(div().flex_1().h(px(1.)).bg(theme::STATS_BORDER))
 }
 
-fn arena_items(build: &ArenaBuild, state: &AppState, skills: Option<Vec<Skill>>) -> Div {
+fn arena_items(build: &ArenaBuild, augments: &[AugmentTier], state: &AppState) -> Div {
     let column = |title: &'static str, content: Div| {
         div()
             .flex()
@@ -1439,9 +1451,8 @@ fn arena_items(build: &ArenaBuild, state: &AppState, skills: Option<Vec<Skill>>)
             .child(arena_title(title))
             .child(content)
     };
-    let skill_grid = skills
-        .filter(|s| !s.is_empty())
-        .map(|order| column("Skill Order", arena_skill_grid(&order)));
+    let skill_grid = (!build.skill_order.is_empty())
+        .then(|| column("Skill Order", arena_skill_grid(&build.skill_order)));
     div()
         .flex()
         .flex_col()
@@ -1462,6 +1473,37 @@ fn arena_items(build: &ArenaBuild, state: &AppState, skills: Option<Vec<Skill>>)
                     item_grid(200, &build.starting, state),
                 ))
                 .child(skill_grid.unwrap_or_else(|| div().flex_1())),
+        )
+        .when(!augments.is_empty(), |d| {
+            d.child(column("Augments", augment_grid(augments, state)))
+        })
+}
+
+/// The best augments, named and drawn from the Arena augment list. An
+/// augment missing from the list shows as "`Augment <id>`" with a
+/// placeholder.
+fn augment_grid(augments: &[AugmentTier], state: &AppState) -> Div {
+    let ids: Vec<i64> = augments.iter().map(|a| a.augment_id).collect();
+    let infos = augments_of(AugmentMode::Arena, &ids, state);
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_x(ARENA_ITEM_GAP)
+        .gap_y(px(22.))
+        .children(
+            augments
+                .iter()
+                .zip(infos)
+                .enumerate()
+                .map(|(i, (a, info))| {
+                    tier_tile(
+                        300 + i,
+                        augment_icon(&info, ARENA_ITEM - px(8.)).into_any_element(),
+                        a.tier,
+                        a.pick_rate,
+                    )
+                    .tooltip(tooltip(info.name))
+                }),
         )
 }
 

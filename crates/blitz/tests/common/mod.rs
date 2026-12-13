@@ -20,6 +20,7 @@ pub const META_ARENA: &str = include_str!("../fixtures/meta_arena.json");
 pub const META_TRIOS: &str = include_str!("../fixtures/meta_trios.json");
 pub const META_MAYHEM: &str = include_str!("../fixtures/meta_mayhem.json");
 pub const META_CLASSIC: &str = include_str!("../fixtures/meta_classic.json");
+pub const ARENA_CHAMPION: &str = include_str!("../fixtures/arena_champion.json");
 
 /// Rune rows as Data Dragon's `runesReforged.json` lists them (patch 16.23):
 /// tree id, then the perk ids of rows 0 to 3.

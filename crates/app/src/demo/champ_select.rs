@@ -552,7 +552,12 @@ fn arena(builds: bool) -> ChampSelectView {
     view.my_team = (0..2)
         .map(|i| ChampSelectMember {
             cell_id: i,
-            champion_id: if builds && i == 0 { 50 } else { 0 },
+            // The teammate has picked Leona.
+            champion_id: match i {
+                0 if builds => 50,
+                1 => 89,
+                _ => 0,
+            },
             locked: false,
             assigned_position: None,
             display_name: None,
@@ -612,8 +617,14 @@ fn arena(builds: bool) -> ChampSelectView {
             arena_champion(44, A, 10_267, 0.21, 3.3),
             arena_champion(32, B, 17_581, 0.21, 3.3),
         ],
-        teammate: None,
-        synergies: Vec::new(),
+        teammate: Some(89),
+        synergies: vec![
+            arena_champion(50, S, 1_204, 0.25, 2.9),
+            arena_champion(25, A, 2_318, 0.21, 3.1),
+            arena_champion(12, A, 986, 0.20, 3.2),
+            arena_champion(117, B, 1_755, 0.17, 3.4),
+            arena_champion(86, B, 1_102, 0.16, 3.5),
+        ],
         trios: [
             ([86, 25, 99], S, 0.33, 2.8),
             ([122, 1, 89], A, 0.27, 3.3),
@@ -658,6 +669,7 @@ fn arena(builds: bool) -> ChampSelectView {
             ],
             skill_order: build.skill_order,
         }),
+        ..ArenaData::default()
     }));
     view
 }

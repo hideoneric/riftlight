@@ -16,7 +16,7 @@
 //! (skeletons), a failed load with Retry, and a missing timeline.
 
 mod analysis;
-mod hero;
+pub(crate) mod hero;
 mod scoreboard;
 mod stats;
 mod timeline;

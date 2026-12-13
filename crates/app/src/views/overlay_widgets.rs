@@ -304,15 +304,17 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
             Widget::Relics => {
                 aram && v.aram_health_timers && time < RELIC_SPAWNS[1] && live.is_some()
             }
+            // Both need the tiers of the three offers on screen, which only
+            // demo mode has. The champion's general augment and item tiers
+            // (`augments`, `arena`) are never shown as offers.
             Widget::Augments => {
                 v.augment_stats
-                    && roster.is_some_and(|r| r.mode != LiveMode::Classic && r.augments.len() >= 3)
+                    && roster.is_some_and(|r| r.mode != LiveMode::Classic && r.offers.len() >= 3)
             }
             Widget::ArenaItems => {
                 o.arena_items
                     && !v.augment_stats
-                    && roster
-                        .is_some_and(|r| r.arena.as_ref().is_some_and(|a| offers(a).len() >= 3))
+                    && roster.is_some_and(|r| r.mode == LiveMode::Arena && r.offers.len() >= 3)
             }
         })
         .collect()
@@ -390,7 +392,7 @@ pub fn render(
             None => empty(),
         },
         Widget::Augments | Widget::ArenaItems => match roster(state) {
-            Some(r) => offer_boxes(widget, r, state, o).into_any_element(),
+            Some(r) => offer_boxes(r, state).into_any_element(),
             None => empty(),
         },
     }
@@ -1390,17 +1392,6 @@ fn relics(now: f64) -> Div {
 
 // ---------------------------------------------------------------- augments and items
 
-/// The tiered items shown under the three Arena item offers.
-fn offers(build: &rl_engine::ArenaBuild) -> Vec<rl_engine::TieredItem> {
-    build
-        .prismatic
-        .iter()
-        .chain(&build.common)
-        .take(3)
-        .cloned()
-        .collect()
-}
-
 /// Shield with a tier letter.
 fn tier_shield(tier: u8) -> Div {
     let (fill, border, text) = match tier {
@@ -1498,7 +1489,7 @@ fn offer_box(name: String, icon: Option<PathBuf>, tier: u8, pick_rate: Option<f6
         )
 }
 
-fn offer_boxes(widget: Widget, roster: &LiveRoster, state: &AppState, o: &OverlaySettings) -> Div {
+fn offer_boxes(roster: &LiveRoster, state: &AppState) -> Div {
     let me = roster.me();
     let name = me
         .and_then(|p| state.champion_name(p.champion_id))
@@ -1511,28 +1502,12 @@ fn offer_boxes(widget: Widget, roster: &LiveRoster, state: &AppState, o: &Overla
     } else {
         ([90.0, 460.0, 829.0], 175.0)
     };
-    let tiers: Vec<(u8, Option<f64>)> = match widget {
-        Widget::ArenaItems => roster
-            .arena
-            .as_ref()
-            .map(offers)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|i| (i.tier, Some(i.pick_rate)))
-            .collect(),
-        _ => roster
-            .augments
-            .iter()
-            .take(3)
-            .map(|a| (a.tier, (!mayhem).then_some(a.pick_rate)))
-            .collect(),
-    };
-    let _ = o;
+    let tiers = roster.offers.iter().take(3).map(|o| (o.tier, o.pick_rate));
     div()
         .size_full()
         .relative()
         .font_family(theme::FONT_FAMILY)
-        .children(tiers.into_iter().zip(centers).map(|((tier, rate), x)| {
+        .children(tiers.zip(centers).map(|((tier, rate), x)| {
             div()
                 .absolute()
                 .top_0()
@@ -2269,6 +2244,57 @@ impl Render for OverlayScene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// General augment and item tiers never show as offers: the offer
+    /// overlays need `offers`, which only demo mode fills.
+    #[test]
+    fn offer_overlays_need_offers_not_general_tiers() {
+        use rl_engine::{ArenaBuild, AugmentTier, OfferTier, TieredItem};
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut settings = Settings::default();
+        settings.overlay.enabled = true;
+        let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
+        let tier = |tier| TieredItem {
+            item_id: 3089,
+            tier,
+            pick_rate: 0.1,
+        };
+        let mut roster = LiveRoster {
+            mode: LiveMode::Arena,
+            arena: Some(ArenaBuild {
+                prismatic: vec![tier(1), tier(2), tier(3)],
+                common: vec![tier(1), tier(2)],
+                ..ArenaBuild::default()
+            }),
+            augments: (1..=5)
+                .map(|i| AugmentTier {
+                    augment_id: i,
+                    tier: 1,
+                    pick_rate: 0.2,
+                })
+                .collect(),
+            ..LiveRoster::default()
+        };
+        let offers = |state: &mut AppState, roster: &LiveRoster| {
+            state.live_roster = Some(Ok(std::sync::Arc::new(roster.clone())));
+            visible(state)
+                .into_iter()
+                .filter(|w| matches!(w, Widget::Augments | Widget::ArenaItems))
+                .collect::<Vec<_>>()
+        };
+        assert!(offers(&mut state, &roster).is_empty());
+
+        roster.offers = vec![
+            OfferTier {
+                tier: 1,
+                pick_rate: Some(0.2),
+            };
+            3
+        ];
+        assert_eq!(offers(&mut state, &roster), [Widget::Augments]);
+        state.settings.overlays.augment_stats = false;
+        assert_eq!(offers(&mut state, &roster), [Widget::ArenaItems]);
+    }
 
     #[test]
     fn next_skill_follows_the_order() {

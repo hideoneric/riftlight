@@ -1,0 +1,28 @@
+{"data":[
+{"champion_id":"103","dt":"2026-12-01","patch":"16.24","data":{
+  "num_games":4200,"pick_rate":0.04,"avg_placement":3.5,"top_1_percent":0.15,"top_2_percent":0.29,"top_4_percent":0.67,"tier":2,
+  "augments":{
+    "301":{"num_games":900,"pick_rate":0.21,"avg_placement":3.0,"top_1_percent":0.22,"top_4_percent":0.75,"tier":1},
+    "302":{"num_games":500,"pick_rate":0.11,"avg_placement":3.4,"top_1_percent":0.17,"top_4_percent":0.7,"tier":1},
+    "303":{"num_games":700,"pick_rate":0.17,"avg_placement":3.6,"top_1_percent":0.14,"top_4_percent":0.62,"tier":3},
+    "304":{"num_games":40,"pick_rate":0.01,"avg_placement":4.4,"top_1_percent":0.05,"top_4_percent":0.4}
+  },
+  "items":{
+    "0":{"num_games":4200,"pick_rate":1.0,"tier":1},
+    "443054":{"num_games":400,"pick_rate":0.08,"avg_placement":3.0,"top_1_percent":0.22,"top_4_percent":0.8,"tier":1},
+    "3089":{"num_games":900,"pick_rate":0.18,"avg_placement":3.2,"top_1_percent":0.19,"top_4_percent":0.71,"tier":2},
+    "3157":{"num_games":1300,"pick_rate":0.31,"avg_placement":3.3,"top_1_percent":0.18,"top_4_percent":0.7,"tier":2},
+    "3006":{"num_games":2000,"pick_rate":0.4,"avg_placement":3.5,"top_1_percent":0.15,"top_4_percent":0.66,"tier":3},
+    "1055":{"num_games":300,"pick_rate":0.06,"avg_placement":3.9,"top_1_percent":0.1,"top_4_percent":0.55,"tier":4},
+    "3340":{"num_games":100,"pick_rate":0.02,"avg_placement":4.0}
+  },
+  "teammates":{
+    "89":{"num_games":120,"pick_rate":0.024,"avg_placement":2.9,"top_1_percent":0.25,"top_4_percent":0.8,"tier":1},
+    "25":{"num_games":60,"pick_rate":0.012,"avg_placement":3.8,"top_1_percent":0.1,"top_4_percent":0.6,"tier":5},
+    "12":{"num_games":90,"pick_rate":0.018,"avg_placement":3.1,"top_1_percent":0.2,"top_4_percent":0.72,"tier":1}
+  },
+  "skill_orders":[
+    {"num_games":90,"skill_order":[1,3,2,1,1,4]}
+  ]
+}}
+]}

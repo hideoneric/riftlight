@@ -1,0 +1,23 @@
+{"data":[
+{"champion_id":"50","dt":"2026-12-01","patch":"16.24","data":{
+  "num_games":5000,"pick_rate":0.05,"avg_placement":3.4,"top_1_percent":0.16,"top_2_percent":0.3,"top_4_percent":0.69,"tier":2,
+  "augments":{
+    "1001":{"num_games":800,"pick_rate":0.2,"avg_placement":3.1,"top_1_percent":0.2,"top_4_percent":0.72,"tier":1},
+    "1002":{"num_games":300,"pick_rate":0.06,"avg_placement":3.9,"top_1_percent":0.1,"top_4_percent":0.55,"tier":4},
+    "bad":{"num_games":10,"pick_rate":0.5,"tier":1}
+  },
+  "items":{
+    "443054":{"num_games":400,"pick_rate":0.08,"avg_placement":3.0,"top_1_percent":0.22,"top_4_percent":0.8,"tier":1},
+    "3006":{"num_games":2000,"pick_rate":0.4,"avg_placement":3.5,"top_1_percent":0.15,"top_4_percent":0.66,"tier":3},
+    "3089":{"num_games":900,"pick_rate":0.18,"avg_placement":3.2,"top_1_percent":0.19,"top_4_percent":0.71,"tier":2}
+  },
+  "teammates":{
+    "89":{"num_games":120,"num_duos":121,"pick_rate":0.024,"avg_placement":2.9,"top_1_percent":0.25,"top_4_percent":0.8,"tier":1},
+    "25":{"num_games":60,"num_duos":60,"pick_rate":0.012,"avg_placement":3.8,"top_1_percent":0.1,"top_4_percent":0.6,"tier":5}
+  },
+  "skill_orders":[
+    {"num_games":40,"skill_order":[1,2,3]},
+    {"num_games":90,"skill_order":[3,1,2,3,3,4]}
+  ]
+}}
+]}

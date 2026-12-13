@@ -957,6 +957,9 @@ its color, a 30% border and the percentage in bold.
 
 The build panel shows Prismatics, Common Items and Starting & Boots as 36px
 items with a tier letter and pick rate under each, and a skill order grid.
+Riftlight adds an Augments row under them (the champion's best augments
+as the same tiles). Choosing another player's champion in the menu shows a
+note, since the data is loaded for your champion only.
 Under it a lobby damage bar, then 16 cards of 172x300, 6 per row.
 
 ### States

@@ -165,10 +165,12 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
   `rl-engine` can also call `active_game_by_puuid` for a missing roster
   and request ranks and masteries. Summoner search requests ranks and up
   to 20 games. It does not request masteries.
-- The champion page already calls `arena_champion` for item and augment
-  statistics. Match Details requests the mode's augment list and uses it
-  to resolve IDs to names, descriptions and icons. Unknown IDs fall back
-  to `Augment <id>`.
+- The champion page, Arena champ select and the Live Game Arena panel use
+  `arena_champion` for item and augment statistics, grouped by
+  `rl_engine::arena::item_group`. Match Details and Live Game look up
+  augment IDs in the current patch's augment list
+  (`match_detail::hero::augments_of`). Unknown IDs, such as augments
+  removed since an older game, fall back to `Augment <id>`.
 
 ## Review results
 
@@ -222,9 +224,14 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 - Clicking a ban suggestion during your turn confirms the ban immediately.
   The UI has no separate click to preview a ban. The "1-Click Champion
   Picks" setting applies to picks.
-- The engine leaves `ChampSelectView::arena`, `LiveRoster::arena` and
-  `LiveRoster::augments` empty. The Live Client API does not expose the
-  offers on screen. The loading overlay also lacks lane matchup win rates.
+- Arena champ select and Live Game use Blitz.gg `arena_champions`,
+  `arena_trios` and `arena_champion` (`rl_engine::arena`), with Blitz.gg as
+  the build source only. Live Game loads items and augments for your own
+  champion; ARAM Mayhem live games show no augment tiers. The Arena build
+  is shown, not imported. `LiveRoster::offers` stays empty because the Live
+  Client API does not expose the offers on screen, so the offer overlays
+  show only in demo mode. None of this has been checked in a real Arena
+  game. The loading overlay also lacks lane matchup win rates.
 - If Blitz.gg fails, champ select can use local builds after a crawl.
   Champion page tabs and the main stats and tier list tables have no
   equivalent local fallback.
@@ -260,8 +267,7 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 5. Repeat the release benchmarks with `rl-bench` on the same machine and
    measure frame time and memory while switching pages.
 6. Add matchup, one-trick and pro builds to champ select using
-   `page_builds` with `BuildFilter` and `pro_matches`. Reuse the champion
-   page's Arena stats in champ select and Live Game where applicable.
+   `page_builds` with `BuildFilter` and `pro_matches`.
 7. Track camps per side and allow a configurable `TextInput` height.
 
 ## Decisions already made

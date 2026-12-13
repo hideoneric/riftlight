@@ -11,6 +11,8 @@
 //!   from the LCU match history. Not available through the Riot API
 //!   without many match requests, so it stays empty there.
 //! - Damage split: Blitz.gg (`postmatch_damage`), one request per queue.
+//! - Arena item and augment tiers of the local champion: Blitz.gg
+//!   `arena_champion` (see [`crate::arena`]).
 //!
 //! Every lookup may fail on its own; the player then shows "--" for that
 //! part. [`load_roster`] never fails as a whole when it has players.
@@ -18,12 +20,15 @@
 use std::collections::HashMap;
 
 use futures::future::join_all;
+use std::sync::Arc;
+
 use rl_blitz::{Benchmark, BlitzClient, DamageShare, Queue};
+use rl_ddragon::StaticData;
 use rl_lcu::LcuClient;
 use rl_lcu::models::{GameflowPlayer, MatchHistory, RankedStats};
 use rl_riot_api::RiotApi;
 use rl_riot_api::dto::{CurrentGameInfo, LeagueEntryDto};
-use rl_stats::Role;
+use rl_stats::{Role, Skill};
 
 use crate::events::RankView;
 use crate::planner::position_role;
@@ -152,19 +157,29 @@ pub struct ArenaBuild {
     pub common: Vec<TieredItem>,
     /// Starting items and boots.
     pub starting: Vec<TieredItem>,
+    /// Ability per level, empty when unknown.
+    pub skill_order: Vec<Skill>,
 }
 
-/// An augment with its tier and pick rate for the local champion.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// An augment with its tier and pick rate for the local champion. The app
+/// looks up the name and icon in the mode's augment list.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AugmentTier {
-    /// Augment name.
-    pub name: String,
-    /// Short category, for example "Damage" or "Utility".
-    pub category: String,
+    /// Augment id.
+    pub augment_id: i64,
     /// Tier from 1 (S) to 5 (D).
     pub tier: u8,
     /// Pick rate from 0 to 1.
     pub pick_rate: f64,
+}
+
+/// The tier of one augment or Arena item the game offers on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct OfferTier {
+    /// Tier from 1 (S) to 5 (D).
+    pub tier: u8,
+    /// Pick rate from 0 to 1, `None` when the source has none.
+    pub pick_rate: Option<f64>,
 }
 
 /// Where the player list came from.
@@ -195,12 +210,17 @@ pub struct LiveRoster {
     /// Blitz.gg averages of the local player's champion and role at the
     /// benchmark rank, for the benchmarking overlay.
     pub benchmark: Option<Benchmark>,
-    /// Arena item tiers of the local champion. No public source exists
-    /// yet, so the engine leaves it `None`.
+    /// Arena item tiers and skill order of the local champion (Blitz.gg
+    /// `arena_champion`). `None` outside Arena or without data.
     pub arena: Option<ArenaBuild>,
-    /// Augment tiers of the local champion (Arena, ARAM Mayhem). No public
-    /// source exists yet, so the engine leaves it empty.
+    /// The local champion's best Arena augments from the same page, best
+    /// first. Empty outside Arena or without data.
     pub augments: Vec<AugmentTier>,
+    /// Tiers of the three augments or Arena items on screen, left to
+    /// right, for the offer overlays. The Live Client Data API does not
+    /// expose offers and Riftlight does not guess them from `augments` or
+    /// `arena`, so the engine leaves this empty; only demo mode fills it.
+    pub offers: Vec<OfferTier>,
     /// Lane win rate (0 to 1) of an ally champion against the enemy
     /// champion in the same position, keyed by (ally, enemy) champion key.
     /// No source is wired yet, so the engine leaves it empty and the
@@ -446,6 +466,8 @@ pub struct RosterRequest {
     pub blitz: Option<BlitzClient>,
     /// Rank filter of the benchmarks, e.g. `EMERALD+`.
     pub benchmark_tier: String,
+    /// Data Dragon data, to sort Arena items into groups.
+    pub static_data: Option<Arc<StaticData>>,
 }
 
 /// Loads the roster. `Err` only when no source knows the players.
@@ -485,33 +507,50 @@ pub async fn load_roster(req: RosterRequest) -> Result<LiveRoster, String> {
     });
     let players: Vec<RosterPlayer> = join_all(lookups).await;
 
-    let damage = match &req.blitz {
-        Some(blitz) => match blitz.champion_damage(req.mode.blitz_queue()).await {
-            Ok(rows) => rl_blitz::damage_by_champion(&rows),
+    let me = players.iter().find(|p| p.is_me);
+    let damage = async {
+        let blitz = req.blitz.as_ref()?;
+        match blitz.champion_damage(req.mode.blitz_queue()).await {
+            Ok(rows) => Some(rl_blitz::damage_by_champion(&rows)),
             Err(e) => {
                 tracing::debug!(error = %e, "no Blitz.gg damage splits");
-                notes.push("Damage splits are unavailable (Blitz.gg did not answer).".into());
-                HashMap::new()
-            }
-        },
-        None => HashMap::new(),
-    };
-
-    let benchmark = match (&req.blitz, players.iter().find(|p| p.is_me)) {
-        (Some(blitz), Some(me)) => {
-            match blitz
-                .champion_benchmarks(req.mode.blitz_queue(), &req.benchmark_tier)
-                .await
-            {
-                Ok(rows) => pick_benchmark(&rows, me.champion_id, me.position),
-                Err(e) => {
-                    tracing::debug!(error = %e, "no Blitz.gg benchmarks");
-                    None
-                }
+                None
             }
         }
-        _ => None,
     };
+    let benchmark = async {
+        let (blitz, me) = (req.blitz.as_ref()?, me?);
+        match blitz
+            .champion_benchmarks(req.mode.blitz_queue(), &req.benchmark_tier)
+            .await
+        {
+            Ok(rows) => pick_benchmark(&rows, me.champion_id, me.position),
+            Err(e) => {
+                tracing::debug!(error = %e, "no Blitz.gg benchmarks");
+                None
+            }
+        }
+    };
+    // `Err` only when the request failed.
+    let arena_page = async {
+        let (Some(blitz), Some(me), LiveMode::Arena) = (&req.blitz, me, req.mode) else {
+            return Ok(None);
+        };
+        blitz.arena_champion(me.champion_id).await.map_err(|e| {
+            tracing::debug!(error = %e, "no Blitz.gg Arena page");
+        })
+    };
+    let (damage, benchmark, arena_page) = tokio::join!(damage, benchmark, arena_page);
+    if req.blitz.is_some() && damage.is_none() {
+        notes.push("Damage splits are unavailable (Blitz.gg did not answer).".into());
+    }
+    let damage = damage.unwrap_or_default();
+    let arena_page = arena_page.unwrap_or_else(|()| {
+        notes
+            .push("Arena item and augment tiers are unavailable (Blitz.gg did not answer).".into());
+        None
+    });
+    let data = req.static_data.as_deref();
 
     Ok(LiveRoster {
         game_id: req.game_id,
@@ -521,8 +560,14 @@ pub async fn load_roster(req: RosterRequest) -> Result<LiveRoster, String> {
         players,
         damage,
         benchmark,
-        arena: None,
-        augments: Vec::new(),
+        arena: arena_page
+            .as_ref()
+            .and_then(|p| crate::arena::live_build(p, data)),
+        augments: arena_page
+            .as_ref()
+            .map(crate::arena::augment_tiers)
+            .unwrap_or_default(),
+        offers: Vec::new(),
         lane_win_rates: HashMap::new(),
         source,
         notes,

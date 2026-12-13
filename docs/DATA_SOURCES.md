@@ -115,9 +115,12 @@ Crate `rl-live-client`.
   item prices), K / D / A, level and ability ranks of the active player,
   items, levels and death state of every player. The API has no ability
   cooldowns, no ability ranks of other players, no augment or item offers
-  and no relic pickups, so the ultimate overlay shows ranks from levels,
-  relic timers stop at the first spawn, and augment and Arena item tiers
-  show only when a source provides them (none does yet).
+  and no relic pickups, so the ultimate overlay shows ranks from levels and
+  relic timers stop at the first spawn. The augment and Arena item offer
+  overlays need the tiers of the three offers on screen, which no approved
+  source reports, so they show only in demo mode. Riftlight does not guess
+  offers from the champion's general augment and item tiers; Live Game
+  shows those as lists instead.
 
 Tested only with synthetic fixtures. Not yet checked against a running game.
 
@@ -237,15 +240,15 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 | `GET {base}/champion_postmatch_stats` with `postmatch_stats` in `columns` | `champion_id`, `queue_id`, `individual_position` (when known), `tier` (rank group such as `EMERALD+` or `GOLD`, ranked only), `region=WORLD` | Match Details analysis: per-game averages of the champion (deaths, damage, minions, ability casts, gold, vision). Not cached; asked once per match and rank group |
 | `GET {base}/champion_postmatch_stats` (stats tables) | `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), `tier` (ranked only), `region`, `columns=champion_id,champion_role_tier_filtered,individual_position,patch,champion_role_pickrate,win_rate,champion_ban_rate,lane_win_rate,previous_patch_stats,is_most_popular_role,role_pct_games,games`, plus `mastery_stats` for the mastery table | Champion stats tables (Ranked, ARAM, URF, Mastery) and the Ranked, ARAM and URF tier lists |
 | `GET {base}/champion_synergies_stats` | `queue_id=RANKED_SOLO_5X5`, `tier`, `region`, `individual_position` and `ally_individual_position` (for example `BOT` and `SUPPORT`) | Synergies table: duo tier, win rate, games |
-| `GET {base}/arena_champions` | none (a `region` filter gives `invalid_filter_combination`) | Arena stats table and tier list: tier, average placement, top 1, 2 and 4 rates, pick rate, games |
-| `GET {base}/arena_trios` | none | Arena 3v3 stats table and tier list; `champion_ids` is a string like `"1:83:427"` |
+| `GET {base}/arena_champions` | none (a `region` filter gives `invalid_filter_combination`) | Arena stats table and tier list: tier, average placement, top 1, 2 and 4 rates, pick rate, games. Arena champ select: crowd favorites (pick rate) and best champions (tier, then placement) |
+| `GET {base}/arena_trios` | none | Arena 3v3 stats table and tier list; `champion_ids` is a string like `"1:83:427"`. Arena champ select: best 3v3 teams |
 | `GET {base}/aram_mayhem_champions` | none | ARAM Mayhem tier list (tier only) |
 | `GET {base}/champion_cms_tierlist` | `queue_id=CLASSIC_5x5` | League Classic tier list; ids are 60000 plus the champion key, with a tier per role and no patch |
 | `GET {base}/champion_matchups_stats` | `champion_id`, `queue_id=RANKED_SOLO_5X5`, `tier` (the champion page's rank filter, `EMERALD+` by default), `region=WORLD`, `individual_position` | Counters tab and the matchup filter |
 | `GET {base}/champion_synergies_stats_unlimited` | as above plus `ally_individual_position` | Synergies tab; champ select synergy lists (the ally's champion and role, with the local role as the ally role, `tier=EMERALD+`) |
 | `GET {base}/otp_players` | `champion_id`, `individual_position` | One Tricks tab |
 | `GET {base}/champion_item_stats` | `champion_id`, `individual_position`, `queue_id`, `tier` | Item performance table |
-| `GET {base}/arena_champion` | `champion_id` | Arena tab |
+| `GET {base}/arena_champion` | `champion_id` | Arena tab; in Arena champ select the build of the local pick and the teammate's best partners (`teammates`); in an Arena game the local champion's item tiers, skill order and best augments |
 | `GET {base}/aram_mayhem_champion` | `champion_id` | ARAM Mayhem augment tiers |
 | `GET {base}/champion_cms_builds` | `champion_id=60000+id`, `queue_id=CLASSIC_5x5` | League Classic builds |
 | `GET https://lol.v2.iesdev.com/lol/pro_match_ids` | `champion_id`, optional `role` | Pro builds (games under 20 minutes are dropped) |
