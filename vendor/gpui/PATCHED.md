@@ -1,12 +1,40 @@
 # Patched gpui 0.2.2
 
-This is gpui 0.2.2 from crates.io with one change to the Windows backend.
-The root `Cargo.toml` applies it with `[patch.crates-io]`. The `examples/`
-and `tests/` folders of the crate are left out, and their `[[example]]` and
-`[[test]]` entries are removed from `Cargo.toml`. Nothing else differs from
-the published crate.
+This is gpui 0.2.2 from crates.io with two changes: Windows idle CPU (the
+vsync thread) and browser-like wheel scrolling. The root `Cargo.toml`
+applies it with `[patch.crates-io]`. The `examples/` and `tests/` folders
+of the crate are left out, and their `[[example]]` and `[[test]]` entries
+are removed from `Cargo.toml`. Nothing else differs from the published
+crate.
 
-## The problem
+## Wheel scrolling
+
+Stock gpui jumps a scroll area three text lines (about 63 px in Riftlight)
+per wheel step, and every scroll area under the mouse moves at once, so
+an inner list and the page scrolled together. All changes are in
+`src/elements/div.rs`:
+
+- `SmoothScroll` eases a whole wheel step to its end. Each frame covers a
+  fixed share of the distance left (time constant 40 ms), so a step that
+  comes during the animation moves the end further and the motion goes on
+  without restarting. Pixel deltas and line fractions (touchpads) move
+  directly unless an animation is running. `ScrollHandle::set_offset`
+  and the new `ScrollHandle::stop_wheel_scroll` end the animation, and so
+  does any other change of the offset (scroll to an item).
+- On Windows a line is 100/3 px, as in Chrome and Edge, so one step with
+  the default three lines is 100 px. Other platforms keep the line height.
+- Only the innermost area that can still move in that direction takes a
+  step. An area at its end leaves the step to the area around it. A scroll
+  area that takes a step stops the event, so `on_scroll_wheel` listeners
+  on elements around it no longer see it (stock gpui let every wheel
+  event bubble on).
+- `wheel_latch`: steps less than 500 ms apart stay on the area that took
+  the last one while it is under the mouse, as browsers do, so a list
+  that moves under the mouse while the page scrolls does not take over.
+
+## Windows idle CPU
+
+### The problem
 
 On Windows, gpui runs a thread that waits for every vblank and then calls
 `RedrawWindow` on every window. Each call wakes the UI thread with a
@@ -47,7 +75,8 @@ instead of being checked 180 times a second.
 
 ## Updating gpui
 
-When moving to a newer gpui, first check whether its Windows vsync thread
-still redraws every window on every vblank. If it does, copy the new crate
-here and apply the same calls (search for "Riftlight patch"). If it does
-not, delete this folder and the `gpui` line under `[patch.crates-io]`.
+When moving to a newer gpui, copy the new crate here and apply both
+changes again (search for "Riftlight patch"). Drop the vsync change if the
+Windows vsync thread no longer redraws every window on every vblank, and
+the wheel change if gpui eases wheel steps itself. Once neither is needed,
+delete this folder and the `gpui` line under `[patch.crates-io]`.

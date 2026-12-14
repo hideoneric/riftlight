@@ -35,9 +35,12 @@ The following fixes are on `main` through PR #2.
 - Names and champion portraits in champ select, the live game and the post
   game page open the player's profile (when the Riot ID is known) or the
   champion page.
-- Wheel scrolling animates over 140 ms instead of jumping three lines, and
-  a page change keeps the scroll offset per page in the back and forward
-  history.
+- Wheel scrolling works like a browser in every scroll area (patched
+  gpui): a wheel step eases out over about 150 ms and quick steps add up
+  without restarting the motion. On Windows a step is 100 px per three
+  lines. An inner list and the page never scroll together, and steps in
+  quick succession stay on the area that took the first one. A page change
+  keeps the scroll offset per page in the back and forward history.
 - In champ select, clicking a keystone or spell pair updates the build
   and triggers an import.
 - The nav row shows a green "Live Game", "Champ Select" or "Post Game" entry

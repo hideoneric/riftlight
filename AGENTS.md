@@ -68,7 +68,7 @@ crates/app/             riftlight: gpui binary
   assets/icons/         Riftlight's own SVG icons
   assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)
-vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix (see below)
+vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix and wheel scrolling (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
 installer/riftlight.iss Inno Setup script for the Windows installer
 .github/workflows/      ci.yml; release.yml (installer on main, release on v* tags);
@@ -363,7 +363,10 @@ depends on a fixed xattr release. Details: `vendor/xattr/PATCHED.md`.
 On Windows, gpui 0.2.2 redraws every window on every vblank, which kept an
 idle window at about 1% of a core. `vendor/gpui/` is gpui 0.2.2 (without
 its examples and tests) where windows ask the vsync thread for frames and
-the thread sleeps otherwise. Each change is marked "Riftlight patch". The
+the thread sleeps otherwise. It also makes wheel scrolling work like a
+browser in every scroll area (`src/elements/div.rs`): steps ease out,
+inner lists and the page never scroll together, and quick steps stay on
+one area. Each change is marked "Riftlight patch". The
 compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
 that is upstream code, left as it is. Details and how to update:
 `vendor/gpui/PATCHED.md`.

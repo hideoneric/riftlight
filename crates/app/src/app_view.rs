@@ -25,19 +25,18 @@
 //! The root view also opens and closes the overlay window when "overlay
 //! enabled" and "in a game" change.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, AnyImageCache, AnyView, App, Context, Decorations,
-    DispatchPhase, Element, ElementId, Entity, FocusHandle, GlobalElementId, ImageCache,
-    ImageCacheError, ImageCacheProvider, InspectorElementId, IntoElement, KeyBinding, LayoutId,
-    MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
-    RetainAllImageCache, ScrollDelta, ScrollWheelEvent, SharedString, StyleRefinement,
-    Subscription, Visibility, Window, WindowControlArea, actions, canvas, deferred, div,
-    image_cache, linear_color_stop, linear_gradient, point, prelude::*, px,
+    Element, ElementId, Entity, FocusHandle, GlobalElementId, ImageCache, ImageCacheError,
+    ImageCacheProvider, InspectorElementId, IntoElement, KeyBinding, LayoutId, MouseButton,
+    NavigationDirection, Pixels, Render, RenderImage, Resource, RetainAllImageCache, SharedString,
+    StyleRefinement, Subscription, Visibility, Window, WindowControlArea, actions, deferred, div,
+    image_cache, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -1316,34 +1315,13 @@ fn live_banner(cx: &mut Context<AppView>) -> impl IntoElement {
         )
 }
 
-/// How long a mouse wheel step takes to scroll.
-const WHEEL_SCROLL_TIME: Duration = Duration::from_millis(140);
-
-/// A running smooth scroll of the page area.
-#[derive(Debug, Clone, Copy)]
-struct WheelScroll {
-    from: Point<Pixels>,
-    to: Point<Pixels>,
-    start: Instant,
-}
-
-/// Smooth scrolling state shared with the wheel listener.
-#[derive(Default)]
-struct Smooth {
-    /// A mouse wheel step arrived since the last render.
-    wheel: bool,
-    /// The running animation.
-    running: Option<WheelScroll>,
-}
-
 /// The scrolling page area. It is its own view so the root view can draw
 /// it cached: hovering the nav row or opening a menu then does not rebuild
 /// the page. It re-renders when the page is notified (every page observes
 /// the state) and when the shown page changes.
 ///
-/// gpui moves a scroll area by three lines per mouse wheel step at once.
-/// The page area eases to the new position over [`WHEEL_SCROLL_TIME`]
-/// instead; touchpads (pixel deltas) scroll directly.
+/// Mouse wheel steps ease in every scroll area; that lives in the patched
+/// gpui (`vendor/gpui/PATCHED.md`).
 struct PageHost {
     state: Entity<AppState>,
     pages: Pages,
@@ -1356,9 +1334,6 @@ struct PageHost {
     probe: Rc<Cell<Option<(Page, bool)>>>,
     /// The page drawn hidden, and since when.
     waiting_since: Option<(Page, Instant)>,
-    /// Scroll offset drawn in the last render.
-    drawn_offset: Point<Pixels>,
-    smooth: Rc<RefCell<Smooth>>,
     _observe: Subscription,
 }
 
@@ -1379,49 +1354,8 @@ impl PageHost {
             banner,
             probe: Rc::default(),
             waiting_since: None,
-            drawn_offset: Point::default(),
-            smooth: Rc::default(),
             _observe,
         }
-    }
-
-    /// Turns a jump of the scroll offset made by a wheel step into an
-    /// eased scroll, and moves a running one forward.
-    fn ease_scroll(&mut self, handle: &gpui::ScrollHandle, window: &mut Window) {
-        let mut smooth = self.smooth.borrow_mut();
-        let wheel = std::mem::take(&mut smooth.wheel);
-        let offset = handle.offset();
-        if offset != self.drawn_offset {
-            smooth.running = wheel.then(|| {
-                // gpui clamps the offset only when it lays out the area.
-                let max = handle.max_offset();
-                let to = point(
-                    offset.x.clamp(-max.width, px(0.)),
-                    offset.y.clamp(-max.height, px(0.)),
-                );
-                WheelScroll {
-                    from: self.drawn_offset,
-                    to,
-                    start: Instant::now(),
-                }
-            });
-        }
-        if let Some(scroll) = smooth.running {
-            let t = scroll.start.elapsed().as_secs_f32() / WHEEL_SCROLL_TIME.as_secs_f32();
-            if t >= 1. {
-                handle.set_offset(scroll.to);
-                smooth.running = None;
-            } else {
-                // Ease out: fast start, slow end.
-                let k = 1. - (1. - t).powi(3);
-                handle.set_offset(point(
-                    scroll.from.x + (scroll.to.x - scroll.from.x) * k,
-                    scroll.from.y + (scroll.to.y - scroll.from.y) * k,
-                ));
-                window.request_animation_frame();
-            }
-        }
-        self.drawn_offset = handle.offset();
     }
 }
 
@@ -1433,9 +1367,8 @@ impl Render for PageHost {
         };
         let handle = self.state.read(cx).page_scroll.clone();
         if shown != self.shown {
-            // Navigation sets the offset itself; do not animate to it.
-            self.smooth.borrow_mut().running = None;
-            self.drawn_offset = handle.offset();
+            // A wheel step on the old page must not keep scrolling the new one.
+            handle.stop_wheel_scroll();
         }
         self.shown = shown;
         self.banner = self.state.read(cx).shows_live_banner();
@@ -1478,43 +1411,9 @@ impl Render for PageHost {
                 window.request_animation_frame();
             }
         }
-        self.ease_scroll(&handle, window);
-        let smooth = self.smooth.clone();
-        let wheel_handle = handle.clone();
-        // Sees wheel steps before the scroll area moves: it marks them, and
-        // during an animation it puts the offset at the animation's end so
-        // quick steps add up.
-        let wheel_listener = canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                window.on_mouse_event(move |event: &ScrollWheelEvent, phase, _, _| {
-                    // Only whole wheel steps animate. Trackpads send pixels
-                    // on macOS and small line fractions on Windows; they
-                    // already move smoothly and would only lag.
-                    let step = match event.delta {
-                        ScrollDelta::Lines(d) => d.x.abs().max(d.y.abs()),
-                        ScrollDelta::Pixels(_) => 0.0,
-                    };
-                    if phase != DispatchPhase::Capture
-                        || !bounds.contains(&event.position)
-                        || step < 1.0
-                    {
-                        return;
-                    }
-                    let mut smooth = smooth.borrow_mut();
-                    smooth.wheel = true;
-                    if let Some(scroll) = smooth.running {
-                        wheel_handle.set_offset(scroll.to);
-                    }
-                });
-            },
-        )
-        .absolute()
-        .size_full();
         div()
             .relative()
             .size_full()
-            .child(wheel_listener)
             .when(waiting, |d| d.child(progress_bar()))
             .child(
                 scroll_container("page-scroll").track_scroll(&handle).child(
