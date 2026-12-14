@@ -5,8 +5,8 @@
 //! on one scale (100 per division), colored by tier.
 
 use gpui::{
-    AnchoredPositionMode, AnyElement, Context, Div, MouseButton, anchored, deferred, div, point,
-    prelude::*, px,
+    AnchoredPositionMode, AnyElement, Context, Div, MouseButton, anchored, div, point, prelude::*,
+    px,
 };
 use rl_engine::lp_history::{LpSnapshot, tier_index};
 use rl_engine::profile::ProfileView;
@@ -219,7 +219,7 @@ pub fn menu<T: 'static>(
             toggle(page, false);
             cx.notify();
         }))
-        .child(deferred(
+        .child(crate::components::page_popup(
             anchored()
                 .position_mode(AnchoredPositionMode::Local)
                 .position(point(px(0.), theme::CONTROL_HEIGHT + px(4.)))

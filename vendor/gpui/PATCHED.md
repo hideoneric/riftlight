@@ -1,11 +1,11 @@
 # Patched gpui 0.2.2
 
-This is gpui 0.2.2 from crates.io with two changes: Windows idle CPU (the
-vsync thread) and browser-like wheel scrolling. The root `Cargo.toml`
-applies it with `[patch.crates-io]`. The `examples/` and `tests/` folders
-of the crate are left out, and their `[[example]]` and `[[test]]` entries
-are removed from `Cargo.toml`. Nothing else differs from the published
-crate.
+This is gpui 0.2.2 from crates.io with three changes: Windows idle CPU
+(the vsync thread), browser-like wheel scrolling, and shaped text kept
+across frames. The root `Cargo.toml` applies it with `[patch.crates-io]`.
+The `examples/` and `tests/` folders of the crate are left out, and their
+`[[example]]` and `[[test]]` entries are removed from `Cargo.toml`. Nothing
+else differs from the published crate.
 
 ## Wheel scrolling
 
@@ -43,7 +43,7 @@ callback does nothing, but the wakeups alone kept an idle Riftlight window
 at about 1% of a core on a 180 Hz monitor (about 74 us of UI thread time
 per vblank). The vsync thread itself used another 0.3%.
 
-## The change
+### The change
 
 Windows ask for frames, and the vsync thread sleeps while nobody has asked.
 
@@ -66,17 +66,37 @@ Every changed spot has a comment starting with "Riftlight patch". Frames
 the OS asks for (`WM_PAINT` after a resize, uncovering the window) are not
 affected: they never went through the vsync thread.
 
-## Results
+### Results
 
 Measured with `rl-bench app` on Windows 11, Ryzen 9 5950X, 180 Hz monitor,
 demo mode on the home page: idle CPU went from about 1.0% to under 0.1%
 of one core, and the home page draws 3 frames in 25 s (all during startup)
 instead of being checked 180 times a second.
 
+## Shaped lines kept across frames
+
+### The problem
+
+`LineLayoutCache` (`src/text_system/line_layout.rs`) keeps only the lines
+of the current and the previous frame. A page that was not drawn in the
+previous frame has all its text shaped again (DirectWrite on Windows) when
+it comes back. On a page switch this took several milliseconds per page.
+
+### The change
+
+`LineLayoutCache` has a third map, `retained`. `finish_frame` moves the
+lines that the finished frame did not reuse into it, and `layout_line`
+looks there when a line is in neither frame. The map holds at most
+`RETAINED_LINES` (16,384) lines; when a frame would push it past that, it
+is cleared first. Wrapped lines still compute their wrap points again,
+but they shape their text through `layout_line`, so they use the kept
+lines too.
+
 ## Updating gpui
 
-When moving to a newer gpui, copy the new crate here and apply both
+When moving to a newer gpui, copy the new crate here and apply the
 changes again (search for "Riftlight patch"). Drop the vsync change if the
-Windows vsync thread no longer redraws every window on every vblank, and
-the wheel change if gpui eases wheel steps itself. Once neither is needed,
+Windows vsync thread no longer redraws every window on every vblank, the
+wheel change if gpui eases wheel steps itself, and the text change if
+`LineLayoutCache` keeps lines longer than two frames. Once none is needed,
 delete this folder and the `gpui` line under `[patch.crates-io]`.

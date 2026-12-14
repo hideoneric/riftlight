@@ -26,17 +26,17 @@
 //! enabled" and "in a game" change.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyImageCache, AnyView, App, Context, Decorations,
-    Element, ElementId, Entity, FocusHandle, GlobalElementId, ImageCache, ImageCacheError,
-    ImageCacheProvider, InspectorElementId, IntoElement, KeyBinding, LayoutId, MouseButton,
-    NavigationDirection, Pixels, Render, RenderImage, Resource, RetainAllImageCache, SharedString,
-    StyleRefinement, Subscription, Visibility, Window, WindowControlArea, actions, deferred, div,
-    image_cache, linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, AnyView, App, Context, Decorations, Element, ElementId, Entity, FocusHandle,
+    GlobalElementId, ImageCache, ImageCacheError, InspectorElementId, IntoElement, KeyBinding,
+    LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
+    RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window, WindowControlArea,
+    actions, deferred, div, image_cache, linear_color_stop, linear_gradient, prelude::*, px,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -367,6 +367,14 @@ impl AppView {
             }
             Target::Modal(modal) => s.set_modal(Some(modal), cx),
         });
+    }
+
+    /// Starts loading the page behind a link the pointer is on, so it opens
+    /// at once when clicked.
+    fn load_ahead(&mut self, target: Target, cx: &mut Context<Self>) {
+        if let Target::Page(page) = target {
+            self.state.update(cx, |s, cx| s.set_prefetch(page, cx));
+        }
     }
 
     fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -755,6 +763,7 @@ impl AppView {
                     if *hovered {
                         this.nav_hover = Some(index);
                         this.menu_hover = None;
+                        this.load_ahead(target, cx);
                     } else if this.nav_hover == Some(index) {
                         this.nav_hover = None;
                     }
@@ -845,6 +854,11 @@ impl AppView {
                     .text_color(if selected { theme::TEXT } else { theme::SHADE1 })
                     .when(selected, |r| r.bg(theme::MENU_HOVER))
                     .hover(|s| s.bg(theme::MENU_HOVER).text_color(theme::TEXT))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        if *hovered {
+                            this.load_ahead(target, cx);
+                        }
+                    }))
                     .on_click(cx.listener(move |this, _, _, cx| this.go(target, cx)))
                     .child(*label)
             });
@@ -1329,11 +1343,16 @@ struct PageHost {
     shown: Page,
     /// Whether the live game banner covered the bottom in the last render.
     banner: bool,
-    /// The page drawn hidden in the last frame, and whether it built
-    /// loading placeholders ([`LoadProbe`]).
-    probe: Rc<Cell<Option<(Page, bool)>>>,
     /// The page drawn hidden, and since when.
     waiting_since: Option<(Page, Instant)>,
+    /// Image caches of the page views shown last, newest first (see
+    /// [`PageCaches`]).
+    caches: Vec<PageCaches>,
+    /// The page loading ahead of a click (`AppState::prefetch`), and since
+    /// when.
+    prefetch_since: Option<(Page, Instant)>,
+    /// The last page loaded ahead that is ready, or that took too long.
+    prefetched: Rc<Cell<Option<Page>>>,
     _observe: Subscription,
 }
 
@@ -1352,8 +1371,10 @@ impl PageHost {
             pages,
             shown,
             banner,
-            probe: Rc::default(),
             waiting_since: None,
+            caches: Vec::new(),
+            prefetch_since: None,
+            prefetched: Rc::default(),
             _observe,
         }
     }
@@ -1379,8 +1400,9 @@ impl Render for PageHost {
         } else {
             theme::SPACE_6
         };
-        // The next page loads hidden; show it once its last layout built
-        // no loading placeholders, or after `PAGE_WAIT`.
+        // The next page loads hidden. `PageSwitch` shows it in the first
+        // frame whose layout builds no loading placeholders; after
+        // `PAGE_WAIT` it shows with them.
         let waiting = page != shown;
         if !waiting {
             self.waiting_since = None;
@@ -1392,46 +1414,58 @@ impl Render for PageHost {
                 _ => {
                     let now = Instant::now();
                     self.waiting_since = Some((page, now));
-                    // A probe from an earlier wait says nothing about now.
-                    self.probe.set(None);
                     now
                 }
             };
-            let loading = !matches!(self.probe.get(), Some((p, false)) if p == page);
-            if !loading || since.elapsed() >= PAGE_WAIT {
-                tracing::debug!(
-                    ?page,
-                    waited_ms = since.elapsed().as_millis() as u64,
-                    loading,
-                    "showing the next page"
-                );
+            if since.elapsed() >= PAGE_WAIT {
+                tracing::debug!(?page, "showing the next page while it loads");
                 let state = self.state.clone();
                 cx.defer(move |cx| state.update(cx, |s, cx| s.show_page(page, cx)));
             } else {
                 window.request_animation_frame();
             }
         }
-        div()
-            .relative()
-            .size_full()
-            .when(waiting, |d| d.child(progress_bar()))
-            .child(
-                scroll_container("page-scroll").track_scroll(&handle).child(
-                    div()
-                        .flex()
-                        .justify_center()
-                        .pt(theme::PAGE_PADDING)
-                        .pb(bottom)
-                        .px(theme::SPACE_4)
-                        .child(
-                            div()
-                                .relative()
-                                .w_full()
-                                .max_w(theme::PAGE_MAX_WIDTH)
-                                .child(self.page_area(page, shown, waiting)),
-                        ),
-                ),
-            )
+        // A page loading ahead is laid out hidden until it is ready. Once
+        // the pointer moves to another link, or the user goes to a page,
+        // a page loaded ahead may load ahead again.
+        let wanted = self.state.read(cx).prefetch();
+        if self.prefetched.get() != wanted {
+            self.prefetched.set(None);
+        }
+        let prefetch =
+            wanted.filter(|&p| !waiting && !p.same_view(shown) && self.prefetched.get() != Some(p));
+        match prefetch {
+            Some(p) => {
+                let since = match self.prefetch_since {
+                    Some((q, at)) if q == p => at,
+                    _ => self.prefetch_since.insert((p, Instant::now())).1,
+                };
+                if since.elapsed() >= PREFETCH_WAIT {
+                    self.prefetched.set(Some(p));
+                }
+            }
+            None => self.prefetch_since = None,
+        }
+        let prefetch = prefetch.filter(|&p| self.prefetched.get() != Some(p));
+        self.keep_caches(shown, prefetch, cx);
+        let area = self.page_area(page, shown, waiting, prefetch, cx);
+        div().relative().size_full().child(
+            scroll_container("page-scroll").track_scroll(&handle).child(
+                div()
+                    .flex()
+                    .justify_center()
+                    .pt(theme::PAGE_PADDING)
+                    .pb(bottom)
+                    .px(theme::SPACE_4)
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .max_w(theme::PAGE_MAX_WIDTH)
+                            .child(area),
+                    ),
+            ),
+        )
     }
 }
 
@@ -1440,71 +1474,165 @@ impl PageHost {
     /// of it.
     ///
     /// Another page view sits at the element path it will have on screen,
-    /// so its images and element state carry over when it shows. Another
-    /// tab of the page on screen is a second copy of the same view: it goes
-    /// inside the same image cache, so it shares the decoded images, under
-    /// its own id, so its element state stays apart from the copy on screen.
-    fn page_area(&self, page: Page, shown: Page, waiting: bool) -> AnyElement {
+    /// so its element state carries over when it shows. Another tab of the
+    /// page on screen is a second copy of the same view: it shares the
+    /// view's image caches and has its own id, so its element state stays
+    /// apart from the copy on screen.
+    fn page_area(
+        &mut self,
+        page: Page,
+        shown: Page,
+        waiting: bool,
+        prefetch: Option<Page>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let visible = self.pages.view(shown);
+        let visible_caches = self.caches_for(&visible, cx);
         if !waiting {
-            return page_images(visible).into_any_element();
+            let visible = page_images(visible, &visible_caches).into_any_element();
+            let Some(ahead) = prefetch else {
+                return visible;
+            };
+            let view = self.pages.view(ahead);
+            let caches = self.caches_for(&view, cx);
+            return PageSwitch {
+                page: ahead,
+                state: self.state.clone(),
+                offset: None,
+                scroll: self.state.read(cx).page_scroll.clone(),
+                ahead: Some(self.prefetched.clone()),
+                old: visible,
+                next: page_images(view, &caches).into_any_element(),
+            }
+            .into_any_element();
         }
-        let probe = |child: AnyElement| LoadProbe {
+        let state = self.state.clone();
+        let (offset, scroll) = {
+            let s = state.read(cx);
+            (s.next_offset(), s.page_scroll.clone())
+        };
+        let switch = |old: AnyElement, next: AnyElement| PageSwitch {
             page,
-            out: self.probe.clone(),
-            child,
+            state,
+            offset,
+            scroll,
+            ahead: None,
+            old,
+            next,
         };
         if page.same_view(shown) {
-            let next = self.pages.view(page);
+            // The next tab is a second copy of the view under its own id.
+            let next = div().id("next-tab").child(self.pages.view(page));
             let id = visible.entity_id();
-            let cache = PageImages(("page-images", id).into());
-            crate::sized_image::scope(
+            let switch = switch(visible.into_any_element(), next.into_any_element());
+            crate::sized_image::scope_with(
                 ("page-sized-images", id),
-                image_cache(cache)
-                    .relative()
-                    .child(visible)
-                    .child(hidden_layer(
-                        Some("next-tab"),
-                        probe(next.into_any_element()),
-                    )),
+                &visible_caches.sized,
+                image_cache(visible_caches.images.clone()).child(switch),
             )
             .into_any_element()
         } else {
-            let next = page_images(self.pages.view(page)).into_any_element();
-            div()
-                .relative()
-                .child(page_images(visible))
-                .child(hidden_layer(None, probe(next)))
-                .into_any_element()
+            let next_view = self.pages.view(page);
+            let next_caches = self.caches_for(&next_view, cx);
+            switch(
+                page_images(visible, &visible_caches).into_any_element(),
+                page_images(next_view, &next_caches).into_any_element(),
+            )
+            .into_any_element()
         }
     }
-}
 
-/// Longest time the page on screen stays while the next one loads.
-const PAGE_WAIT: Duration = Duration::from_secs(2);
+    /// The image caches of a page view, made on its first draw.
+    fn caches_for(&mut self, view: &AnyView, cx: &mut App) -> PageCaches {
+        let id = view.entity_id();
+        if let Some(caches) = self.caches.iter().find(|c| c.view == id) {
+            return caches.clone();
+        }
+        let inner = RetainAllImageCache::new(cx);
+        let caches = PageCaches {
+            view: id,
+            images: cx.new(|_| PageImageCache {
+                cache: inner,
+                counted: HashSet::new(),
+                bytes: 0,
+            }),
+            sized: crate::sized_image::ScopeHandle::new(cx),
+        };
+        self.caches.push(caches.clone());
+        caches
+    }
 
-/// `content` laid out but not painted, on top of the page on screen. Its
-/// views render, so they request their data. Hidden elements take no
-/// clicks. `id` puts its element state under its own path.
-fn hidden_layer(id: Option<&'static str>, content: LoadProbe) -> AnyElement {
-    let mut layer = div().absolute().top_0().left_0().w_full();
-    layer.style().visibility = Some(Visibility::Hidden);
-    let layer = layer.child(content);
-    match id {
-        Some(id) => layer.id(id).into_any_element(),
-        None => layer.into_any_element(),
+    /// Moves the caches of the page on screen to the front, and frees
+    /// those of pages beyond [`KEEP_PAGES`] or [`KEEP_BYTES`], except the
+    /// page loading hidden and the one loading or loaded ahead.
+    fn keep_caches(&mut self, shown: Page, prefetch: Option<Page>, cx: &App) {
+        let id = self.pages.view(shown).entity_id();
+        if let Some(i) = self.caches.iter().position(|c| c.view == id) {
+            let caches = self.caches.remove(i);
+            self.caches.insert(0, caches);
+        }
+        let mut bytes = 0;
+        let mut kept = 1;
+        while kept < self.caches.len() {
+            let caches = &self.caches[kept];
+            bytes += caches.sized.bytes(cx) + caches.images.read(cx).bytes;
+            if kept >= KEEP_PAGES || bytes > KEEP_BYTES {
+                break;
+            }
+            kept += 1;
+        }
+        // Pages loading hidden are at the end, after the pages kept.
+        let next = self.pages.view(self.state.read(cx).page).entity_id();
+        let ahead = prefetch
+            .or(self.prefetched.get())
+            .map(|p| self.pages.view(p).entity_id());
+        let mut index = 0;
+        self.caches.retain(|c| {
+            index += 1;
+            index <= kept || c.view == next || Some(c.view) == ahead
+        });
     }
 }
 
-/// Records in `out` whether laying out `child` (which renders its views)
-/// built loading placeholders (`components::placeholders_built`).
-struct LoadProbe {
+/// Longest time the page on screen stays while the next one loads. A
+/// shorter wait than this is hard to notice; a longer one makes the click
+/// seem lost. Data that takes longer shows skeletons.
+const PAGE_WAIT: Duration = Duration::from_millis(100);
+
+/// Longest time a page loading ahead of a click is laid out hidden.
+const PREFETCH_WAIT: Duration = Duration::from_secs(2);
+
+/// Page views whose decoded images stay in memory, the one on screen
+/// included, so going back to a page draws its images at once.
+const KEEP_PAGES: usize = 4;
+
+/// Decoded image bytes the page views off screen may keep in all, on top
+/// of the page on screen. The GPU holds a copy of each image as well.
+const KEEP_BYTES: usize = 48 << 20;
+
+/// The page on screen (`old`) and the next one (`next`), while the next
+/// one loads. It lays out `next` first, hidden (`components::draw_hidden`,
+/// so its views render and request their data). When that layout builds no
+/// loading placeholders (`components::placeholders_built`), the next page is
+/// ready: it is painted in place of the old one in this same frame, which
+/// is not laid out at all, and the state shows it right after the frame.
+/// Otherwise the old page is laid out and painted with the next one laid
+/// out but not painted on top of it. Hidden elements take no clicks.
+///
+/// A page loading ahead of a click (`ahead`) is laid out the same way, but
+/// never shown: once ready, it is recorded in `ahead` and no longer drawn.
+struct PageSwitch {
     page: Page,
-    out: Rc<Cell<Option<(Page, bool)>>>,
-    child: AnyElement,
+    state: Entity<AppState>,
+    /// Scroll offset the next page shows at, if it sets one.
+    offset: Option<Point<Pixels>>,
+    scroll: gpui::ScrollHandle,
+    ahead: Option<Rc<Cell<Option<Page>>>>,
+    old: AnyElement,
+    next: AnyElement,
 }
 
-impl IntoElement for LoadProbe {
+impl IntoElement for PageSwitch {
     type Element = Self;
 
     fn into_element(self) -> Self::Element {
@@ -1512,8 +1640,9 @@ impl IntoElement for LoadProbe {
     }
 }
 
-impl Element for LoadProbe {
-    type RequestLayoutState = ();
+impl Element for PageSwitch {
+    /// True when the next page is ready.
+    type RequestLayoutState = bool;
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
@@ -1530,12 +1659,46 @@ impl Element for LoadProbe {
         _inspector_id: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, ()) {
+    ) -> (LayoutId, bool) {
+        // The next page lays out at the offset it shows at: lists that
+        // build only the rows in view read it while they lay out.
+        let old_offset = self.offset.map(|offset| {
+            let old_offset = self.scroll.offset();
+            self.scroll.set_offset(offset);
+            old_offset
+        });
         let before = crate::components::placeholders_built();
-        let layout_id = crate::components::draw_hidden(|| self.child.request_layout(window, cx));
-        let loading = crate::components::placeholders_built() > before;
-        self.out.set(Some((self.page, loading)));
-        (layout_id, ())
+        let next = crate::components::draw_hidden(|| self.next.request_layout(window, cx));
+        let ready = crate::components::placeholders_built() == before;
+        if let Some(ahead) = &self.ahead {
+            if ready {
+                ahead.set(Some(self.page));
+            }
+        } else if ready {
+            let (state, page) = (self.state.clone(), self.page);
+            cx.defer(move |cx| state.update(cx, |s, cx| s.show_page(page, cx)));
+            return (
+                window.request_layout(gpui::Style::default(), [next], cx),
+                true,
+            );
+        }
+        if let Some(old_offset) = old_offset {
+            self.scroll.set_offset(old_offset);
+        }
+        let old = self.old.request_layout(window, cx);
+        let mut on_top = gpui::Style {
+            position: gpui::Position::Absolute,
+            ..Default::default()
+        };
+        on_top.inset.top = px(0.).into();
+        on_top.inset.left = px(0.).into();
+        on_top.size.width = gpui::relative(1.).into();
+        let next = window.request_layout(on_top, [next], cx);
+        let container = gpui::Style {
+            position: gpui::Position::Relative,
+            ..Default::default()
+        };
+        (window.request_layout(container, [old, next], cx), false)
     }
 
     fn prepaint(
@@ -1543,11 +1706,15 @@ impl Element for LoadProbe {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: gpui::Bounds<Pixels>,
-        _request_layout: &mut (),
+        ready: &mut bool,
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.prepaint(window, cx);
+        if !*ready {
+            self.old.prepaint(window, cx);
+        }
+        // Also while hidden: images start decoding in prepaint.
+        self.next.prepaint(window, cx);
     }
 
     fn paint(
@@ -1555,72 +1722,52 @@ impl Element for LoadProbe {
         _id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         _bounds: gpui::Bounds<Pixels>,
-        _request_layout: &mut (),
+        ready: &mut bool,
         _prepaint: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
-        self.child.paint(window, cx);
+        if *ready {
+            self.next.paint(window, cx);
+        } else {
+            self.old.paint(window, cx);
+        }
     }
 }
 
-/// A thin accent bar at the top of the page area while the next page
-/// loads. It shows only after 150 ms, so a fast switch draws nothing.
-fn progress_bar() -> impl IntoElement {
-    let delay = 0.15 / PAGE_WAIT.as_secs_f32();
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .h(px(2.))
-        .bg(theme::ACCENT)
-        .with_animation("page-progress", Animation::new(PAGE_WAIT), move |bar, t| {
-            let k = ((t - delay) / (1. - delay)).max(0.);
-            bar.w(gpui::relative(0.9 * (1. - (1. - k).powi(2))))
-                .opacity(if t < delay { 0. } else { 1. })
-        })
+/// The image caches of one page view. [`PageHost`] keeps them for the last
+/// few pages shown. Dropping the last clone frees the images, in RAM and on
+/// the GPU: gpui's default cache would keep every image for the life of the
+/// app. `images` holds the page's `img()` images, `sized` its `sized_img()`
+/// ones. Menus and tooltips (drawn deferred or as their own views) still use
+/// the default cache for `img()`.
+#[derive(Clone)]
+struct PageCaches {
+    view: gpui::EntityId,
+    images: Entity<PageImageCache>,
+    sized: crate::sized_image::ScopeHandle,
 }
 
-/// Gives the page its own image caches. gpui's default cache keeps every
-/// decoded image for the life of the app, in RAM and on the GPU. The id
-/// names the page, so when another page is shown these caches are no longer
-/// drawn: gpui drops them at the end of the frame, and that frees their
-/// images. Re-renders of the same page keep the caches and their images.
-/// [`PageImages`] holds the page's `img()` images, `sized_image::scope` its
-/// `sized_img()` ones. Menus and tooltips (drawn deferred or as their own
-/// views) still use the default cache for `img()`.
-///
-/// Images still decoding count as loading (`components::note_loading`), so
-/// a hidden next page waits for them.
-fn page_images(page: AnyView) -> impl IntoElement {
+/// Draws `page` with its image caches. Images still decoding count as
+/// loading (`components::note_loading`), so a hidden next page waits for
+/// them.
+fn page_images(page: AnyView, caches: &PageCaches) -> impl IntoElement {
     let id = page.entity_id();
-    image_cache(PageImages(("page-images", id).into()))
-        .child(crate::sized_image::scope(("page-sized-images", id), page))
-}
-
-/// Provides a [`PageImageCache`] kept in the element state under its id,
-/// like gpui's `retain_all`.
-struct PageImages(ElementId);
-
-impl ImageCacheProvider for PageImages {
-    fn provide(&mut self, window: &mut Window, cx: &mut App) -> AnyImageCache {
-        window
-            .with_global_id(self.0.clone(), |id, window| {
-                window.with_element_state::<Entity<PageImageCache>, _>(id, |cache, _| {
-                    let cache = cache.unwrap_or_else(|| {
-                        let inner = RetainAllImageCache::new(cx);
-                        cx.new(|_| PageImageCache(inner))
-                    });
-                    (cache.clone(), cache)
-                })
-            })
-            .into()
-    }
+    image_cache(caches.images.clone()).child(crate::sized_image::scope_with(
+        ("page-sized-images", id),
+        &caches.sized,
+        page,
+    ))
 }
 
 /// gpui's retain-all image cache that marks the page as loading while an
-/// image decodes.
-struct PageImageCache(Entity<RetainAllImageCache>);
+/// image decodes, and counts the bytes of the images it holds.
+struct PageImageCache {
+    cache: Entity<RetainAllImageCache>,
+    counted: HashSet<Resource>,
+    /// Bytes of decoded pixels of the images in `counted`.
+    bytes: usize,
+}
 
 impl ImageCache for PageImageCache {
     fn load(
@@ -1630,10 +1777,16 @@ impl ImageCache for PageImageCache {
         cx: &mut App,
     ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let image = self
-            .0
+            .cache
             .update(cx, |cache, cx| cache.load(resource, window, cx));
-        if image.is_none() {
-            crate::components::note_loading();
+        match &image {
+            None => crate::components::note_loading(),
+            Some(Ok(image)) if !self.counted.contains(resource) => {
+                self.counted.insert(resource.clone());
+                let size = image.size(0);
+                self.bytes += size.width.0.max(0) as usize * size.height.0.max(0) as usize * 4;
+            }
+            Some(_) => {}
         }
         image
     }

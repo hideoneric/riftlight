@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, Entity, IntoElement, ObjectFit, Pixels, Render,
-    Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred, div, linear_color_stop,
+    Rgba, SharedString, Stateful, Subscription, Window, anchored, div, linear_color_stop,
     linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::DamageShare;
@@ -900,7 +900,7 @@ impl LiveGamePage {
                     this.menu = None;
                     cx.notify();
                 }))
-                .child(deferred(
+                .child(crate::components::page_popup(
                     anchored()
                         .position_mode(AnchoredPositionMode::Local)
                         .position(point(px(0.), theme::CONTROL_HEIGHT + theme::SPACE_1))

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    deferred, div, prelude::FluentBuilder, px,
+    div, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     ClassicChampion, ClassicRune, ContentRequest, Mastery, MasteryTree, RuneSlot,
@@ -360,7 +360,7 @@ impl ClassicPage {
             }))
             .when_some(pinned, |d, t| {
                 d.child(
-                    deferred(
+                    crate::components::page_popup(
                         div()
                             .absolute()
                             .left(px(-146.))
@@ -940,7 +940,7 @@ impl ClassicPage {
                     Some(RuneSlot::Quintessence),
                 ];
                 d.child(
-                    deferred(
+                    crate::components::page_popup(
                         div()
                             .absolute()
                             .top(px(36.))

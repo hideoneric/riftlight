@@ -329,6 +329,32 @@ async fn image_cache_builds_urls_for_each_kind() {
         cache.cached(ImageKind::Spell, "SummonerFlash.png").await,
         None
     );
+
+    // The listing finds each file under the name it was asked for.
+    let mut listed = cache.cached_files();
+    listed.sort_by(|a, b| a.1.cmp(&b.1));
+    let expect = [
+        (ImageKind::Item, "1001.png"),
+        (ImageKind::ProfileIcon, "4567.png"),
+        (ImageKind::Rune, "perk-images/Styles/7200_Domination.png"),
+        (
+            ImageKind::CommunityDragon,
+            "assets/ux/cherry/augments/icons/test_large.png",
+        ),
+        (
+            ImageKind::ClientAsset,
+            "rcp-fe-lol-champ-select/global/default/svg/position-top.svg",
+        ),
+        (ImageKind::ChampionLoading, "Ahri_0.jpg"),
+        (ImageKind::ChampionSplash, "Ahri_0.jpg"),
+    ];
+    for (kind, name) in expect {
+        let found = listed
+            .iter()
+            .find(|(k, n, _)| *k == kind && n == name)
+            .unwrap_or_else(|| panic!("{kind:?} {name} not listed in {listed:?}"));
+        assert_eq!(Some(found.2.clone()), cache.cached(kind, name).await);
+    }
 }
 
 #[tokio::test]

@@ -50,13 +50,17 @@ impl ChampionPage {
             .child(self.region_filter())
             .child(self.matchup_filter(ctx, cx))
             .when_some(patch, |d, p| d.child(patch_label(&p)));
-        let strip = ctx.show(stats_key, strip_skeleton(7), |_| match &stats {
-            Some(stats) => ranked_strip(stats),
-            None => card().child(empty_state(format!(
-                "Blitz.gg has no ranked statistics for {} yet.",
-                ctx.name
-            ))),
-        });
+        let strip = ctx.show(
+            stats_key,
+            || strip_skeleton(7),
+            |_| match &stats {
+                Some(stats) => ranked_strip(stats),
+                None => card().child(empty_state(format!(
+                    "Blitz.gg has no ranked statistics for {} yet.",
+                    ctx.name
+                ))),
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -87,13 +91,17 @@ impl ChampionPage {
                 d.child(patch_label(&p))
             });
         let mode = if queue == Queue::Urf { "URF" } else { "ARAM" };
-        let strip = ctx.show(key, strip_skeleton(4), |_| match &stats {
-            Some(stats) => queue_strip(stats),
-            None => card().child(empty_state(format!(
-                "Blitz.gg has no {mode} statistics for {} right now.",
-                ctx.name
-            ))),
-        });
+        let strip = ctx.show(
+            key,
+            || strip_skeleton(4),
+            |_| match &stats {
+                Some(stats) => queue_strip(stats),
+                None => card().child(empty_state(format!(
+                    "Blitz.gg has no {mode} statistics for {} right now.",
+                    ctx.name
+                ))),
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -178,7 +186,7 @@ impl ChampionPage {
             vs: if ranked { self.ui.matchup } else { None },
         };
         let key = PartKey::Builds { queue, filter };
-        let loading = card().h(px(560.)).child(skeleton(px(328.), px(520.)));
+        let loading = || card().h(px(560.)).child(skeleton(px(328.), px(520.)));
         ctx.show(key, loading, |part| {
             let ChampionPart::Builds(variants) = part else {
                 return div();
@@ -600,63 +608,67 @@ impl ChampionPage {
     }
 
     fn item_performance(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        ctx.show(PartKey::ItemStats, block_skeleton(400.), |part| {
-            let ChampionPart::ItemStats(rows) = part else {
-                return div();
-            };
-            let mut rows: Vec<_> = rows
-                .iter()
-                .filter(|r| !self.ui.min_pick_rate || r.pick_rate >= MIN_PICK_RATE)
-                .cloned()
-                .collect();
-            if rows.is_empty() {
-                return card().child(empty_state("No item statistics for this role yet."));
-            }
-            let (column, desc) = self.ui.item_sort;
-            rows.sort_by(|a, b| {
-                let key = |r: &rl_engine::blitz::ItemStat| match column {
-                    1 => r.impact(),
-                    2 => r.pre_buy_win_rate,
-                    3 => r.win_rate,
-                    5 => r.games as f64,
-                    _ => r.pick_rate,
+        ctx.show(
+            PartKey::ItemStats,
+            || block_skeleton(400.),
+            |part| {
+                let ChampionPart::ItemStats(rows) = part else {
+                    return div();
                 };
-                let order = key(a).total_cmp(&key(b));
-                if desc { order.reverse() } else { order }
-            });
-            let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
-            let rows: Vec<ItemRow> = rows
-                .iter()
-                .map(|r| ItemRow {
-                    item_id: r.item_id,
-                    impact: r.impact(),
-                    pre_buy: r.pre_buy_win_rate,
-                    win_rate: r.win_rate,
-                    pick_rate: r.pick_rate,
-                    games: r.games,
-                })
-                .collect();
-            let sort = Self::on_index(cx, |ui, i| {
-                if i == 0 {
-                    return;
+                let mut rows: Vec<_> = rows
+                    .iter()
+                    .filter(|r| !self.ui.min_pick_rate || r.pick_rate >= MIN_PICK_RATE)
+                    .cloned()
+                    .collect();
+                if rows.is_empty() {
+                    return card().child(empty_state("No item statistics for this role yet."));
                 }
-                ui.item_sort = if ui.item_sort.0 == i {
-                    (i, !ui.item_sort.1)
-                } else {
-                    (i, true)
-                };
-            });
-            item_table(
-                ctx,
-                "champion-item-perf",
-                &rows,
-                Some((column, desc)),
-                Some(sort),
-                max_pick,
-                None,
-                cx,
-            )
-        })
+                let (column, desc) = self.ui.item_sort;
+                rows.sort_by(|a, b| {
+                    let key = |r: &rl_engine::blitz::ItemStat| match column {
+                        1 => r.impact(),
+                        2 => r.pre_buy_win_rate,
+                        3 => r.win_rate,
+                        5 => r.games as f64,
+                        _ => r.pick_rate,
+                    };
+                    let order = key(a).total_cmp(&key(b));
+                    if desc { order.reverse() } else { order }
+                });
+                let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
+                let rows: Vec<ItemRow> = rows
+                    .iter()
+                    .map(|r| ItemRow {
+                        item_id: r.item_id,
+                        impact: r.impact(),
+                        pre_buy: r.pre_buy_win_rate,
+                        win_rate: r.win_rate,
+                        pick_rate: r.pick_rate,
+                        games: r.games,
+                    })
+                    .collect();
+                let sort = Self::on_index(cx, |ui, i| {
+                    if i == 0 {
+                        return;
+                    }
+                    ui.item_sort = if ui.item_sort.0 == i {
+                        (i, !ui.item_sort.1)
+                    } else {
+                        (i, true)
+                    };
+                });
+                item_table(
+                    ctx,
+                    "champion-item-perf",
+                    &rows,
+                    Some((column, desc)),
+                    Some(sort),
+                    max_pick,
+                    None,
+                    cx,
+                )
+            },
+        )
     }
 
     fn item_builder(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
@@ -664,82 +676,86 @@ impl ChampionPage {
             queue: Queue::RankedSolo,
             filter: BuildFilter::default(),
         };
-        ctx.show(key, block_skeleton(240.), |part| {
-            let ChampionPart::Builds(variants) = part else {
-                return div();
-            };
-            let Some(first) = variants.first() else {
-                return card().child(empty_state("No build paths for this role yet."));
-            };
-            let chosen = &self.ui.builder;
-            let choices = item_builder_choices(&first.options, chosen);
-            let step = chosen.len() + 1;
-            let header = div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(theme::SPACE_2)
-                .px(theme::SPACE_3)
-                .py(theme::SPACE_3)
-                .children(chosen.iter().enumerate().map(|(i, &item)| {
-                    div()
-                        .id(("champion-builder-chosen", i))
-                        .cursor_pointer()
-                        .tooltip(crate::components::tooltip("Remove this and later items"))
-                        .on_click(Self::on(cx, move |ui| ui.builder.truncate(i)))
-                        .child(item_icon(ctx.state.item_image(item), px(28.)))
-                }))
-                .child(
-                    div()
-                        .text_size(theme::BODY)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(theme::TEXT)
-                        .child(format!("Item {step}")),
-                )
-                .child(
-                    div()
-                        .text_size(theme::BODY)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(if choices.is_empty() {
-                            "No more data for this path."
-                        } else {
-                            "Select an item below"
-                        }),
-                );
-            let rows: Vec<ItemRow> = choices
-                .iter()
-                .filter(|c| !self.ui.min_pick_rate || c.pick_rate >= MIN_PICK_RATE)
-                .map(|c| ItemRow {
-                    item_id: c.item_id,
-                    impact: c.win_rate - c.pre_buy_win_rate,
-                    pre_buy: c.pre_buy_win_rate,
-                    win_rate: c.win_rate,
-                    pick_rate: c.pick_rate,
-                    games: c.games,
+        ctx.show(
+            key,
+            || block_skeleton(240.),
+            |part| {
+                let ChampionPart::Builds(variants) = part else {
+                    return div();
+                };
+                let Some(first) = variants.first() else {
+                    return card().child(empty_state("No build paths for this role yet."));
+                };
+                let chosen = &self.ui.builder;
+                let choices = item_builder_choices(&first.options, chosen);
+                let step = chosen.len() + 1;
+                let header = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::SPACE_2)
+                    .px(theme::SPACE_3)
+                    .py(theme::SPACE_3)
+                    .children(chosen.iter().enumerate().map(|(i, &item)| {
+                        div()
+                            .id(("champion-builder-chosen", i))
+                            .cursor_pointer()
+                            .tooltip(crate::components::tooltip("Remove this and later items"))
+                            .on_click(Self::on(cx, move |ui| ui.builder.truncate(i)))
+                            .child(item_icon(ctx.state.item_image(item), px(28.)))
+                    }))
+                    .child(
+                        div()
+                            .text_size(theme::BODY)
+                            .font_weight(theme::SEMIBOLD)
+                            .text_color(theme::TEXT)
+                            .child(format!("Item {step}")),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::BODY)
+                            .text_color(theme::TEXT_SECONDARY)
+                            .child(if choices.is_empty() {
+                                "No more data for this path."
+                            } else {
+                                "Select an item below"
+                            }),
+                    );
+                let rows: Vec<ItemRow> = choices
+                    .iter()
+                    .filter(|c| !self.ui.min_pick_rate || c.pick_rate >= MIN_PICK_RATE)
+                    .map(|c| ItemRow {
+                        item_id: c.item_id,
+                        impact: c.win_rate - c.pre_buy_win_rate,
+                        pre_buy: c.pre_buy_win_rate,
+                        win_rate: c.win_rate,
+                        pick_rate: c.pick_rate,
+                        games: c.games,
+                    })
+                    .collect();
+                let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
+                let page = cx.weak_entity();
+                let pick: ItemHandler = std::rc::Rc::new(move |item, _, cx| {
+                    page.update(cx, |page, cx| {
+                        page.ui.builder.push(item);
+                        cx.notify();
+                    })
+                    .ok();
+                });
+                card().p_0().child(header).when(!rows.is_empty(), |d| {
+                    d.child(item_table(
+                        ctx,
+                        "champion-item-builder",
+                        &rows,
+                        Some((4, true)),
+                        None,
+                        max_pick,
+                        Some(pick),
+                        cx,
+                    ))
                 })
-                .collect();
-            let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
-            let page = cx.weak_entity();
-            let pick: ItemHandler = std::rc::Rc::new(move |item, _, cx| {
-                page.update(cx, |page, cx| {
-                    page.ui.builder.push(item);
-                    cx.notify();
-                })
-                .ok();
-            });
-            card().p_0().child(header).when(!rows.is_empty(), |d| {
-                d.child(item_table(
-                    ctx,
-                    "champion-item-builder",
-                    &rows,
-                    Some((4, true)),
-                    None,
-                    max_pick,
-                    Some(pick),
-                    cx,
-                ))
-            })
-        })
+            },
+        )
     }
 }
 
@@ -1057,51 +1073,55 @@ fn damage_breakdown(stats: &PageStats) -> Option<Div> {
 /// "Key Insights", "Strengths" and "Weaknesses" with ability icons in
 /// place of the `@spell_Q@` tokens.
 fn insights_card(ctx: &Ctx) -> Div {
-    ctx.show(PartKey::Insights, block_skeleton(160.), |part| {
-        let ChampionPart::Insights(Some(insights)) = part else {
-            return div();
-        };
-        let section = |title: &'static str, color: gpui::Rgba, lines: &[String]| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(
-                    div()
-                        .text_size(theme::SECTION)
-                        .font_weight(theme::MEDIUM)
-                        .text_color(color)
-                        .child(title),
-                )
-                .children(lines.iter().map(|line| {
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap(theme::SPACE_2)
-                        .pl(theme::SPACE_3)
-                        .child(
-                            div()
-                                .mt(px(8.))
-                                .size(px(5.))
-                                .flex_none()
-                                .rounded(px(3.))
-                                .bg(theme::TEXT),
-                        )
-                        .child(insight_line(ctx, line))
-                }))
-        };
-        card()
-            .gap(theme::SPACE_3)
-            .when(!insights.insights.is_empty(), |d| {
-                d.child(section("Key Insights", theme::TURQ, &insights.insights))
-            })
-            .when(!insights.strengths.is_empty(), |d| {
-                d.child(section("Strengths", theme::ONLINE, &insights.strengths))
-            })
-            .when(!insights.weaknesses.is_empty(), |d| {
-                d.child(section("Weaknesses", theme::LOSS, &insights.weaknesses))
-            })
-    })
+    ctx.show(
+        PartKey::Insights,
+        || block_skeleton(160.),
+        |part| {
+            let ChampionPart::Insights(Some(insights)) = part else {
+                return div();
+            };
+            let section = |title: &'static str, color: gpui::Rgba, lines: &[String]| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .text_size(theme::SECTION)
+                            .font_weight(theme::MEDIUM)
+                            .text_color(color)
+                            .child(title),
+                    )
+                    .children(lines.iter().map(|line| {
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(theme::SPACE_2)
+                            .pl(theme::SPACE_3)
+                            .child(
+                                div()
+                                    .mt(px(8.))
+                                    .size(px(5.))
+                                    .flex_none()
+                                    .rounded(px(3.))
+                                    .bg(theme::TEXT),
+                            )
+                            .child(insight_line(ctx, line))
+                    }))
+            };
+            card()
+                .gap(theme::SPACE_3)
+                .when(!insights.insights.is_empty(), |d| {
+                    d.child(section("Key Insights", theme::TURQ, &insights.insights))
+                })
+                .when(!insights.strengths.is_empty(), |d| {
+                    d.child(section("Strengths", theme::ONLINE, &insights.strengths))
+                })
+                .when(!insights.weaknesses.is_empty(), |d| {
+                    d.child(section("Weaknesses", theme::LOSS, &insights.weaknesses))
+                })
+        },
+    )
 }
 
 /// One insight: words and inline 18px ability icons in a wrapping row.

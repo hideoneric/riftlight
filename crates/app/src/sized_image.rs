@@ -19,8 +19,10 @@
 //! Other files (SVG, WebP, GIF) go to `img(path)` unchanged.
 //!
 //! Lifetime: images drawn inside a [`scope`] are freed when the scope is no
-//! longer drawn. Each page and the overlay window have one, next to their
-//! `retain_all` cache for plain `img()` calls. Within a scope, a size is
+//! longer drawn. The overlay window has one, next to its `retain_all` cache
+//! for plain `img()` calls. Pages use [`scope_with`] and a [`ScopeHandle`]
+//! instead, which frees the images when the last handle is dropped, so a
+//! page's images can outlive a visit to another page. Within a scope, a size is
 //! freed once a newer size of the same file is drawn instead of it, and only
 //! one size of a file decodes at a time, so a window resize does not queue
 //! a decode per frame. Images drawn outside a scope (the title bar, dialogs)
@@ -246,13 +248,55 @@ impl Element for SizedImgElement {
 pub fn scope(id: impl Into<ElementId>, child: impl IntoElement) -> Scope {
     Scope {
         id: id.into(),
+        handle: None,
         child: child.into_any_element(),
     }
 }
 
-/// The element [`scope`] returns.
+/// A [`scope`] whose images live as long as `handle` (and its clones), not
+/// as long as the element is drawn.
+pub fn scope_with(
+    id: impl Into<ElementId>,
+    handle: &ScopeHandle,
+    child: impl IntoElement,
+) -> Scope {
+    Scope {
+        id: id.into(),
+        handle: Some(handle.0.clone()),
+        child: child.into_any_element(),
+    }
+}
+
+/// Keeps the images of a [`scope_with`] in memory. Dropping the last clone
+/// frees them.
+#[derive(Clone)]
+pub struct ScopeHandle(Entity<ScopeEntity>);
+
+impl ScopeHandle {
+    /// A scope with no images yet.
+    pub fn new(cx: &mut App) -> Self {
+        ScopeHandle(new_scope(cx))
+    }
+
+    /// Bytes of decoded pixels the scope holds.
+    pub fn bytes(&self, cx: &App) -> usize {
+        let state = self.0.read(cx).0.state.borrow();
+        state
+            .images
+            .values()
+            .map(|(image, _)| {
+                let size = image.size(0);
+                size.width.0.max(0) as usize * size.height.0.max(0) as usize * 4
+            })
+            .sum()
+    }
+}
+
+/// The element [`scope`] and [`scope_with`] return.
 pub struct Scope {
     id: ElementId,
+    /// The scope's images, when the caller keeps them (see [`scope_with`]).
+    handle: Option<Entity<ScopeEntity>>,
     child: AnyElement,
 }
 
@@ -491,13 +535,16 @@ impl Element for Scope {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let Some(id) = id else {
-            return (self.child.request_layout(window, cx), None);
+        let entity = match (&self.handle, id) {
+            (Some(entity), _) => entity.clone(),
+            (None, Some(id)) => {
+                window.with_element_state::<Entity<ScopeEntity>, _>(id, |entity, _| {
+                    let entity = entity.unwrap_or_else(|| new_scope(cx));
+                    (entity.clone(), entity)
+                })
+            }
+            (None, None) => return (self.child.request_layout(window, cx), None),
         };
-        let entity = window.with_element_state::<Entity<ScopeEntity>, _>(id, |entity, _| {
-            let entity = entity.unwrap_or_else(|| new_scope(cx));
-            (entity.clone(), entity)
-        });
         let scope = entity.read(cx).0.clone();
         let layout_id = with_scope(&scope, || self.child.request_layout(window, cx));
         (layout_id, Some(scope))

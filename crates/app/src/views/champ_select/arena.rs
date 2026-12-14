@@ -6,7 +6,7 @@
 //! Blitz.gg is the build source. These are general tiers and placements,
 //! not the augments or items the game will offer.
 
-use gpui::{AnyElement, Context, Div, IntoElement, MouseButton, deferred, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, IntoElement, MouseButton, div, prelude::*, px};
 use rl_engine::champ_select::{ArenaChampion, ArenaData, ArenaItem};
 use rl_engine::settings::BuildSource;
 use rl_engine::stats::{Build, Skill};
@@ -322,7 +322,7 @@ fn champion_list(
 /// the next row.
 fn lock_in_bar(state: &AppState, id: i64, name: &str, one_click: bool) -> AnyElement {
     let verb = if one_click { "Lock In" } else { "Hover" };
-    deferred(
+    crate::components::page_popup(
         div()
             .absolute()
             .top(ROW_HEIGHT - px(2.))

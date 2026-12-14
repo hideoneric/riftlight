@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Corner, Div, FontWeight, HighlightStyle,
-    IntoElement, MouseButton, Rgba, SharedString, Stateful, StyledText, anchored, deferred, div,
-    point, prelude::*, px, relative,
+    IntoElement, MouseButton, Rgba, SharedString, Stateful, StyledText, anchored, div, point,
+    prelude::*, px, relative,
 };
 use rl_engine::champ_select::{
     Candidate, SuggestionContext, TurnKind, WeightKind, WeightPreset, ban_score, pick_score,
@@ -831,7 +831,7 @@ fn favorites(
                     .border_color(theme::alpha(ring, 0.45)),
             );
             slot = slot.child(
-                deferred(
+                crate::components::page_popup(
                     anchored()
                         .position_mode(AnchoredPositionMode::Local)
                         .anchor(Corner::BottomLeft)

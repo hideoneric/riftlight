@@ -392,8 +392,15 @@ impl WrappedLineLayout {
 pub(crate) struct LineLayoutCache {
     previous_frame: Mutex<FrameCache>,
     current_frame: RwLock<FrameCache>,
+    /// Riftlight patch: lines shaped in earlier frames but not drawn in the
+    /// last one, so text that comes back (a page shown again) is not shaped
+    /// again. Emptied when it grows past `RETAINED_LINES`.
+    retained: Mutex<FxHashMap<Arc<CacheKey>, Arc<LineLayout>>>,
     platform_text_system: Arc<dyn PlatformTextSystem>,
 }
+
+/// Riftlight patch: most lines [`LineLayoutCache::retained`] holds.
+const RETAINED_LINES: usize = 16_384;
 
 #[derive(Default)]
 struct FrameCache {
@@ -414,6 +421,7 @@ impl LineLayoutCache {
         Self {
             previous_frame: Mutex::default(),
             current_frame: RwLock::default(),
+            retained: Mutex::default(),
             platform_text_system,
         }
     }
@@ -459,6 +467,15 @@ impl LineLayoutCache {
         let mut prev_frame = self.previous_frame.lock();
         let mut curr_frame = self.current_frame.write();
         std::mem::swap(&mut *prev_frame, &mut *curr_frame);
+        // Riftlight patch: keep the lines the finished frame did not reuse.
+        let mut retained = self.retained.lock();
+        if retained.len() + curr_frame.lines.len() > RETAINED_LINES {
+            retained.clear();
+        }
+        if curr_frame.lines.len() <= RETAINED_LINES {
+            retained.extend(curr_frame.lines.drain());
+        }
+        drop(retained);
         curr_frame.lines.clear();
         curr_frame.wrapped_lines.clear();
         curr_frame.used_lines.clear();
@@ -555,7 +572,14 @@ impl LineLayoutCache {
         }
 
         let mut current_frame = RwLockUpgradableReadGuard::upgrade(current_frame);
-        if let Some((key, layout)) = self.previous_frame.lock().lines.remove_entry(key) {
+        let earlier = self
+            .previous_frame
+            .lock()
+            .lines
+            .remove_entry(key)
+            // Riftlight patch: also look in the lines of earlier frames.
+            .or_else(|| self.retained.lock().remove_entry(key));
+        if let Some((key, layout)) = earlier {
             current_frame.lines.insert(key.clone(), layout.clone());
             current_frame.used_lines.push(key);
             layout

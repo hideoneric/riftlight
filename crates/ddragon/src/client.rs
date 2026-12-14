@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use crate::error::{Error, Result};
 use crate::fs_util::{validate_relative_name, version_key, write_atomic};
 use crate::images::ImageCache;
-use crate::model::{Champion, ChampionDetail, DataFile, Item, RuneTree, SummonerSpell};
+use crate::model::{ChampionDetail, DataFile};
 use crate::static_data::{StaticData, parse};
 
 /// Public Data Dragon host.
@@ -171,16 +171,20 @@ impl DataDragon {
 
     async fn load_version(&self, version: &str, network: bool) -> Result<StaticData> {
         let [champion, item, runes, summoner] = STATIC_FILES;
-        let champions: DataFile<Champion> = self.get_json(version, champion, network).await?;
-        let items: DataFile<Item> = self.get_json(version, item, network).await?;
-        let rune_trees: Vec<RuneTree> = self.get_json(version, runes, network).await?;
-        let spells: DataFile<SummonerSpell> = self.get_json(version, summoner, network).await?;
+        // `join!`, not `try_join!`: a failed file must not cancel the others
+        // in the middle of writing their cache files.
+        let (champions, items, rune_trees, spells) = tokio::join!(
+            self.get_json(version, champion, network),
+            self.get_json(version, item, network),
+            self.get_json(version, runes, network),
+            self.get_json(version, summoner, network),
+        );
         Ok(StaticData::from_parts(
             version.to_owned(),
-            champions,
-            items,
-            rune_trees,
-            spells,
+            champions?,
+            items?,
+            rune_trees?,
+            spells?,
         ))
     }
 

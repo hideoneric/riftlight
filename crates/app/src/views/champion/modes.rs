@@ -35,77 +35,81 @@ impl ChampionPage {
     /// The ARAM Mayhem tab: augments by rarity, then the ARAM build card
     /// without runes.
     pub(super) fn mayhem(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        let augments = ctx.show(PartKey::Mayhem, block_skeleton(220.), |part| {
-            let ChampionPart::Mayhem { champion, augments } = part else {
-                return div();
-            };
-            let Some(champion) = champion.as_ref().filter(|c| !c.augments.is_empty()) else {
-                return card().child(empty_state(format!(
-                    "Blitz.gg has no ARAM Mayhem augment data for {} yet.",
-                    ctx.name
-                )));
-            };
-            let by_id: HashMap<i64, &Augment> = augments.iter().map(|a| (a.id, a)).collect();
-            let mut picks: Vec<(i64, u8)> = champion.augments.clone();
-            picks.sort_by_key(|&(_, tier)| tier);
-            let groups = [
-                (2u8, "Prismatic Augments"),
-                (1, "Gold Augments"),
-                (0, "Silver Augments"),
-            ];
-            let mut body = card().gap(theme::SPACE_3);
-            for (rarity, title) in groups {
-                let list: Vec<(&Augment, u8)> = picks
-                    .iter()
-                    .filter_map(|(id, tier)| by_id.get(id).map(|a| (*a, *tier)))
-                    .filter(|(a, _)| a.rarity == rarity)
-                    .take(if self.ui.all_augments {
-                        usize::MAX
-                    } else {
-                        AUGMENTS_SHOWN
-                    })
-                    .collect();
-                if list.is_empty() {
-                    continue;
+        let augments = ctx.show(
+            PartKey::Mayhem,
+            || block_skeleton(220.),
+            |part| {
+                let ChampionPart::Mayhem { champion, augments } = part else {
+                    return div();
+                };
+                let Some(champion) = champion.as_ref().filter(|c| !c.augments.is_empty()) else {
+                    return card().child(empty_state(format!(
+                        "Blitz.gg has no ARAM Mayhem augment data for {} yet.",
+                        ctx.name
+                    )));
+                };
+                let by_id: HashMap<i64, &Augment> = augments.iter().map(|a| (a.id, a)).collect();
+                let mut picks: Vec<(i64, u8)> = champion.augments.clone();
+                picks.sort_by_key(|&(_, tier)| tier);
+                let groups = [
+                    (2u8, "Prismatic Augments"),
+                    (1, "Gold Augments"),
+                    (0, "Silver Augments"),
+                ];
+                let mut body = card().gap(theme::SPACE_3);
+                for (rarity, title) in groups {
+                    let list: Vec<(&Augment, u8)> = picks
+                        .iter()
+                        .filter_map(|(id, tier)| by_id.get(id).map(|a| (*a, *tier)))
+                        .filter(|(a, _)| a.rarity == rarity)
+                        .take(if self.ui.all_augments {
+                            usize::MAX
+                        } else {
+                            AUGMENTS_SHOWN
+                        })
+                        .collect();
+                    if list.is_empty() {
+                        continue;
+                    }
+                    body = body.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .text_size(theme::TAB)
+                                    .font_weight(theme::SEMIBOLD)
+                                    .text_color(match rarity {
+                                        2 => theme::AUGMENT_PRISMATIC,
+                                        1 => theme::AUGMENT_GOLD,
+                                        _ => theme::AUGMENT_SILVER,
+                                    })
+                                    .child(title),
+                            )
+                            .child(div().flex().flex_wrap().gap(theme::SPACE_2).children(
+                                list.into_iter().map(|(augment, tier)| {
+                                    augment_tile(ctx, augment, tier, AugmentMode::AramMayhem)
+                                }),
+                            )),
+                    );
                 }
-                body = body.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .text_size(theme::TAB)
-                                .font_weight(theme::SEMIBOLD)
-                                .text_color(match rarity {
-                                    2 => theme::AUGMENT_PRISMATIC,
-                                    1 => theme::AUGMENT_GOLD,
-                                    _ => theme::AUGMENT_SILVER,
-                                })
-                                .child(title),
-                        )
-                        .child(div().flex().flex_wrap().gap(theme::SPACE_2).children(
-                            list.into_iter().map(|(augment, tier)| {
-                                augment_tile(ctx, augment, tier, AugmentMode::AramMayhem)
-                            }),
-                        )),
-                );
-            }
-            body.child(
-                button(
-                    "champion-all-augments",
-                    if self.ui.all_augments {
-                        "Show Fewer Augments"
-                    } else {
-                        "Show All Augments"
-                    },
-                    ButtonStyle::Secondary,
+                body.child(
+                    button(
+                        "champion-all-augments",
+                        if self.ui.all_augments {
+                            "Show Fewer Augments"
+                        } else {
+                            "Show All Augments"
+                        },
+                        ButtonStyle::Secondary,
+                    )
+                    .w_full()
+                    .mt(theme::SPACE_2)
+                    .on_click(Self::on(cx, |ui| ui.all_augments = !ui.all_augments)),
                 )
-                .w_full()
-                .mt(theme::SPACE_2)
-                .on_click(Self::on(cx, |ui| ui.all_augments = !ui.all_augments)),
-            )
-        });
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -118,12 +122,14 @@ impl ChampionPage {
     /// The Arena tab: stat strip, Prismatics, Common Items, Starting &
     /// Boots, Skill Order and Augments.
     pub(super) fn arena(&self, ctx: &Ctx, _cx: &Context<Self>) -> Div {
-        let loading = div()
-            .flex()
-            .flex_col()
-            .gap(px(super::BLOCK_GAP))
-            .child(strip_skeleton(7))
-            .child(block_skeleton(420.));
+        let loading = || {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(super::BLOCK_GAP))
+                .child(strip_skeleton(7))
+                .child(block_skeleton(420.))
+        };
         ctx.show(PartKey::Arena, loading, |part| {
             let ChampionPart::Arena { champion, augments } = part else {
                 return div();
@@ -255,76 +261,81 @@ impl ChampionPage {
 
     /// The League Classic tab: the parchment build card and the abilities.
     pub(super) fn classic(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        let builds = ctx.show(PartKey::Classic, block_skeleton(560.), |part| {
-            let ChampionPart::Classic {
-                builds,
-                masteries,
-                runes,
-            } = part
-            else {
-                return div();
-            };
-            if builds.is_empty() {
-                return card().child(empty_state(format!(
-                    "Blitz.gg has no League Classic builds for {}.",
-                    ctx.name
-                )));
-            }
-            let index = self.ui.classic_build.min(builds.len() - 1);
-            let build = &builds[index];
-            let tabs = div()
-                .flex()
-                .gap(theme::SPACE_2)
-                .children(builds.iter().enumerate().map(|(i, b)| {
-                    let active = i == index;
-                    div()
-                        .id(("champion-classic-build", i))
-                        .flex()
-                        .items_center()
-                        .h(px(36.))
-                        .px(px(14.))
-                        .rounded(px(4.))
-                        .border_1()
-                        .border_color(theme::CLASSIC_FRAME)
-                        .bg(if active {
-                            theme::mix(theme::CLASSIC_PARCHMENT, theme::CLASSIC_FRAME, 0.35)
-                        } else {
-                            theme::CLASSIC_PARCHMENT
-                        })
-                        .text_size(theme::TAB)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(theme::CLASSIC_INK)
-                        .cursor_pointer()
-                        .on_click(Self::on(cx, move |ui| ui.classic_build = i))
-                        .child(classic_build_name(b))
-                }));
-            div()
-                .p(px(14.))
-                .rounded(theme::RADIUS_SMALL)
-                .bg(theme::CLASSIC_PARCHMENT)
-                .border_4()
-                .border_color(theme::CLASSIC_FRAME)
-                .flex()
-                .flex_col()
-                .gap(theme::SPACE_3)
-                .text_color(theme::CLASSIC_INK)
-                .child(tabs)
-                .child(classic_title(format!("{} Classic Items", ctx.name)))
-                .child(classic_items(ctx, build))
-                .child(classic_title(format!(
-                    "{} Classic Runes & Masteries",
-                    ctx.name
-                )))
-                .child(
+        let builds = ctx.show(
+            PartKey::Classic,
+            || block_skeleton(560.),
+            |part| {
+                let ChampionPart::Classic {
+                    builds,
+                    masteries,
+                    runes,
+                } = part
+                else {
+                    return div();
+                };
+                if builds.is_empty() {
+                    return card().child(empty_state(format!(
+                        "Blitz.gg has no League Classic builds for {}.",
+                        ctx.name
+                    )));
+                }
+                let index = self.ui.classic_build.min(builds.len() - 1);
+                let build = &builds[index];
+                let tabs =
                     div()
                         .flex()
-                        .gap(theme::SPACE_3)
-                        .child(classic_runes(build, runes))
-                        .child(mastery_trees(build, masteries)),
-                )
-                .child(classic_title(format!("{} Classic Skill Order", ctx.name)))
-                .child(classic_skill_table(ctx, &build.skill_order))
-        });
+                        .gap(theme::SPACE_2)
+                        .children(builds.iter().enumerate().map(|(i, b)| {
+                            let active = i == index;
+                            div()
+                                .id(("champion-classic-build", i))
+                                .flex()
+                                .items_center()
+                                .h(px(36.))
+                                .px(px(14.))
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(theme::CLASSIC_FRAME)
+                                .bg(if active {
+                                    theme::mix(theme::CLASSIC_PARCHMENT, theme::CLASSIC_FRAME, 0.35)
+                                } else {
+                                    theme::CLASSIC_PARCHMENT
+                                })
+                                .text_size(theme::TAB)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(theme::CLASSIC_INK)
+                                .cursor_pointer()
+                                .on_click(Self::on(cx, move |ui| ui.classic_build = i))
+                                .child(classic_build_name(b))
+                        }));
+                div()
+                    .p(px(14.))
+                    .rounded(theme::RADIUS_SMALL)
+                    .bg(theme::CLASSIC_PARCHMENT)
+                    .border_4()
+                    .border_color(theme::CLASSIC_FRAME)
+                    .flex()
+                    .flex_col()
+                    .gap(theme::SPACE_3)
+                    .text_color(theme::CLASSIC_INK)
+                    .child(tabs)
+                    .child(classic_title(format!("{} Classic Items", ctx.name)))
+                    .child(classic_items(ctx, build))
+                    .child(classic_title(format!(
+                        "{} Classic Runes & Masteries",
+                        ctx.name
+                    )))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(theme::SPACE_3)
+                            .child(classic_runes(build, runes))
+                            .child(mastery_trees(build, masteries)),
+                    )
+                    .child(classic_title(format!("{} Classic Skill Order", ctx.name)))
+                    .child(classic_skill_table(ctx, &build.skill_order))
+            },
+        );
         div()
             .flex()
             .flex_col()

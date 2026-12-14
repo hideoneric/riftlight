@@ -30,8 +30,7 @@ pub(crate) use team::{open_champion_on_click, player_name};
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, Entity, IntoElement, MouseButton, Pixels,
-    Render, SharedString, Stateful, Subscription, Window, anchored, deferred, div, point,
-    prelude::*, px,
+    Render, SharedString, Stateful, Subscription, Window, anchored, div, point, prelude::*, px,
 };
 use rl_engine::champ_select::{SelectMode, SuggestionWeights, TurnKind};
 use rl_engine::stats::Role;
@@ -464,7 +463,7 @@ impl ChampSelectPage {
                     cx.notify();
                 }
             }))
-            .child(deferred(
+            .child(crate::components::page_popup(
                 anchored()
                     .position_mode(AnchoredPositionMode::Local)
                     .position(point(px(0.), HEADER_HEIGHT + theme::SPACE_1))
@@ -692,7 +691,7 @@ pub(crate) fn popup() -> Div {
 
 /// Draws `content` above everything, anchored at `offset` from the parent.
 pub(crate) fn float(offset: gpui::Point<Pixels>, content: impl IntoElement) -> AnyElement {
-    deferred(
+    crate::components::page_popup(
         anchored()
             .position_mode(AnchoredPositionMode::Local)
             .position(offset)

@@ -266,12 +266,15 @@ impl ChampionStatsPage {
             .ok();
         });
         // Only the rows near the window are built, but every portrait is
-        // still requested so scrolling finds the files on disk.
-        for line in lines {
-            for &id in &line.ids {
-                state.champion_image(id);
+        // still requested so scrolling finds the files on disk. Rows off
+        // screen do not keep the page loading.
+        crate::components::without_loading(|| {
+            for line in lines {
+                for &id in &line.ids {
+                    state.champion_image(id);
+                }
             }
-        }
+        });
         let built = self.rows.range(
             lines.len(),
             &state.page_scroll,

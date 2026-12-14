@@ -68,7 +68,7 @@ crates/app/             riftlight: gpui binary
   assets/icons/         Riftlight's own SVG icons
   assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)
-vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix and wheel scrolling (see below)
+vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix, wheel scrolling and a text cache fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
 installer/riftlight.iss Inno Setup script for the Windows installer
 .github/workflows/      ci.yml; release.yml (installer on main, release on v* tags);
@@ -329,6 +329,9 @@ instead of guessing the API. These quirks are handled in this code base:
   `.id(...)`. Ids must be unique within a page.
 - Menus and dropdowns render with `deferred(...)` so they paint above later
   siblings, and call `.occlude()` so clicks do not reach what is under them.
+  Inside a page use `components::page_popup(...)`: gpui paints deferred
+  elements even when their parent is not painted, and `page_popup` draws
+  nothing while the page is laid out hidden.
 - `svg().path(..)` loads through the `AssetSource` passed to
   `Application::with_assets` (`assets.rs`). `img(path)` loads files from disk
   (Data Dragon images in the cache).
@@ -366,7 +369,9 @@ its examples and tests) where windows ask the vsync thread for frames and
 the thread sleeps otherwise. It also makes wheel scrolling work like a
 browser in every scroll area (`src/elements/div.rs`): steps ease out,
 inner lists and the page never scroll together, and quick steps stay on
-one area. Each change is marked "Riftlight patch". The
+one area. Its text layout cache keeps shaped lines beyond the previous
+frame, so a page that comes back is not shaped again. Each change is
+marked "Riftlight patch". The
 compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
 that is upstream code, left as it is. Details and how to update:
 `vendor/gpui/PATCHED.md`.
@@ -387,10 +392,13 @@ that is upstream code, left as it is. Details and how to update:
   `components::delayed`: both stay invisible for 150 ms, so a cached answer
   does not flash gray blocks. They also tell the root view that the page is
   still loading: a new page stays hidden, with the old one on screen, until it
-  shows no skeletons and no images are on their way (at most two seconds).
-  A tab switch within a page waits the same way, so a view's `render` runs
-  twice while it waits; skip tab-change resets when
-  `components::drawing_hidden()` is true.
+  shows no skeletons and no images are on their way (at most 100 ms, then it
+  shows with its skeletons). Build a skeleton only when it is drawn: one
+  built and then dropped still counts, and keeps the page waiting. A tab
+  switch within a page waits the same way, so a view's `render` runs twice
+  while it waits; skip tab-change resets when
+  `components::drawing_hidden()` is true. The root view keeps the decoded
+  images of the last four pages, so going back draws them at once.
 - Icons: our own SVGs in `assets/icons/`, drawn to match the reference
   screenshots. Riot art (position icons, ranked crests, mode icons,
   objectives, the League emblem) loads at runtime from Data Dragon or
