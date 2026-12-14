@@ -404,6 +404,9 @@ impl AppView {
                 .flex_1()
                 .h_full()
                 .window_control_area(WindowControlArea::Drag)
+                // The root's track_focus handler calls prevent_default on
+                // mouse down, which cancels native Windows title bar actions.
+                .when(cfg!(windows), |d| d.occlude())
                 .when(client_decorations, |d| {
                     d.on_mouse_down(MouseButton::Left, |e, window, _| {
                         if e.click_count >= 2 {
@@ -1116,7 +1119,8 @@ fn window_control(
         .hover(|s| s.bg(theme::SHADE6))
         .child(icon(icon_path, px(10.), theme::alpha(theme::SHADE2, 0.6)));
     if cfg!(target_os = "windows") {
-        control
+        // Keep the root focus handler out of the hit test, as for dragging.
+        control.occlude()
     } else {
         control
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
