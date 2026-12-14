@@ -96,6 +96,30 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.1",
+        date: Some((2026, 12, 14)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[
+                Note {
+                    heading: "Scrolling",
+                    body: "The mouse wheel scrolls like a browser: each step eases out, quick \
+                           steps add up, and a list inside a page scrolls without moving the \
+                           page.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Window on Windows",
+                    body: "Dragging the title bar moves the window again, and the minimize, \
+                           maximize and close buttons work.",
+                    bullets: &[],
+                },
+            ],
+        }],
+    },
+    Release {
         version: "v0.1.0",
         date: Some((2026, 11, 21)),
         sections: &[
