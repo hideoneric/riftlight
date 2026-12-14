@@ -26,8 +26,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnchoredPositionMode, AnyElement, App, Context, Div, ElementId, Entity, IntoElement,
-    MouseButton, Render, Rgba, SharedString, Stateful, Subscription, Window, anchored, deferred,
-    div, point, prelude::*, px,
+    MouseButton, Render, Rgba, SharedString, Stateful, Subscription, Window, anchored, div, point,
+    prelude::*, px,
 };
 use rl_engine::blitz::{BuildTier, RankFilter};
 use rl_engine::blitz::{PageStats, Queue};
@@ -176,10 +176,16 @@ impl<'a> Ctx<'a> {
     }
 
     /// Renders a part: `loading` while it loads, an error with Retry when
-    /// it failed, and `ready` with the answer.
-    fn show(&self, key: PartKey, loading: Div, ready: impl FnOnce(&ChampionPart) -> Div) -> Div {
+    /// it failed, and `ready` with the answer. `loading` is built only while
+    /// the part loads: a skeleton marks the page as loading when built.
+    fn show(
+        &self,
+        key: PartKey,
+        loading: impl FnOnce() -> Div,
+        ready: impl FnOnce(&ChampionPart) -> Div,
+    ) -> Div {
         match self.part(key) {
-            PartState::Loading => div().child(delayed("part-loading", loading)),
+            PartState::Loading => div().child(delayed("part-loading", loading())),
             PartState::Ready(part, _) => ready(&part),
             PartState::Failed(e) => card().child(self.error(key, e)),
         }
@@ -643,7 +649,7 @@ impl ChampionPage {
                     cx.notify();
                 }
             }))
-            .child(deferred(
+            .child(crate::components::page_popup(
                 anchored()
                     .position_mode(AnchoredPositionMode::Local)
                     .position(point(px(0.), theme::CONTROL_HEIGHT + theme::SPACE_1))

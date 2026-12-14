@@ -51,9 +51,10 @@ The following fixes are on `main` through PR #2.
   page no longer jumps when data arrives. Skeletons and image placeholders
   stay invisible for 150 ms and then fade in, so a cached answer (about 60 ms)
   no longer flashes gray blocks and initials. A new page renders hidden while
-  the old one stays on screen, and switches once it shows no skeletons or
-  loading images, or after two seconds (a thin accent bar shows the wait after
-  150 ms). Tab switches within a page wait the same way.
+  the old one stays on screen, and switches in the first frame that shows no
+  skeletons or loading images, or after 100 ms. Tab switches within a page
+  wait the same way. Hovering a nav entry or menu row lays that page out
+  ahead of the click. The last four pages keep their decoded images.
 - Your profile stops loading if the match history request fails.
 - Build rows and keystone chips show the secondary tree as a small badge on
   the keystone (`build_widget::keystone_icon`), and the live game build panel shows
@@ -139,6 +140,25 @@ about the current build.
     MB, mostly gpui's per-frame layout and element storage, which grows
     with the number of elements on the page (Home and match history).
     Building only the visible rows of long lists would shrink both.
+- Page load pass (2026-12-14), same machine, release builds. Time from the
+  click to the new page's first frame on screen, median of two runs per
+  build, warm disk cache. The app logs this time at debug level
+  (`RUST_LOG=riftlight=debug`, "page shown").
+  - Opening a page for the first time after hovering its nav entry for 250
+    ms, real engine: champion stats tabs 48 to 377 ms before, 6 to 18 ms
+    after; tier lists 57 to 70 ms before, 10 to 19 ms after; League Classic
+    items 37 to 17 ms. Augments (925 to 109 ms) and Articles (731 to 114
+    ms) wait on the network, so they show with their skeletons after the
+    100 ms cap. Demo mode: 51 to 266 ms before, 12 to 27 ms after.
+  - Going back and forth between pages already opened: 37 to 118 ms
+    before, 5 to 42 ms after, because the last four pages keep their
+    decoded images and gpui keeps shaped text (`vendor/gpui`, change 2).
+  - The champion page used to wait the full two seconds on every visit:
+    its parts built their skeletons even when the data was there. It now
+    shows in 29 to 68 ms in demo mode.
+  - What is left: one frame of layout and paint (7 ms on the tier list,
+    17 ms on a profile, of which taffy layout is about 6 ms) plus the wait
+    for the next vblank. Pages that need the network are bound by it.
 
 ## What is verified and what is not
 

@@ -1,7 +1,7 @@
 //! On-disk cache for Data Dragon images.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::client::{DEFAULT_BASE_URL, fetch_bytes};
@@ -195,6 +195,40 @@ impl ImageCache {
             .then_some(path)
     }
 
+    /// Every image already on disk for this version, as `(kind, name,
+    /// path)`, so a caller can skip asking for them one by one. Reads
+    /// directories: call it from a blocking task. Directories that cannot
+    /// be read count as empty.
+    pub fn cached_files(&self) -> Vec<(ImageKind, String, PathBuf)> {
+        use ImageKind::*;
+        let mut found = Vec::new();
+        for kind in [
+            ChampionSquare,
+            Item,
+            Spell,
+            Passive,
+            ProfileIcon,
+            Rune,
+            CommunityDragon,
+            ClientAsset,
+            ChampionLoading,
+            ChampionSplash,
+        ] {
+            // The folder `locate` puts this kind's files in.
+            let root = match kind {
+                CommunityDragon | ClientAsset | Rune => self.dir.join(kind.dir()),
+                ChampionLoading | ChampionSplash => self.dir.join(kind.dir().replace('/', "-")),
+                _ => self.dir.join(&self.version).join(kind.dir()),
+            };
+            // These names are paths under the folder.
+            let nested = matches!(kind, CommunityDragon | ClientAsset | Rune);
+            list_files(&root, "", nested, &mut |name, path| {
+                found.push((kind, name, path))
+            });
+        }
+        found
+    }
+
     /// Local path and CDN URL for an image.
     fn locate(&self, kind: ImageKind, name: &str) -> Result<(PathBuf, String)> {
         if kind == ImageKind::CommunityDragon {
@@ -231,5 +265,31 @@ impl ImageCache {
             kind.dir()
         );
         Ok((path, url))
+    }
+}
+
+/// Calls `found` with the name (relative to the first `dir`, `/`-separated)
+/// and path of each file in `dir`, and in its subfolders when `nested`.
+/// Skips hidden files, such as unfinished downloads.
+fn list_files(dir: &Path, prefix: &str, nested: bool, found: &mut impl FnMut(String, PathBuf)) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let name = format!("{prefix}{name}");
+        if file_type.is_file() {
+            found(name, entry.path());
+        } else if nested && file_type.is_dir() {
+            list_files(&entry.path(), &format!("{name}/"), true, found);
+        }
     }
 }

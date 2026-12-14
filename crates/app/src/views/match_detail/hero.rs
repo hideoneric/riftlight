@@ -9,8 +9,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, Window, deferred, div,
-    linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, Window, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
 };
 use rl_engine::content::{AugmentList, AugmentMode};
 use rl_engine::profile::{MatchDetailView, MatchView};
@@ -344,7 +344,7 @@ pub fn hero(
             d.tooltip(move |_, cx| cx.new(|_| AugmentTip(tip.clone())).into())
         })
         .when(!list.is_empty() && pinned, |d| {
-            d.child(deferred(
+            d.child(crate::components::page_popup(
                 augment_card(&list).absolute().top(px(-200.)).left(px(190.)),
             ))
         });

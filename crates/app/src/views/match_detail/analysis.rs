@@ -12,7 +12,7 @@
 
 use gpui::{
     AnchoredPositionMode, Context, Div, Entity, HighlightStyle, MouseButton, PathBuilder, Rgba,
-    StyledText, anchored, deferred, div, pattern_slash, point, prelude::*, px,
+    StyledText, anchored, div, pattern_slash, point, prelude::*, px,
 };
 use rl_engine::match_analysis::{
     CombatAnalysis, FarmingAnalysis, LANE_PHASE_END, MID_GAME_END, combat, farming, score_label,
@@ -305,7 +305,7 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
             page.tier_menu = false;
             cx.notify();
         }))
-        .child(deferred(
+        .child(crate::components::page_popup(
             anchored()
                 .position_mode(AnchoredPositionMode::Local)
                 // The anchor sits under the trigger already.
@@ -566,9 +566,12 @@ fn score_card(
                 // The breakdown floats under the Kill Participation bar like
                 // a tooltip and dims the bar above it.
                 let tip = kp_breakdown(c, group, tier_color);
-                let kp = div().relative().child(kp).child(deferred(
-                    tip.absolute().top(px(34.)).left(px(-12.)).w(px(278.)),
-                ));
+                let kp = div()
+                    .relative()
+                    .child(kp)
+                    .child(crate::components::page_popup(
+                        tip.absolute().top(px(34.)).left(px(-12.)).w(px(278.)),
+                    ));
                 (c.score, "Combat", vec![damage.opacity(0.25), kp, per_death])
             } else {
                 let third = match c.ability_uses {

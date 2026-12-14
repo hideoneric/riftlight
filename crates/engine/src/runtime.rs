@@ -652,10 +652,16 @@ async fn blitz_champion(req: &BuildRequest) -> std::result::Result<BlitzChampion
         .blitz
         .clone()
         .ok_or_else(|| "its client could not be created".to_owned())?;
-    let rows = client
-        .champion_role_stats(req.champion_id, Queue::RankedSolo)
-        .await
-        .map_err(blitz_reason)?;
+    let stats = client.champion_role_stats(req.champion_id, Queue::RankedSolo);
+    // With a role, the builds do not need the stats: load both at once.
+    let (rows, builds) = match req.role.map(blitz_role) {
+        Some(role) => {
+            let (rows, builds) = tokio::join!(stats, blitz_variants(&client, req, role));
+            (rows, Some(builds))
+        }
+        None => (stats.await, None),
+    };
+    let rows = rows.map_err(blitz_reason)?;
     let role = req
         .role
         .map(blitz_role)
@@ -668,28 +674,13 @@ async fn blitz_champion(req: &BuildRequest) -> std::result::Result<BlitzChampion
         roles.sort();
     }
     let stats = role.and_then(|role| rows.iter().find(|r| r.role == Some(role)).cloned());
-    let (variants, note) = match (role, &req.refs) {
+    let (variants, note) = match (role, builds) {
         (None, _) => (
             Vec::new(),
             Some("Blitz.gg has no data for this champion.".to_owned()),
         ),
-        (Some(_), None) => (Vec::new(), Some("Game data is still loading.".to_owned())),
-        (Some(role), Some(refs)) => {
-            let key = BuildKey::new(req.champion_id, Some(role), Queue::RankedSolo, req.tier);
-            match client.page_builds(key, BuildFilter::default(), refs).await {
-                Ok(variants) => match req.valid_variants(variants) {
-                    Ok(v) if v.is_empty() => {
-                        (v, Some("Blitz.gg has no build for this role.".to_owned()))
-                    }
-                    Ok(v) => (v, None),
-                    Err(e) => (Vec::new(), Some(format!("Blitz.gg build skipped: {e}."))),
-                },
-                Err(e) => (
-                    Vec::new(),
-                    Some(format!("Blitz.gg build unavailable: {}.", blitz_reason(e))),
-                ),
-            }
-        }
+        (Some(_), Some(builds)) => builds,
+        (Some(role), None) => blitz_variants(&client, req, role).await,
     };
     Ok(BlitzChampion {
         role: role.map(stats_role),
@@ -700,6 +691,30 @@ async fn blitz_champion(req: &BuildRequest) -> std::result::Result<BlitzChampion
     })
 }
 
+/// Blitz.gg build variants of the champion in `role`, and why there are
+/// none when the list is empty.
+async fn blitz_variants(
+    client: &BlitzClient,
+    req: &BuildRequest,
+    role: rl_blitz::Role,
+) -> (Vec<SourcedBuild>, Option<String>) {
+    let Some(refs) = &req.refs else {
+        return (Vec::new(), Some("Game data is still loading.".to_owned()));
+    };
+    let key = BuildKey::new(req.champion_id, Some(role), Queue::RankedSolo, req.tier);
+    match client.page_builds(key, BuildFilter::default(), refs).await {
+        Ok(variants) => match req.valid_variants(variants) {
+            Ok(v) if v.is_empty() => (v, Some("Blitz.gg has no build for this role.".to_owned())),
+            Ok(v) => (v, None),
+            Err(e) => (Vec::new(), Some(format!("Blitz.gg build skipped: {e}."))),
+        },
+        Err(e) => (
+            Vec::new(),
+            Some(format!("Blitz.gg build unavailable: {}.", blitz_reason(e))),
+        ),
+    }
+}
+
 /// The Champions page view: Blitz.gg stats and builds when that is the
 /// source, local stats otherwise or as fallback, and an override build
 /// above all.
@@ -707,6 +722,24 @@ async fn champion_page(
     req: BuildRequest,
     detail_source: Option<(DataDragon, String, String)>,
 ) -> ChampionBuildView {
+    // Data Dragon's champion file does not depend on the rest.
+    let detail = async move {
+        let (dd, version, key) = detail_source?;
+        match dd.champion_detail(&version, &key).await {
+            Ok(detail) => Some(Arc::new(detail)),
+            Err(e) => {
+                tracing::warn!(error = %e, "champion detail failed");
+                None
+            }
+        }
+    };
+    let (mut view, detail) = tokio::join!(champion_view(req), detail);
+    view.detail = detail;
+    view
+}
+
+/// [`champion_page`] without the Data Dragon detail.
+async fn champion_view(req: BuildRequest) -> ChampionBuildView {
     let mut view = ChampionBuildView {
         champion_id: req.champion_id,
         role: req.role,
@@ -785,17 +818,6 @@ async fn champion_page(
         .override_build()
         .or_else(|| view.variants.first().cloned())
         .or(local);
-
-    view.detail = match detail_source {
-        Some((dd, version, key)) => match dd.champion_detail(&version, &key).await {
-            Ok(detail) => Some(Arc::new(detail)),
-            Err(e) => {
-                tracing::warn!(error = %e, "champion detail failed");
-                None
-            }
-        },
-        None => None,
-    };
     view
 }
 
@@ -1736,6 +1758,23 @@ impl Actor {
         let events = self.events.clone();
         self.spawn(async move {
             events.send(EngineEvent::Content(client.load(request, &locale).await));
+        });
+    }
+
+    /// Sends `ImageReady` for every image already on disk, so the app can
+    /// draw them without asking for each one first.
+    fn announce_cached_images(&self, images: ImageCache) {
+        let events = self.events.clone();
+        self.spawn(async move {
+            match tokio::task::spawn_blocking(move || images.cached_files()).await {
+                Ok(files) => {
+                    tracing::debug!(count = files.len(), "images on disk");
+                    for (kind, name, path) in files {
+                        events.send(EngineEvent::ImageReady { kind, name, path });
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "listing cached images failed"),
+            }
         });
     }
 
@@ -3018,7 +3057,9 @@ impl Actor {
             Internal::StaticData(Ok(data)) => {
                 let data = Arc::new(*data);
                 if let Some(dd) = &self.ddragon {
-                    self.images = Some(dd.image_cache(self.paths.images_dir(), &data.version));
+                    let images = dd.image_cache(self.paths.images_dir(), &data.version);
+                    self.announce_cached_images(images.clone());
+                    self.images = Some(images);
                 }
                 if let Some(db) = &self.stats {
                     db.set_item_classifier(Arc::clone(&data) as Arc<dyn ItemClassifier>);

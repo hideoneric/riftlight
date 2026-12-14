@@ -73,6 +73,12 @@ pub struct Toast {
 /// Most entries kept in the recent profile and champion lists.
 const MAX_RECENT: usize = 8;
 
+/// Champion build answers kept for reopening a champion.
+const MAX_RECENT_BUILDS: usize = 16;
+
+/// A champion and the role its build is for.
+type BuildKey = (i64, Option<Role>);
+
 /// A player found by a lookup.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecentProfile {
@@ -90,8 +96,14 @@ pub enum LookupState {
     /// Nothing searched yet.
     #[default]
     Idle,
-    /// Only this request may replace the displayed search.
-    Loading { request_id: u64, platform: Platform },
+    /// Only this request may replace the displayed search. `stale` is the
+    /// player's profile from an earlier lookup this session, shown until the
+    /// answer arrives.
+    Loading {
+        request_id: u64,
+        platform: Platform,
+        stale: Option<Box<ProfileView>>,
+    },
     /// The player was found on the platform.
     Found(Box<ProfileView>),
     /// The lookup failed; holds the error text.
@@ -220,12 +232,18 @@ pub struct AppState {
     pub page: Page,
     /// The page on screen. When `page` needs another page view, the root
     /// view keeps this one on screen and draws `page` hidden until it shows
-    /// no loading placeholders (for at most two seconds), then calls
+    /// no loading placeholders (for at most 100 ms), then calls
     /// [`AppState::show_page`]. Pages read their tab with
     /// [`AppState::route`].
     pub shown: Page,
     /// Scroll offset to apply when `page` goes on screen.
     next_offset: Option<Point<Pixels>>,
+    /// A page the pointer is on a link to. The root view lays it out
+    /// hidden, so it loads before the click (see [`AppState::set_prefetch`]).
+    prefetch: Option<Page>,
+    /// When the user went to `page`, while it is not on screen yet. The
+    /// time to show it is logged at debug level.
+    nav_started: Option<Instant>,
     /// Dialog drawn over the page, if any.
     pub modal: Option<Modal>,
     /// Scroll position of the page area in the main window. Pages that
@@ -285,10 +303,16 @@ pub struct AppState {
     pub lookup: LookupState,
     /// The last Riot ID searched for (for Retry).
     pub last_lookup: String,
+    /// Players found this session and their platform, newest last, so
+    /// looking one up again shows them at once (see [`LookupState::Loading`]).
+    found_profiles: VecDeque<(Platform, Box<ProfileView>)>,
     // Shared across searches and both build panels.
     next_request_id: u64,
     /// Champion page selection and data.
     pub champion: ChampionState,
+    /// The last build answers by champion and role, newest last. Opening
+    /// one of them again shows it at once while a new request refreshes it.
+    recent_builds: VecDeque<(BuildKey, Box<ChampionBuildView>)>,
     /// Champion page parts by request, as loaded (see
     /// [`AppState::champion_part`]).
     champion_parts: HashMap<PartRequest, PartState>,
@@ -335,6 +359,8 @@ impl AppState {
             page: Page::HOME,
             shown: Page::HOME,
             next_offset: None,
+            nav_started: None,
+            prefetch: None,
             modal: None,
             page_scroll: ScrollHandle::new(),
             profile_looked_up: false,
@@ -359,10 +385,12 @@ impl AppState {
             overlay_ui: OverlayUi::default(),
             static_data: None,
             crawler: None,
+            found_profiles: VecDeque::new(),
             lookup: LookupState::Idle,
             last_lookup: String::new(),
             next_request_id: 0,
             champion: ChampionState::default(),
+            recent_builds: VecDeque::new(),
             champion_parts: HashMap::new(),
             requested_parts: RefCell::new(HashSet::new()),
             champion_details: HashMap::new(),
@@ -613,18 +641,42 @@ impl AppState {
     /// next page or tab loads hidden, both are drawn, and each copy finds
     /// its own tab this way; click handlers see the tab on screen.
     pub fn route<T>(&self, pick: impl Fn(Page) -> Option<T>) -> Option<T> {
-        let (first, second) = if crate::components::drawing_hidden() {
-            (self.page, self.shown)
+        if crate::components::drawing_hidden() {
+            // The hidden copy is the next page or the one loading ahead.
+            pick(self.page)
+                .or_else(|| self.prefetch.and_then(&pick))
+                .or_else(|| pick(self.shown))
         } else {
-            (self.shown, self.page)
-        };
-        pick(first).or_else(|| pick(second))
+            pick(self.shown).or_else(|| pick(self.page))
+        }
+    }
+
+    /// The page loading ahead of a click, if any.
+    pub fn prefetch(&self) -> Option<Page> {
+        self.prefetch
+    }
+
+    /// Loads `page` ahead of a click on a link to it: the root view lays it
+    /// out hidden until it is ready, so its data and images are there when
+    /// it opens. Tabs of the page on screen are not loaded ahead.
+    pub fn set_prefetch(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.prefetch != Some(page) && !page.same_view(self.page) {
+            self.prefetch = Some(page);
+            cx.notify();
+        }
     }
 
     /// Puts the page the user went to on screen, if it is still `page`.
     pub fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
         if self.page == page && self.shown != page {
             self.shown = page;
+            if let Some(at) = self.nav_started.take() {
+                tracing::debug!(
+                    ?page,
+                    ms = at.elapsed().as_secs_f64() * 1000.0,
+                    "page shown"
+                );
+            }
             if let Some(offset) = self.next_offset.take() {
                 self.page_scroll.set_offset(offset);
             }
@@ -637,6 +689,7 @@ impl AppState {
     /// is the scroll position to show it at; `None` keeps the current one.
     fn set_page(&mut self, page: Page, offset: Option<Point<Pixels>>) {
         self.page = page;
+        self.prefetch = None;
         if page == self.shown {
             self.next_offset = None;
             if let Some(offset) = offset {
@@ -644,7 +697,14 @@ impl AppState {
             }
         } else {
             self.next_offset = offset;
+            self.nav_started = Some(Instant::now());
         }
+    }
+
+    /// Scroll offset `page` will show at, while it is not on screen yet.
+    /// `None` keeps the current one.
+    pub fn next_offset(&self) -> Option<Point<Pixels>> {
+        self.next_offset
     }
 
     /// Scroll offset of `page`: the drawn one, or the one it will show at.
@@ -767,10 +827,16 @@ impl AppState {
             champion_id,
             role,
         });
+        let selected = (champion_id, role);
+        let build = self
+            .recent_builds
+            .iter()
+            .find(|(key, _)| *key == selected)
+            .map(|(_, view)| view.clone());
         ChampionState {
-            selected: Some((champion_id, role)),
+            selected: Some(selected),
             pending: Some(request_id),
-            build: None,
+            build,
         }
     }
 
@@ -778,6 +844,13 @@ impl AppState {
         for panel in [&mut self.champion, &mut self.live_build] {
             if panel.pending == Some(request_id) {
                 panel.pending = None;
+                if let Some(selected) = panel.selected {
+                    self.recent_builds.retain(|(key, _)| *key != selected);
+                    if self.recent_builds.len() >= MAX_RECENT_BUILDS {
+                        self.recent_builds.pop_front();
+                    }
+                    self.recent_builds.push_back((selected, view.clone()));
+                }
                 panel.build = Some(view);
                 break;
             }
@@ -868,10 +941,17 @@ impl AppState {
     fn send_lookup(&mut self, riot_id: String) {
         self.next_request_id += 1;
         let request_id = self.next_request_id;
+        let platform = self.settings.platform;
+        let stale = self
+            .found_profiles
+            .iter()
+            .find(|(p, view)| *p == platform && view.riot_id().eq_ignore_ascii_case(&riot_id))
+            .map(|(_, view)| view.clone());
         self.last_lookup = riot_id.clone();
         self.lookup = LookupState::Loading {
             request_id,
-            platform: self.settings.platform,
+            platform,
+            stale,
         };
         self.commands.send(Command::LookupSummoner {
             request_id,
@@ -883,19 +963,37 @@ impl AppState {
         let LookupState::Loading {
             request_id: pending,
             platform,
-        } = self.lookup
+            stale,
+        } = &mut self.lookup
         else {
             return;
         };
-        if pending != request_id {
+        if *pending != request_id {
             return;
         }
-        self.lookup = match result {
-            Ok(profile) => {
+        let (platform, stale) = (*platform, stale.take());
+        self.lookup = match (result, stale) {
+            (Ok(profile), _) => {
                 self.remember_profile(&profile, platform);
+                let riot_id = profile.riot_id();
+                self.found_profiles.retain(|(p, view)| {
+                    *p != platform || !view.riot_id().eq_ignore_ascii_case(&riot_id)
+                });
+                if self.found_profiles.len() >= MAX_RECENT {
+                    self.found_profiles.pop_front();
+                }
+                self.found_profiles.push_back((platform, profile.clone()));
                 LookupState::Found(profile)
             }
-            Err(error) => LookupState::Failed(error),
+            // Keep showing the earlier answer.
+            (Err(error), Some(stale)) => {
+                self.push_toast(
+                    NotificationLevel::Warning,
+                    format!("Could not refresh {}: {error}", stale.riot_id()),
+                );
+                LookupState::Found(stale)
+            }
+            (Err(error), None) => LookupState::Failed(error),
         };
     }
 
@@ -963,6 +1061,7 @@ impl AppState {
         {
             self.champion_parts.clear();
             self.requested_parts.borrow_mut().clear();
+            self.recent_builds.clear();
             if let Some((id, role)) = self.champion.selected {
                 self.champion = self.request_build(id, role);
             }
@@ -1452,5 +1551,60 @@ mod tests {
         assert!(state.recent_profiles.is_empty());
         state.finish_lookup(new, profile());
         assert_eq!(state.recent_profiles[0].platform, Platform::Euw1);
+    }
+
+    #[test]
+    fn reopening_a_champion_shows_the_last_build_while_it_reloads() {
+        let (mut state, rx) = test_state();
+        state.champion = state.request_build(103, None);
+        let first = build_id(&rx);
+        state.finish_build(first, Box::new(view(103, Some(Role::Middle))));
+
+        state.champion = state.request_build(103, None);
+        let second = build_id(&rx);
+        assert!(state.champion.loading());
+        assert_eq!(
+            state.champion.build.as_ref().unwrap().role,
+            Some(Role::Middle)
+        );
+        // Another champion or role has no earlier answer.
+        state.champion = state.request_build(103, Some(Role::Top));
+        assert!(state.champion.build.is_none());
+        state.finish_build(second, Box::new(view(103, Some(Role::Middle))));
+        assert!(state.champion.build.is_none());
+    }
+
+    #[test]
+    fn looking_up_a_player_again_shows_the_last_answer_until_the_new_one() {
+        let (mut state, rx) = test_state();
+        let profile = |id| Box::new(crate::demo::profile::searched_profile(id));
+        state.send_lookup("A#1".into());
+        let first = lookup_id(&rx, "A#1");
+        state.finish_lookup(first, Ok(profile("A#1")));
+
+        state.send_lookup("a#1".into());
+        let second = lookup_id(&rx, "a#1");
+        assert!(matches!(
+            &state.lookup,
+            LookupState::Loading { stale: Some(p), .. } if p.riot_id() == "A#1"
+        ));
+        // A failed refresh keeps the earlier answer on screen.
+        state.finish_lookup(second, Err("rate limited".into()));
+        assert!(matches!(&state.lookup, LookupState::Found(p) if p.riot_id() == "A#1"));
+
+        // Another player, or the same one on another platform, waits.
+        state.send_lookup("B#2".into());
+        assert!(matches!(
+            state.lookup,
+            LookupState::Loading { stale: None, .. }
+        ));
+        let mut settings = state.settings.clone();
+        settings.platform = Platform::Euw1;
+        state.apply_settings(settings);
+        state.send_lookup("A#1".into());
+        assert!(matches!(
+            state.lookup,
+            LookupState::Loading { stale: None, .. }
+        ));
     }
 }

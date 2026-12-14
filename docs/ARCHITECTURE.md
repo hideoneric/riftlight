@@ -122,11 +122,20 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
   last layout and paint. The champion stats table builds only the rows near
   the window and puts spacers of the same height in place of the others.
 - Each page draws its images through its own gpui image cache
-  (`PageImages`, a retain-all cache keyed by the page, in `PageHost`), and
-  each overlay window through one of its own (`retain_all`). gpui's default cache keeps every
-  decoded image for the life of the app; a page's cache is dropped, with
-  its images in RAM and on the GPU, when another page is shown. Menus and
-  tooltips still use the default cache.
+  (`PageCaches` in `PageHost`: a retain-all `PageImageCache` and a
+  `sized_image::ScopeHandle`), and each overlay window through one of its
+  own (`retain_all`). gpui's default cache keeps every decoded image for
+  the life of the app. `PageHost` keeps the caches of the last four pages,
+  or fewer when the off-screen ones hold more than 48 MB of decoded
+  pixels, so going back to a page draws its images at once; older caches
+  are dropped, with their images in RAM and on the GPU. Menus and tooltips
+  still use the default cache.
+- Switching pages: `PageSwitch` (in `app_view.rs`) lays out the next page
+  hidden in the same frame as the old one and shows it in the first frame
+  whose layout builds no loading placeholders, or after 100 ms with them.
+  Hovering a nav entry or a menu row sets `AppState::prefetch`, and
+  `PageSwitch` lays that page out hidden ahead of the click, so its images
+  are decoded and its text shaped before it is opened.
 - Views draw image files with `sized_image::sized_img(path)`, which decodes
   PNG and JPEG files at the size the element is laid out at, in device
   pixels, instead of at full size. The element records its bounds in
@@ -652,7 +661,9 @@ every caller and this document.
     reports offers. Loaded once per game id when the gameflow session
     reports a game; `None` when the game ends.
   - `StaticDataReady(Arc<StaticData>)`,
-    `ImageReady { kind, name, path }`.
+    `ImageReady { kind, name, path }`. When static data loads, the engine
+    also sends `ImageReady` for every image already in the cache folder
+    (`ImageCache::cached_files`), so pages draw them without asking first.
   - `CrawlerProgress(CrawlProgress)`.
   - `Content(ContentResponse)`: the answer to `LoadContent`, one variant per
     request kind, each holding `Result<Arc<T>, String>` (images and
@@ -736,10 +747,14 @@ every caller and this document.
   (route `Page::ChampionStats`) and `views/tier_list.rs` (route
   `Page::TierList`) share filters, dropdowns and states from
   `views/stats_common.rs`. The champion page and Live Game each accept
-  only their own pending build ID. Changing build tier, source or URL
-  clears both builds and requests the selected champions again. A new
-  search starts immediately. Changing platform restarts a pending search.
-  Only the latest ID can update the profile and recent searches. Partial
+  only their own pending build ID. The app keeps the last 16 champion
+  builds it received: reopening one of them shows the kept build while the
+  new request runs. Changing build tier, source or URL clears both builds
+  and the kept ones and requests the selected champions again. A new
+  search starts immediately. Looking up a player found before shows the
+  last answer until the new one arrives; if the new search fails, the old
+  profile stays and a toast says so. Changing platform restarts a pending
+  search. Only the latest ID can update the profile and recent searches. Partial
   results offer Retry and distinguish unavailable data from an unranked
   player or an empty match history.
 - `AppState::image` and its helpers return a cached path or request the

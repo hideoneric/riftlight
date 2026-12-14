@@ -29,28 +29,32 @@ const COUNTER_ROWS: usize = 20;
 impl ChampionPage {
     /// The Pro Builds tab: role filter, a summary row and one row per game.
     pub(super) fn pro_builds(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        let list = ctx.show(PartKey::ProMatches, block_skeleton(500.), |part| {
-            let ChampionPart::ProMatches(matches) = part else {
-                return div();
-            };
-            if matches.is_empty() {
-                return card().child(empty_state(format!(
-                    "No recent pro games on {} in this role.",
-                    ctx.name
-                )));
-            }
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(pro_summary(ctx, matches).mb(px(8.)))
-                .children(
-                    matches
-                        .iter()
-                        .enumerate()
-                        .map(|(i, m)| pro_match_row(ctx, i, m)),
-                )
-        });
+        let list = ctx.show(
+            PartKey::ProMatches,
+            || block_skeleton(500.),
+            |part| {
+                let ChampionPart::ProMatches(matches) = part else {
+                    return div();
+                };
+                if matches.is_empty() {
+                    return card().child(empty_state(format!(
+                        "No recent pro games on {} in this role.",
+                        ctx.name
+                    )));
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(pro_summary(ctx, matches).mb(px(8.)))
+                    .children(
+                        matches
+                            .iter()
+                            .enumerate()
+                            .map(|(i, m)| pro_match_row(ctx, i, m)),
+                    )
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -61,158 +65,162 @@ impl ChampionPage {
 
     /// The One Tricks tab: role and region filters and the player table.
     pub(super) fn one_tricks(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
-        let table = ctx.show(PartKey::OneTricks, block_skeleton(600.), |part| {
-            let ChampionPart::OneTricks(players) = part else {
-                return div();
-            };
-            if players.is_empty() {
-                return card().child(empty_state(format!(
-                    "No one-trick players found for {} in this role.",
-                    ctx.name
-                )));
-            }
-            let (column, desc) = self.ui.otp_sort;
-            let mut players = players.clone();
-            players.sort_by(|a, b| {
-                let key = |p: &rl_engine::blitz::OtpPlayer| match column {
-                    4 => p.games as f64,
-                    5 => p.champion_share,
-                    6 => p.win_rate,
-                    _ => p.otp_score,
+        let table = ctx.show(
+            PartKey::OneTricks,
+            || block_skeleton(600.),
+            |part| {
+                let ChampionPart::OneTricks(players) = part else {
+                    return div();
                 };
-                let order = key(a).total_cmp(&key(b));
-                if desc { order.reverse() } else { order }
-            });
-            let columns = [
-                TableColumn::flex("Player"),
-                TableColumn {
-                    label: "Rank".into(),
-                    width: Some(px(240.)),
-                    centered: false,
-                    info: false,
-                },
-                TableColumn::fixed("Favorite Keystone", px(140.)),
-                TableColumn::fixed("OTP Score", px(90.)),
-                TableColumn::fixed("Games", px(94.)),
-                TableColumn::fixed("Pick Rate", px(92.)),
-                TableColumn::fixed("Win Rate", px(88.)),
-            ];
-            let sort = Self::on_index(cx, |ui, i| {
-                if i >= 3 {
-                    ui.otp_sort = if ui.otp_sort.0 == i {
-                        (i, !ui.otp_sort.1)
-                    } else {
-                        (i, true)
-                    };
+                if players.is_empty() {
+                    return card().child(empty_state(format!(
+                        "No one-trick players found for {} in this role.",
+                        ctx.name
+                    )));
                 }
-            });
-            let max_score = players.iter().map(|p| p.otp_score).fold(1.0, f64::max);
-            let max_games = players.iter().map(|p| p.games).max().unwrap_or(1).max(1);
-            card()
-                .p_0()
-                .overflow_hidden()
-                .gap_0()
-                .child(table_header(
-                    "champion-otp-header",
-                    &columns,
-                    Some((column, desc)),
-                    Some(sort),
-                ))
-                .children(players.iter().enumerate().map(|(i, p)| {
-                    let colors = theme::rank_colors(&p.rank_tier);
-                    let tier = title_case(&p.rank_tier);
-                    let apex = matches!(
-                        p.rank_tier.as_str(),
-                        "MASTER" | "GRANDMASTER" | "CHALLENGER"
-                    );
-                    let rank_text = if apex {
-                        format!("{} LP", format_count(p.league_points))
-                    } else {
-                        p.rank_division.clone()
+                let (column, desc) = self.ui.otp_sort;
+                let mut players = players.clone();
+                players.sort_by(|a, b| {
+                    let key = |p: &rl_engine::blitz::OtpPlayer| match column {
+                        4 => p.games as f64,
+                        5 => p.champion_share,
+                        6 => p.win_rate,
+                        _ => p.otp_score,
                     };
-                    let wr_color = if p.win_rate >= 0.5 {
-                        theme::WIN
-                    } else {
-                        theme::LOSS
-                    };
-                    table_row(
-                        ("champion-otp-row", i),
+                    let order = key(a).total_cmp(&key(b));
+                    if desc { order.reverse() } else { order }
+                });
+                let columns = [
+                    TableColumn::flex("Player"),
+                    TableColumn {
+                        label: "Rank".into(),
+                        width: Some(px(240.)),
+                        centered: false,
+                        info: false,
+                    },
+                    TableColumn::fixed("Favorite Keystone", px(140.)),
+                    TableColumn::fixed("OTP Score", px(90.)),
+                    TableColumn::fixed("Games", px(94.)),
+                    TableColumn::fixed("Pick Rate", px(92.)),
+                    TableColumn::fixed("Win Rate", px(88.)),
+                ];
+                let sort = Self::on_index(cx, |ui, i| {
+                    if i >= 3 {
+                        ui.otp_sort = if ui.otp_sort.0 == i {
+                            (i, !ui.otp_sort.1)
+                        } else {
+                            (i, true)
+                        };
+                    }
+                });
+                let max_score = players.iter().map(|p| p.otp_score).fold(1.0, f64::max);
+                let max_games = players.iter().map(|p| p.games).max().unwrap_or(1).max(1);
+                card()
+                    .p_0()
+                    .overflow_hidden()
+                    .gap_0()
+                    .child(table_header(
+                        "champion-otp-header",
                         &columns,
-                        [
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(theme::SPACE_3)
-                                .child(super::player_avatar(
-                                    ctx.champion_image(ctx.id),
-                                    &p.game_name,
-                                    &p.region,
-                                    px(40.),
-                                    theme::SHADE0,
-                                ))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .child(
-                                            div()
-                                                .text_size(px(15.))
-                                                .font_weight(theme::BOLD)
-                                                .text_color(theme::TEXT)
-                                                .child(truncate_chars(&p.game_name, 20)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(theme::CAPTION)
-                                                .text_color(theme::TEXT_HINT)
-                                                .child(format!("#{}", p.tag_line)),
-                                        ),
-                                )
-                                .into_any_element(),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(theme::SPACE_2)
-                                .child(rank_emblem(&p.rank_tier, px(20.)))
-                                .child(
-                                    div()
-                                        .text_size(theme::BODY)
-                                        .font_weight(theme::SEMIBOLD)
-                                        .text_color(colors.text)
-                                        .child(tier),
-                                )
-                                .child(
-                                    tabular(div())
-                                        .text_size(theme::BODY)
-                                        .text_color(theme::TEXT_SECONDARY)
-                                        .child(rank_text),
-                                )
-                                .into_any_element(),
-                            rune_icon(ctx.state.rune_image(p.keystone_id), px(24.)),
-                            value_with_bar(
-                                format!("{:.0}", p.otp_score),
-                                theme::STATS_LABEL,
-                                (p.otp_score / max_score) as f32,
-                            ),
-                            value_with_bar(
-                                format_count(p.games),
-                                theme::STATS_LABEL,
-                                p.games as f32 / max_games as f32,
-                            ),
-                            value_with_bar(
-                                format!("{:.0}%", p.champion_share * 100.),
-                                theme::STATS_LABEL,
-                                p.champion_share as f32,
-                            ),
-                            value_with_bar(
-                                format!("{:.0}%", p.win_rate * 100.),
-                                wr_color,
-                                p.win_rate as f32,
-                            ),
-                        ],
-                    )
-                }))
-        });
+                        Some((column, desc)),
+                        Some(sort),
+                    ))
+                    .children(players.iter().enumerate().map(|(i, p)| {
+                        let colors = theme::rank_colors(&p.rank_tier);
+                        let tier = title_case(&p.rank_tier);
+                        let apex = matches!(
+                            p.rank_tier.as_str(),
+                            "MASTER" | "GRANDMASTER" | "CHALLENGER"
+                        );
+                        let rank_text = if apex {
+                            format!("{} LP", format_count(p.league_points))
+                        } else {
+                            p.rank_division.clone()
+                        };
+                        let wr_color = if p.win_rate >= 0.5 {
+                            theme::WIN
+                        } else {
+                            theme::LOSS
+                        };
+                        table_row(
+                            ("champion-otp-row", i),
+                            &columns,
+                            [
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::SPACE_3)
+                                    .child(super::player_avatar(
+                                        ctx.champion_image(ctx.id),
+                                        &p.game_name,
+                                        &p.region,
+                                        px(40.),
+                                        theme::SHADE0,
+                                    ))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_size(px(15.))
+                                                    .font_weight(theme::BOLD)
+                                                    .text_color(theme::TEXT)
+                                                    .child(truncate_chars(&p.game_name, 20)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(theme::CAPTION)
+                                                    .text_color(theme::TEXT_HINT)
+                                                    .child(format!("#{}", p.tag_line)),
+                                            ),
+                                    )
+                                    .into_any_element(),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::SPACE_2)
+                                    .child(rank_emblem(&p.rank_tier, px(20.)))
+                                    .child(
+                                        div()
+                                            .text_size(theme::BODY)
+                                            .font_weight(theme::SEMIBOLD)
+                                            .text_color(colors.text)
+                                            .child(tier),
+                                    )
+                                    .child(
+                                        tabular(div())
+                                            .text_size(theme::BODY)
+                                            .text_color(theme::TEXT_SECONDARY)
+                                            .child(rank_text),
+                                    )
+                                    .into_any_element(),
+                                rune_icon(ctx.state.rune_image(p.keystone_id), px(24.)),
+                                value_with_bar(
+                                    format!("{:.0}", p.otp_score),
+                                    theme::STATS_LABEL,
+                                    (p.otp_score / max_score) as f32,
+                                ),
+                                value_with_bar(
+                                    format_count(p.games),
+                                    theme::STATS_LABEL,
+                                    p.games as f32 / max_games as f32,
+                                ),
+                                value_with_bar(
+                                    format!("{:.0}%", p.champion_share * 100.),
+                                    theme::STATS_LABEL,
+                                    p.champion_share as f32,
+                                ),
+                                value_with_bar(
+                                    format!("{:.0}%", p.win_rate * 100.),
+                                    wr_color,
+                                    p.win_rate as f32,
+                                ),
+                            ],
+                        )
+                    }))
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -254,148 +262,160 @@ impl ChampionPage {
                     })),
             )
             .when_some(patch, |d, p| d.child(patch_label(&p)));
-        let tables = ctx.show(PartKey::Matchups, block_skeleton(600.), |part| {
-            let ChampionPart::Matchups(rows) = part else {
-                return div();
-            };
-            // Percentage points: the win rate against this opponent minus
-            // the champion's overall win rate; with "Laning Only", the lane
-            // win rate minus 50%.
-            let pp = |m: &MatchupStats| {
-                if laning {
-                    m.lane_win_rate.map_or(0., |wr| wr - 0.5)
-                } else {
-                    m.pp()
+        let tables = ctx.show(
+            PartKey::Matchups,
+            || block_skeleton(600.),
+            |part| {
+                let ChampionPart::Matchups(rows) = part else {
+                    return div();
+                };
+                // Percentage points: the win rate against this opponent minus
+                // the champion's overall win rate; with "Laning Only", the lane
+                // win rate minus 50%.
+                let pp = |m: &MatchupStats| {
+                    if laning {
+                        m.lane_win_rate.map_or(0., |wr| wr - 0.5)
+                    } else {
+                        m.pp()
+                    }
+                };
+                let wr = |m: &MatchupStats| {
+                    if laning {
+                        m.lane_win_rate.unwrap_or(m.win_rate)
+                    } else {
+                        m.win_rate
+                    }
+                };
+                let mut strong: Vec<&MatchupStats> = rows.iter().filter(|m| pp(m) > 0.).collect();
+                strong.sort_by(|a, b| pp(b).total_cmp(&pp(a)));
+                let mut weak: Vec<&MatchupStats> = rows.iter().filter(|m| pp(m) < 0.).collect();
+                weak.sort_by(|a, b| pp(a).total_cmp(&pp(b)));
+                if strong.is_empty() && weak.is_empty() {
+                    return card().child(empty_state(format!(
+                        "Not enough matchup data for {} in this role yet.",
+                        ctx.name
+                    )));
                 }
-            };
-            let wr = |m: &MatchupStats| {
-                if laning {
-                    m.lane_win_rate.unwrap_or(m.win_rate)
-                } else {
-                    m.win_rate
-                }
-            };
-            let mut strong: Vec<&MatchupStats> = rows.iter().filter(|m| pp(m) > 0.).collect();
-            strong.sort_by(|a, b| pp(b).total_cmp(&pp(a)));
-            let mut weak: Vec<&MatchupStats> = rows.iter().filter(|m| pp(m) < 0.).collect();
-            weak.sort_by(|a, b| pp(a).total_cmp(&pp(b)));
-            if strong.is_empty() && weak.is_empty() {
-                return card().child(empty_state(format!(
-                    "Not enough matchup data for {} in this role yet.",
-                    ctx.name
-                )));
-            }
-            let table = |id: &'static str, title: String, rows: &[&MatchupStats], desc: bool| {
-                let columns = [
-                    TableColumn::flex("Champion"),
-                    TableColumn::fixed("Tier", px(50.)),
-                    TableColumn::fixed("PP", px(80.)),
-                    TableColumn::fixed("Win Rate", px(76.)),
-                    TableColumn::fixed("Games", px(64.)),
-                ];
-                let max_pp = rows.iter().map(|m| pp(m).abs()).fold(0.001, f64::max);
+                let table = |id: &'static str,
+                             title: String,
+                             rows: &[&MatchupStats],
+                             desc: bool| {
+                    let columns = [
+                        TableColumn::flex("Champion"),
+                        TableColumn::fixed("Tier", px(50.)),
+                        TableColumn::fixed("PP", px(80.)),
+                        TableColumn::fixed("Win Rate", px(76.)),
+                        TableColumn::fixed("Games", px(64.)),
+                    ];
+                    let max_pp = rows.iter().map(|m| pp(m).abs()).fold(0.001, f64::max);
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .flex()
+                        .flex_col()
+                        .gap(theme::SPACE_2)
+                        .child(
+                            div()
+                                .text_size(theme::SECTION)
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(theme::TEXT)
+                                .child(title),
+                        )
+                        .child(
+                            card()
+                                .p_0()
+                                .overflow_hidden()
+                                .gap_0()
+                                .child(table_header(id, &columns, Some((2, desc)), None))
+                                .children(rows.iter().take(COUNTER_ROWS).enumerate().map(
+                                    |(i, m)| {
+                                        let value = pp(m);
+                                        let color = if value >= 0. {
+                                            theme::ONLINE
+                                        } else {
+                                            theme::LOSS
+                                        };
+                                        let win = wr(m);
+                                        let wr_color =
+                                            if win >= 0.5 { theme::WIN } else { theme::LOSS };
+                                        let name = ctx.champion_name(m.opponent_id);
+                                        let entity = ctx.entity.clone();
+                                        let opponent = m.opponent_id;
+                                        let role = ctx.role;
+                                        table_row(
+                                            gpui::ElementId::named_usize(id, i),
+                                            &columns,
+                                            [
+                                                div()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap(theme::SPACE_3)
+                                                    .child(
+                                                        div()
+                                                            .rounded(px(4.))
+                                                            .border_1()
+                                                            .border_color(color)
+                                                            .child(champion_icon(
+                                                                ctx.champion_image(m.opponent_id),
+                                                                &name,
+                                                                px(30.),
+                                                            )),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(theme::BODY)
+                                                            .font_weight(theme::SEMIBOLD)
+                                                            .text_color(theme::TEXT)
+                                                            .child(truncate_chars(&name, 14)),
+                                                    )
+                                                    .into_any_element(),
+                                                tier_cell(m.tier, px(20.)),
+                                                value_with_bar(
+                                                    format!(
+                                                        "{}{:.1} pp",
+                                                        if value >= 0. { "+" } else { "" },
+                                                        value * 100.
+                                                    ),
+                                                    color,
+                                                    (value.abs() / max_pp) as f32,
+                                                ),
+                                                value_with_bar(
+                                                    format!("{:.0}%", win * 100.),
+                                                    wr_color,
+                                                    win as f32,
+                                                ),
+                                                number(format_count(m.games)),
+                                            ],
+                                        )
+                                        .cursor_pointer()
+                                        .on_click(
+                                            move |_, _, cx| {
+                                                entity.update(cx, |state, cx| {
+                                                    state.open_champion(opponent, role, cx)
+                                                });
+                                            },
+                                        )
+                                    },
+                                )),
+                        )
+                };
                 div()
-                    .flex_1()
-                    .min_w(px(0.))
                     .flex()
-                    .flex_col()
-                    .gap(theme::SPACE_2)
-                    .child(
-                        div()
-                            .text_size(theme::SECTION)
-                            .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::TEXT)
-                            .child(title),
-                    )
-                    .child(
-                        card()
-                            .p_0()
-                            .overflow_hidden()
-                            .gap_0()
-                            .child(table_header(id, &columns, Some((2, desc)), None))
-                            .children(rows.iter().take(COUNTER_ROWS).enumerate().map(|(i, m)| {
-                                let value = pp(m);
-                                let color = if value >= 0. {
-                                    theme::ONLINE
-                                } else {
-                                    theme::LOSS
-                                };
-                                let win = wr(m);
-                                let wr_color = if win >= 0.5 { theme::WIN } else { theme::LOSS };
-                                let name = ctx.champion_name(m.opponent_id);
-                                let entity = ctx.entity.clone();
-                                let opponent = m.opponent_id;
-                                let role = ctx.role;
-                                table_row(
-                                    gpui::ElementId::named_usize(id, i),
-                                    &columns,
-                                    [
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(theme::SPACE_3)
-                                            .child(
-                                                div()
-                                                    .rounded(px(4.))
-                                                    .border_1()
-                                                    .border_color(color)
-                                                    .child(champion_icon(
-                                                        ctx.champion_image(m.opponent_id),
-                                                        &name,
-                                                        px(30.),
-                                                    )),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(theme::BODY)
-                                                    .font_weight(theme::SEMIBOLD)
-                                                    .text_color(theme::TEXT)
-                                                    .child(truncate_chars(&name, 14)),
-                                            )
-                                            .into_any_element(),
-                                        tier_cell(m.tier, px(20.)),
-                                        value_with_bar(
-                                            format!(
-                                                "{}{:.1} pp",
-                                                if value >= 0. { "+" } else { "" },
-                                                value * 100.
-                                            ),
-                                            color,
-                                            (value.abs() / max_pp) as f32,
-                                        ),
-                                        value_with_bar(
-                                            format!("{:.0}%", win * 100.),
-                                            wr_color,
-                                            win as f32,
-                                        ),
-                                        number(format_count(m.games)),
-                                    ],
-                                )
-                                .cursor_pointer()
-                                .on_click(move |_, _, cx| {
-                                    entity.update(cx, |state, cx| {
-                                        state.open_champion(opponent, role, cx)
-                                    });
-                                })
-                            })),
-                    )
-            };
-            div()
-                .flex()
-                .gap(theme::SPACE_4)
-                .child(table(
-                    "champion-strong",
-                    format!("{} is strong against", ctx.name),
-                    &strong,
-                    true,
-                ))
-                .child(table(
-                    "champion-weak",
-                    format!("{} is weak against", ctx.name),
-                    &weak,
-                    false,
-                ))
-        });
+                    .gap(theme::SPACE_4)
+                    .child(table(
+                        "champion-strong",
+                        format!("{} is strong against", ctx.name),
+                        &strong,
+                        true,
+                    ))
+                    .child(table(
+                        "champion-weak",
+                        format!("{} is weak against", ctx.name),
+                        &weak,
+                        false,
+                    ))
+            },
+        );
         div()
             .flex()
             .flex_col()
@@ -438,98 +458,107 @@ impl ChampionPage {
             .child(self.rank_filter(ctx, cx))
             .child(self.region_filter());
         let query = self.search.read(cx).text().trim().to_lowercase();
-        let table = ctx.show(PartKey::Synergies(ally), block_skeleton(600.), |part| {
-            let ChampionPart::Synergies(rows) = part else {
-                return div();
-            };
-            let rows: Vec<_> = rows
-                .iter()
-                .filter(|s| {
-                    query.is_empty() || ctx.champion_name(s.ally_id).to_lowercase().contains(&query)
-                })
-                .collect();
-            if rows.is_empty() {
-                return card().child(empty_state(if query.is_empty() {
-                    format!("No duo data for {} with this role yet.", ctx.name)
-                } else {
-                    "No champion matches the search.".to_owned()
-                }));
-            }
-            let columns = [
-                TableColumn::fixed("Rank", px(80.)),
-                TableColumn::flex("Champion"),
-                TableColumn::fixed("Tier", px(70.)),
-                TableColumn::fixed("Win Rate", px(100.)),
-                TableColumn::fixed("Win Rate Delta", px(120.)),
-                TableColumn::fixed("Games", px(90.)),
-            ];
-            let max_games = rows.iter().map(|s| s.games).max().unwrap_or(1).max(1);
-            let max_delta = rows
-                .iter()
-                .map(|s| s.win_rate_delta.abs())
-                .fold(0.001, f64::max);
-            card()
-                .p_0()
-                .overflow_hidden()
-                .gap_0()
-                .child(table_header(
-                    "champion-syn-header",
-                    &columns,
-                    Some((2, true)),
-                    None,
-                ))
-                .children(rows.iter().enumerate().map(|(i, s)| {
-                    let name = ctx.champion_name(s.ally_id);
-                    let ally_role = s.ally_role.map(stats_role);
-                    table_row(
-                        ("champion-syn-row", i),
+        let table = ctx.show(
+            PartKey::Synergies(ally),
+            || block_skeleton(600.),
+            |part| {
+                let ChampionPart::Synergies(rows) = part else {
+                    return div();
+                };
+                let rows: Vec<_> = rows
+                    .iter()
+                    .filter(|s| {
+                        query.is_empty()
+                            || ctx.champion_name(s.ally_id).to_lowercase().contains(&query)
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    return card().child(empty_state(if query.is_empty() {
+                        format!("No duo data for {} with this role yet.", ctx.name)
+                    } else {
+                        "No champion matches the search.".to_owned()
+                    }));
+                }
+                let columns = [
+                    TableColumn::fixed("Rank", px(80.)),
+                    TableColumn::flex("Champion"),
+                    TableColumn::fixed("Tier", px(70.)),
+                    TableColumn::fixed("Win Rate", px(100.)),
+                    TableColumn::fixed("Win Rate Delta", px(120.)),
+                    TableColumn::fixed("Games", px(90.)),
+                ];
+                let max_games = rows.iter().map(|s| s.games).max().unwrap_or(1).max(1);
+                let max_delta = rows
+                    .iter()
+                    .map(|s| s.win_rate_delta.abs())
+                    .fold(0.001, f64::max);
+                card()
+                    .p_0()
+                    .overflow_hidden()
+                    .gap_0()
+                    .child(table_header(
+                        "champion-syn-header",
                         &columns,
-                        [
-                            number((i + 1).to_string()),
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(theme::SPACE_2)
-                                .child(role_icon(ctx.role, px(16.), theme::TEXT_HINT))
-                                .child(div().opacity(0.4).child(champion_icon(
-                                    ctx.champion_image(ctx.id),
-                                    &ctx.name,
-                                    px(20.),
-                                )))
-                                .child(champion_icon(ctx.champion_image(s.ally_id), &name, px(40.)))
-                                .child(role_icon(ally_role, px(16.), theme::TEXT_SECONDARY))
-                                .child(
-                                    div()
-                                        .text_size(theme::BODY)
-                                        .font_weight(theme::SEMIBOLD)
-                                        .text_color(theme::TEXT)
-                                        .child(name),
-                                )
-                                .into_any_element(),
-                            tier_cell(s.tier, px(20.)),
-                            value_with_bar(
-                                format_percent(s.win_rate),
-                                theme::WIN,
-                                s.win_rate as f32,
-                            ),
-                            value_with_bar(
-                                format!(
-                                    "{}{:.1}%",
-                                    if s.win_rate_delta >= 0. { "+" } else { "" },
-                                    s.win_rate_delta * 100.
+                        Some((2, true)),
+                        None,
+                    ))
+                    .children(rows.iter().enumerate().map(|(i, s)| {
+                        let name = ctx.champion_name(s.ally_id);
+                        let ally_role = s.ally_role.map(stats_role);
+                        table_row(
+                            ("champion-syn-row", i),
+                            &columns,
+                            [
+                                number((i + 1).to_string()),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(theme::SPACE_2)
+                                    .child(role_icon(ctx.role, px(16.), theme::TEXT_HINT))
+                                    .child(div().opacity(0.4).child(champion_icon(
+                                        ctx.champion_image(ctx.id),
+                                        &ctx.name,
+                                        px(20.),
+                                    )))
+                                    .child(champion_icon(
+                                        ctx.champion_image(s.ally_id),
+                                        &name,
+                                        px(40.),
+                                    ))
+                                    .child(role_icon(ally_role, px(16.), theme::TEXT_SECONDARY))
+                                    .child(
+                                        div()
+                                            .text_size(theme::BODY)
+                                            .font_weight(theme::SEMIBOLD)
+                                            .text_color(theme::TEXT)
+                                            .child(name),
+                                    )
+                                    .into_any_element(),
+                                tier_cell(s.tier, px(20.)),
+                                value_with_bar(
+                                    format_percent(s.win_rate),
+                                    theme::WIN,
+                                    s.win_rate as f32,
                                 ),
-                                theme::STATS_LABEL,
-                                (s.win_rate_delta.abs() / max_delta) as f32,
-                            ),
-                            value_with_bar(
-                                format_count(s.games),
-                                theme::STATS_LABEL,
-                                s.games as f32 / max_games as f32,
-                            ),
-                        ],
-                    )
-                }))
-        });
+                                value_with_bar(
+                                    format!(
+                                        "{}{:.1}%",
+                                        if s.win_rate_delta >= 0. { "+" } else { "" },
+                                        s.win_rate_delta * 100.
+                                    ),
+                                    theme::STATS_LABEL,
+                                    (s.win_rate_delta.abs() / max_delta) as f32,
+                                ),
+                                value_with_bar(
+                                    format_count(s.games),
+                                    theme::STATS_LABEL,
+                                    s.games as f32 / max_games as f32,
+                                ),
+                            ],
+                        )
+                    }))
+            },
+        );
         div()
             .flex()
             .flex_col()

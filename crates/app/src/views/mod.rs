@@ -116,9 +116,10 @@
 //!    `state.navigate`, so back and forward work for tabs too.
 //!
 //! 10. **Page switches.** A new page stays hidden until it builds no
-//!     loading placeholders (`components::delayed`) or loading images, for at most two seconds,
-//!     and the old page stays on screen meanwhile (`PageHost` in
-//!     `app_view.rs`). Tabs of one page wait the same way: the view is
+//!     loading placeholders (`components::delayed`) or loading images, for
+//!     at most 100 ms, and the old page stays on screen meanwhile (`PageHost`
+//!     in `app_view.rs`). Build a placeholder only when it is drawn: one
+//!     built and dropped still marks the page as loading. Tabs of one page wait the same way: the view is
 //!     drawn twice, the tab on screen and a hidden copy of the next tab.
 //!     Code in `render` that resets view state on a tab change must skip
 //!     the hidden copy (`components::drawing_hidden`). A page that shows

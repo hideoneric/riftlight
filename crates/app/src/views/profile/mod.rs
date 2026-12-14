@@ -89,6 +89,13 @@ impl Render for ProfilePage {
 
         let profile = match (state.profile_looked_up, &state.lookup) {
             (true, LookupState::Found(profile)) => profile.as_ref(),
+            (
+                true,
+                LookupState::Loading {
+                    stale: Some(profile),
+                    ..
+                },
+            ) => profile.as_ref(),
             (true, LookupState::Loading { .. }) => return loading_view(Some(&state.last_lookup)),
             (true, LookupState::Failed(error)) => return lookup_failed(error, &entity),
             (true, LookupState::Idle) => {

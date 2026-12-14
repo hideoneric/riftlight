@@ -33,9 +33,9 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
-    Context, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render, RenderOnce,
-    Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, div, prelude::*, px,
-    radians, relative, svg,
+    Context, Deferred, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render,
+    RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, deferred, div,
+    prelude::*, px, radians, relative, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
@@ -149,6 +149,17 @@ pub fn draw_hidden<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+/// gpui's `deferred` for a page's menus and popups. gpui draws a deferred
+/// element even when its parent is not painted, so a page drawn hidden
+/// ([`drawing_hidden`]) gets an empty one instead.
+pub fn page_popup(element: impl IntoElement) -> Deferred {
+    if drawing_hidden() {
+        deferred(div().into_any_element())
+    } else {
+        deferred(element.into_any_element())
+    }
+}
+
 /// How many loading placeholders have been built. The root view compares
 /// the count before and after it lays out a page to tell whether the page
 /// is still loading.
@@ -167,6 +178,15 @@ pub fn delayed<E: Styled + IntoElement + 'static>(
 ) -> AnimationElement<E> {
     note_loading();
     fade_in_late(id, element)
+}
+
+/// Runs `f` without marking the page as loading, for requests of content
+/// the page does not draw yet (rows off screen).
+pub fn without_loading<R>(f: impl FnOnce() -> R) -> R {
+    let before = PLACEHOLDERS.with(Cell::get);
+    let result = f();
+    PLACEHOLDERS.with(|n| n.set(before));
+    result
 }
 
 /// Marks the page being drawn as still loading, like a placeholder does.
