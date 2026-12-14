@@ -5,8 +5,8 @@
 //! first-run setup dialog, which closes only through its own buttons.
 
 use gpui::{
-    AnyElement, App, Context, Entity, IntoElement, MouseButton, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, App, Context, Entity, IntoElement, MouseButton, SharedString, Window,
+    WindowControlArea, div, prelude::*, px,
 };
 
 use crate::app_view::AppView;
@@ -144,9 +144,25 @@ pub fn render(
                 close_state.update(cx, |s, cx| s.set_modal(None, cx))
             }
         })
+        // The backdrop covers the main title bar. Keep its exposed strip
+        // draggable without dismissing the dialog or activating controls below.
+        .when(cfg!(windows), |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(theme::TITLE_BAR_HEIGHT)
+                    .occlude()
+                    .window_control_area(WindowControlArea::Drag),
+            )
+        })
         .child(
-            // Clicks inside the dialog must not reach the backdrop.
+            // Clicks inside the dialog must not reach the backdrop. Search
+            // also overlaps the Windows drag area and must mask it.
             div()
+                .when(cfg!(windows), |d| d.occlude())
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(body),
         )
