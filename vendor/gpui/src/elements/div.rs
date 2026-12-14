@@ -21,7 +21,7 @@ use crate::{
     Hitbox, HitboxBehavior, HitboxId, InspectorElementId, IntoElement, IsZero, KeyContext,
     KeyDownEvent, KeyUpEvent, KeyboardButton, KeyboardClickEvent, LayoutId, ModifiersChangedEvent,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Overflow,
-    ParentElement, Pixels, Point, Render, ScrollWheelEvent, SharedString, Size, Style,
+    ParentElement, Pixels, Point, Render, ScrollDelta, ScrollWheelEvent, SharedString, Size, Style,
     StyleRefinement, Styled, Task, TooltipId, Visibility, Window, WindowControlArea, point, px,
     size,
 };
@@ -31,14 +31,14 @@ use smallvec::SmallVec;
 use stacksafe::{StackSafe, stacksafe};
 use std::{
     any::{Any, TypeId},
-    cell::RefCell,
+    cell::{Cell, RefCell},
     cmp::Ordering,
     fmt::Debug,
     marker::PhantomData,
     mem,
     rc::Rc,
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use util::ResultExt;
 
@@ -1491,6 +1491,8 @@ pub struct Interactivity {
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+    /// Riftlight patch: the eased wheel scroll of this element.
+    pub(crate) smooth_scroll: Option<Rc<RefCell<SmoothScroll>>>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -1598,8 +1600,12 @@ impl Interactivity {
                     self.tracked_focus_handle = Some(handle);
                 }
 
+                // Riftlight patch: the wheel animation lives next to the
+                // offset, so `ScrollHandle::set_offset` can end it.
                 if let Some(scroll_handle) = self.tracked_scroll_handle.as_ref() {
-                    self.scroll_offset = Some(scroll_handle.0.borrow().offset.clone());
+                    let state = scroll_handle.0.borrow();
+                    self.scroll_offset = Some(state.offset.clone());
+                    self.smooth_scroll = Some(state.smooth.clone());
                 } else if (self.base_style.overflow.x == Some(Overflow::Scroll)
                     || self.base_style.overflow.y == Some(Overflow::Scroll))
                     && let Some(element_state) = element_state.as_mut()
@@ -1607,6 +1613,12 @@ impl Interactivity {
                     self.scroll_offset = Some(
                         element_state
                             .scroll_offset
+                            .get_or_insert_with(Rc::default)
+                            .clone(),
+                    );
+                    self.smooth_scroll = Some(
+                        element_state
+                            .smooth_scroll
                             .get_or_insert_with(Rc::default)
                             .clone(),
                     );
@@ -1761,6 +1773,13 @@ impl Interactivity {
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
                 scroll_handle_state.max_offset = scroll_max;
                 scroll_handle_state.bounds = bounds;
+            }
+
+            // Riftlight patch: move a running wheel animation one frame on.
+            if let Some(smooth) = self.smooth_scroll.as_ref() {
+                smooth
+                    .borrow_mut()
+                    .step(&mut *scroll_offset, scroll_max, window);
             }
 
             *scroll_offset
@@ -2407,17 +2426,35 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) {
-        if let Some(scroll_offset) = self.scroll_offset.clone() {
+        // Riftlight patch: an area with an offset always has wheel state.
+        if let (Some(scroll_offset), Some(smooth)) =
+            (self.scroll_offset.clone(), self.smooth_scroll.clone())
+        {
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
-            let line_height = window.line_height();
+            // Riftlight patch: browsers on Windows scroll 100 px per three
+            // lines; gpui used the line height of the text (about 21 px).
+            let line_height = if cfg!(target_os = "windows") {
+                px(100. / 3.)
+            } else {
+                window.line_height()
+            };
             let hitbox = hitbox.clone();
             let current_view = window.current_view();
             window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
-                if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
-                    let old_scroll_offset = *scroll_offset;
+                // Riftlight patch: wheel latching, as in browsers.
+                let id = Rc::as_ptr(&scroll_offset) as usize;
+                if phase == DispatchPhase::Capture {
+                    if hitbox.should_handle_scroll(window) {
+                        wheel_latch::see(id, event.position);
+                    }
+                    return;
+                }
+                if hitbox.should_handle_scroll(window) {
+                    if wheel_latch::belongs_to_other(id, event.position) {
+                        return;
+                    }
                     let delta = event.delta.pixel_delta(line_height);
 
                     let mut delta_x = Pixels::ZERO;
@@ -2443,11 +2480,33 @@ impl Interactivity {
                             delta_x = Pixels::ZERO;
                         }
                     }
-                    scroll_offset.y += delta_y;
-                    scroll_offset.x += delta_x;
-                    if *scroll_offset != old_scroll_offset {
-                        cx.notify(current_view);
+                    // Riftlight patch: whole wheel steps ease to their end
+                    // (touchpads send pixels or line fractions and already
+                    // move smoothly), and an area that cannot move further
+                    // leaves the event to the area around it.
+                    let step = match event.delta {
+                        ScrollDelta::Lines(d) => d.x.abs().max(d.y.abs()) >= 1.,
+                        ScrollDelta::Pixels(_) => false,
+                    };
+                    let mut scroll_offset = scroll_offset.borrow_mut();
+                    let mut smooth = smooth.borrow_mut();
+                    let from = smooth.target.unwrap_or(*scroll_offset);
+                    let to = smooth.clamp(point(from.x + delta_x, from.y + delta_y));
+                    if to == from {
+                        if wheel_latch::holds(id) {
+                            wheel_latch::hold(id);
+                            cx.stop_propagation();
+                        }
+                        return;
                     }
+                    wheel_latch::hold(id);
+                    cx.stop_propagation();
+                    if step || smooth.target.is_some() {
+                        smooth.start(to, *scroll_offset);
+                    } else {
+                        *scroll_offset = to;
+                    }
+                    cx.notify(current_view);
                 }
             });
         }
@@ -2571,7 +2630,145 @@ pub struct InteractiveElementState {
     pub(crate) hover_state: Option<Rc<RefCell<bool>>>,
     pub(crate) pending_mouse_down: Option<Rc<RefCell<Option<MouseDownEvent>>>>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
+    /// Riftlight patch: the eased wheel scroll of this element.
+    pub(crate) smooth_scroll: Option<Rc<RefCell<SmoothScroll>>>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
+}
+
+/// Riftlight patch: how fast a wheel step eases out. Every 40 ms the
+/// distance left shrinks to 37%, so a step looks done after about 150 ms.
+const SMOOTH_SCROLL_TIME_CONSTANT: f32 = 0.04;
+
+/// Riftlight patch: the eased scroll of an area after mouse wheel steps.
+///
+/// The offset covers a fixed share of the distance left per unit of time.
+/// A step that comes during the animation only moves the end further, so
+/// the motion carries on instead of starting over.
+#[derive(Default, Debug)]
+pub(crate) struct SmoothScroll {
+    /// Where the running animation ends.
+    target: Option<Point<Pixels>>,
+    /// The offset the animation wrote last. Any other offset means that
+    /// something else moved the area, which ends the animation.
+    written: Point<Pixels>,
+    /// When the animation last moved.
+    moved_at: Option<Instant>,
+    /// The largest offset from the last layout.
+    max: Size<Pixels>,
+}
+
+impl SmoothScroll {
+    fn clamp(&self, offset: Point<Pixels>) -> Point<Pixels> {
+        point(
+            offset.x.clamp(-self.max.width, px(0.)),
+            offset.y.clamp(-self.max.height, px(0.)),
+        )
+    }
+
+    fn stop(&mut self) {
+        self.target = None;
+    }
+
+    /// Eases from `offset` to `target`, or moves the end of the running
+    /// animation to `target`.
+    fn start(&mut self, target: Point<Pixels>, offset: Point<Pixels>) {
+        if self.target.is_none() {
+            self.written = offset;
+            self.moved_at = Some(Instant::now());
+        }
+        self.target = Some(target);
+    }
+
+    /// Moves `offset` one frame on and asks for the next frame.
+    fn step(&mut self, offset: &mut Point<Pixels>, max: Size<Pixels>, window: &Window) {
+        self.max = max;
+        let Some(target) = self.target else {
+            return;
+        };
+        if *offset != self.written {
+            self.target = None;
+            return;
+        }
+        let target = self.clamp(target);
+        let now = Instant::now();
+        let elapsed = self
+            .moved_at
+            .map_or(0., |at| now.duration_since(at).as_secs_f32())
+            .min(0.05);
+        self.moved_at = Some(now);
+        let keep = (-elapsed / SMOOTH_SCROLL_TIME_CONSTANT).exp();
+        let next = point(
+            target.x + (offset.x - target.x) * keep,
+            target.y + (offset.y - target.y) * keep,
+        );
+        if (next.x - target.x).abs() < px(0.5) && (next.y - target.y).abs() < px(0.5) {
+            *offset = target;
+            self.target = None;
+        } else {
+            *offset = next;
+            self.target = Some(target);
+            window.request_animation_frame();
+        }
+        self.written = *offset;
+    }
+}
+
+/// Riftlight patch: wheel latching, as in browsers. Wheel steps in quick
+/// succession keep scrolling the area that took the first one, even when
+/// another scroll area moves under the mouse, and an inner area that reached
+/// its end does not hand the rest of the scroll to the page around it.
+mod wheel_latch {
+    use super::{Cell, Duration, Instant, Pixels, Point};
+
+    /// Steps closer together than this belong to one scroll.
+    const LATCH_TIME: Duration = Duration::from_millis(500);
+
+    /// The capture and bubble phases of one event run within this time.
+    /// A mark older than this comes from an earlier event.
+    const SEEN_TIME: Duration = Duration::from_millis(10);
+
+    thread_local! {
+        /// The scroll area that took the last step, and when.
+        static LATCHED: Cell<Option<(usize, Instant)>> = const { Cell::new(None) };
+        /// The mouse position and time of the event in which the latched
+        /// area was found under the mouse. Cleared when that area takes
+        /// the event.
+        static SEEN_AT: Cell<Option<(Point<Pixels>, Instant)>> = const { Cell::new(None) };
+    }
+
+    fn latched() -> Option<usize> {
+        LATCHED
+            .get()
+            .filter(|(_, at)| at.elapsed() < LATCH_TIME)
+            .map(|(id, _)| id)
+    }
+
+    /// Capture phase: notes that the area `id` is under the mouse.
+    pub(super) fn see(id: usize, position: Point<Pixels>) {
+        if latched() == Some(id) {
+            SEEN_AT.set(Some((position, Instant::now())));
+        }
+    }
+
+    /// Whether another area under the mouse holds the latch and so takes
+    /// the event.
+    pub(super) fn belongs_to_other(id: usize, position: Point<Pixels>) -> bool {
+        latched().is_some_and(|latched| latched != id)
+            && SEEN_AT
+                .get()
+                .is_some_and(|(at, when)| at == position && when.elapsed() < SEEN_TIME)
+    }
+
+    /// Whether the area `id` holds the latch.
+    pub(super) fn holds(id: usize) -> bool {
+        latched() == Some(id)
+    }
+
+    /// Gives the latch to the area `id`, which takes this event.
+    pub(super) fn hold(id: usize) {
+        LATCHED.set(Some((id, Instant::now())));
+        SEEN_AT.set(None);
+    }
 }
 
 /// Whether or not the element or a group that contains it is clicked by the mouse.
@@ -3040,6 +3237,8 @@ impl ScrollAnchor {
 #[derive(Default, Debug)]
 struct ScrollHandleState {
     offset: Rc<RefCell<Point<Pixels>>>,
+    /// Riftlight patch: the eased wheel scroll of the tracked element.
+    smooth: Rc<RefCell<SmoothScroll>>,
     bounds: Bounds<Pixels>,
     max_offset: Size<Pixels>,
     child_bounds: Vec<Bounds<Pixels>>,
@@ -3211,6 +3410,13 @@ impl ScrollHandle {
     pub fn set_offset(&self, mut position: Point<Pixels>) {
         let state = self.0.borrow();
         *state.offset.borrow_mut() = position;
+        // Riftlight patch: an explicit offset ends a wheel animation.
+        state.smooth.borrow_mut().stop();
+    }
+
+    /// Riftlight patch: ends a running wheel animation where it is.
+    pub fn stop_wheel_scroll(&self) {
+        self.0.borrow().smooth.borrow_mut().stop();
     }
 
     /// Get the logical scroll top, based on a child index and a pixel offset.
