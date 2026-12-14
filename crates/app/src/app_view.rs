@@ -371,6 +371,10 @@ impl AppView {
     }
 
     fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Ctrl+K must not replace the setup dialog: it has no way back.
+        if self.state.read(cx).modal == Some(Modal::Onboarding) {
+            return;
+        }
         self.state
             .update(cx, |s, cx| s.set_modal(Some(Modal::Search), cx));
         self.search.read(cx).focus(window);
@@ -390,6 +394,10 @@ impl AppView {
         let back_state = self.state.clone();
         let forward_state = self.state.clone();
         let refresh_commands = state.commands.clone();
+        let update = state
+            .update
+            .clone()
+            .filter(|_| state.settings.check_for_updates);
 
         let drag_area = move || {
             div()
@@ -572,6 +580,7 @@ impl AppView {
                             }),
                         ),
                     )
+                    .when_some(update, |bar, release| bar.child(update_button(release)))
                     .child(drag_area())
                     .when(own_controls, |bar| {
                         bar.child(window_control(
@@ -1037,6 +1046,34 @@ fn game_switcher(state: &Entity<AppState>, cx: &mut Context<AppView>) -> impl In
     .with_priority(2)
 }
 
+/// The title bar's "Update" button, shown when a newer release exists. It
+/// opens the release page in the browser; Riftlight downloads nothing.
+fn update_button(release: rl_engine::update::Release) -> impl IntoElement {
+    let url = release.url.clone();
+    div()
+        .id("nav-update")
+        .ml(px(6.))
+        .h(px(26.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded(theme::RADIUS_SMALL)
+        .bg(theme::ENABLED_FILL)
+        .text_size(theme::META)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::ONLINE)
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::TOGGLE_ON))
+        .tooltip(tooltip(format!(
+            "Open the download page for Riftlight {}",
+            release.version
+        )))
+        .on_click(move |_, _, cx| cx.open_url(&url))
+        .child(icon(icons::CARET_UP, px(14.), theme::ONLINE))
+        .child(format!("Update to {}", release.version))
+}
+
 /// A 30px square icon button of the title bar.
 fn title_button(
     id: &'static str,
@@ -1134,7 +1171,11 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
                 this.profiles_open = false;
                 this.games_open = false;
-                this.state.update(cx, |s, cx| s.set_modal(None, cx));
+                this.state.update(cx, |s, cx| {
+                    if s.modal != Some(Modal::Onboarding) {
+                        s.set_modal(None, cx)
+                    }
+                });
                 window.focus(&this.focus);
             }))
             .on_mouse_down(

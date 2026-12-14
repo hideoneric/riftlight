@@ -447,6 +447,8 @@ every caller and this document.
   | `seen_accounts` | empty | League accounts that logged in on this computer, newest first, at most 12 (`SeenAccount`: PUUID, Riot ID, icon, level, last login). The engine adds the logged-in account on every summoner change (`Settings::remember_account`, which skips saving when only the time changed); the Account tab can remove one |
   | `champ_select.focus_window` | false | Bring the window to the front when champ select starts |
   | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
+  | `onboarding_done` | false | The first-run setup dialog was finished or skipped. A settings file without the key (written before the dialog existed) loads as true, so existing users do not see it |
+  | `check_for_updates` | true | Ask GitHub for a newer release at startup (`rl_engine::update`) |
 
   `ApiKey`'s `Debug` prints `<redacted>`.
 - `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,
@@ -678,6 +680,10 @@ every caller and this document.
     answer to `LoadMetaStats`, keyed by the normalized query, so answers can
     arrive in any order.
   - `Settings(Box<Settings>)`: at start and after every change.
+  - `UpdateAvailable(update::Release)`: GitHub has a release newer than
+    this build (`version`, release page `url`). Sent after the startup
+    check, or when `check_for_updates` is turned back on. The decision is
+    the pure `update::newer_release`; network errors and 404s send nothing.
   - `Notification(Notification)`: Info, Warning or Error text for a toast.
 
 ### riftlight (app)
@@ -695,6 +701,15 @@ every caller and this document.
   opens the language dialog (writes `locale`), the feedback dialog (opens a
   prefilled GitHub issue in the browser) and the changelog (a static list
   in `views/changelog.rs`). `Page::Support` links to both.
+- First-run setup (`Modal::Onboarding`, `views/onboarding.rs`): opens at
+  startup while `onboarding_done` is false. Four steps (account and
+  region, champ select imports, overlay, Riot API key) change settings at
+  once through `update_settings`; Finish, Skip and the close button set
+  `onboarding_done`. Escape and the backdrop do not close it.
+- Update notice: `AppState.update` holds the `Release` from
+  `UpdateAvailable`. The title bar then shows an "Update to <version>"
+  button that opens the release page in the browser; the app downloads
+  nothing itself.
 - In-game overlay windows (app id `riftlight-overlay`), one small window
   per widget, placed like the reference screenshots: loading screen,
   benchmark box and its settings panel, objective alert, item difference,

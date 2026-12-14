@@ -1,3 +1,7 @@
+// Release builds on Windows are GUI programs, so starting Riftlight opens
+// no console window. Debug builds keep the console for logs.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 //! Riftlight: a League of Legends desktop companion.
 //!
 //! Startup: logging, settings, the background engine, then the gpui
@@ -105,7 +109,12 @@ fn main() {
                 level: NotificationLevel::Warning,
                 message: format!("{e}. Using default settings."),
             });
-            Settings::default()
+            // A settings file exists, so this is not a new install: skip the
+            // first-run setup.
+            Settings {
+                onboarding_done: true,
+                ..Settings::default()
+            }
         }
     };
 
@@ -252,6 +261,15 @@ fn run(
             })
         }
         _ => {}
+    }
+    // A new install starts with the setup dialog, unless a start page was
+    // asked for.
+    if start_page.is_none() {
+        state.update(cx, |s, cx| {
+            if !s.settings.onboarding_done {
+                s.set_modal(Some(views::Modal::Onboarding), cx)
+            }
+        });
     }
     cx.activate(true);
 }

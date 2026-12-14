@@ -384,6 +384,29 @@ it with a Retry button. When the augment tier request fails, the augments
 still show, without tiers. Riot's news feed has no champion guides, so the
 Guides filter shows its empty state with real data.
 
+## GitHub releases (update check)
+
+Module `rl_engine::update`, called once by the runtime at startup and again
+when `check_for_updates` is turned back on.
+
+| Request | Used for |
+| --- | --- |
+| `GET https://api.github.com/repos/hideoneric/blitzgg-rust/releases/latest` | The newest published release (GitHub leaves out drafts and pre-releases) |
+
+- No auth, user agent `Riftlight/<version>`, `Accept:
+  application/vnd.github+json`, 10 s connect and 20 s request timeouts.
+  Unauthenticated calls share GitHub's limit of 60 per hour per IP address;
+  one call per start stays far below it.
+- Only `tag_name` and `html_url` are read. A tag that is not a plain
+  `vX.Y.Z` version is ignored, and a release URL outside
+  `https://github.com/` is replaced by the project's releases page.
+- Nothing is cached and nothing is sent besides the request itself.
+  Turning off Settings, App, "Check for updates" stops the call.
+
+Failures: network errors and error statuses send no event and log at
+`debug`. The API answers 404 while the repository is private or has no
+release, so the check stays silent then.
+
 ## Links opened in the browser
 
 Riftlight opens these with the system browser; the app itself sends no
@@ -394,3 +417,7 @@ request and no user data:
   (and, when the switch is on, the app version, OS and CPU architecture).
   The user reviews and submits the issue on GitHub.
 - Support page: the project page `https://github.com/hideoneric/blitzgg-rust`.
+- Title bar "Update to <version>" button: the release page from the update
+  check, always on `https://github.com/`.
+- Setup dialog: `https://developer.riotgames.com`, where players get a
+  Riot API key.

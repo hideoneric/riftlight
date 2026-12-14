@@ -314,6 +314,9 @@ pub struct AppState {
     /// Toasts, oldest first.
     pub notifications: VecDeque<Toast>,
     next_toast_id: u64,
+    /// A newer Riftlight release, once the engine's update check found one.
+    /// The title bar shows a button that opens its page.
+    pub update: Option<rl_engine::update::Release>,
 
     images: HashMap<ImageKey, PathBuf>,
     // Requests already sent. A `RefCell` so the image helpers work from
@@ -372,6 +375,7 @@ impl AppState {
             settings,
             notifications: VecDeque::new(),
             next_toast_id: 0,
+            update: None,
             images: HashMap::new(),
             requested_images: RefCell::new(HashMap::new()),
             content: Default::default(),
@@ -554,6 +558,20 @@ impl AppState {
                 self.champion_parts.insert(request, part);
             }
             EngineEvent::Settings(settings) => self.apply_settings(*settings),
+            EngineEvent::UpdateAvailable(release) => {
+                // A check that was running when the setting went off may
+                // still answer.
+                if self.settings.check_for_updates && self.update.as_ref() != Some(&release) {
+                    self.push_toast(
+                        NotificationLevel::Info,
+                        format!(
+                            "Riftlight {} is out. Click \"Update\" at the top to download it.",
+                            release.version
+                        ),
+                    );
+                    self.update = Some(release);
+                }
+            }
             EngineEvent::Notification(note) => self.push_toast(note.level, note.message),
             EngineEvent::Content(response) => self.content.apply(response),
         }

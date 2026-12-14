@@ -109,7 +109,10 @@ window
               12 medium shade2, "Ctrl" and "K" chips; centered in the window
     right     account (18px icon, name 13 semibold shade2), language,
               feedback and changelog buttons, window controls when the app
-              draws its own decorations
+              draws its own decorations. Only when a newer release
+              exists, a 26px enabled_fill "Update to <version>" button in
+              12 semibold online text follows the changelog button
+              (Riftlight's own)
   nav row     40px, shade8, 1px nav_border line under it, 1056px column
     game badge 20px accent square with the League icon, 6px online dot
     overlay switch 24px, then the profile switcher (20px avatar, name 14
@@ -1158,6 +1161,30 @@ Tabs:
 
 The reference's Blitz account, sign out, payment, sessions and transaction
 parts have no Riftlight equivalent and are left out.
+
+## Setup dialog
+
+Riftlight's own design (Blitz has no first-run setup); it reuses the
+Settings dialog's parts. `views/onboarding.rs`, demo page `onboarding`.
+
+- Frame: 660px wide, at most 860px high and fixed at that height (or the
+  window height minus 39px margins, at least 400px), so the footer does not
+  jump between steps. `shade9` fill, card radius, over the dimmed app.
+- Header: "Set up Riftlight" and a close button (same as skipping).
+- Step tabs: Your account, Champ select, In game, Player search. The
+  current tab has primary text and a 24x3 `accent` bar under it; finished
+  steps show a check icon. Tabs are clickable.
+- Scene: a 248px example of what the step changes, drawn with the real
+  components (profile header, rune and item rows, overlay panel, search
+  row). It follows the switches below it: a part whose setting is off
+  fades to 0.25 opacity.
+- Body: the step's settings as Settings rows (`toggle_row`, `pills`), with
+  the on-row tint. The account step lists regions as a 4-column grid like
+  the language dialog; the search step has the masked API key input and a
+  link to the Riot developer portal.
+- Footer: "Skip setup" (last step: "Skip this step") as a ghost button on
+  the left; Back and "Continue" (last step: "Finish setup") on the right.
+- Escape and backdrop clicks do not close it. Closing shows an info toast.
 
 ## Small dialogs and support
 

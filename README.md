@@ -200,6 +200,26 @@ for each feature and the reasons for what is out of scope.
 
 ## Get started
 
+### Install on Windows
+
+Download `Riftlight-<version>-setup.exe` from the
+[latest release](https://github.com/hideoneric/blitzgg-rust/releases/latest)
+and run it. The installer needs no admin rights: it installs for your user
+only, into `%LOCALAPPDATA%\Programs\Riftlight`, and adds a Start menu entry.
+The installer is not code signed yet, so Windows SmartScreen may warn
+before it starts; click "More info", then "Run anyway".
+
+On the first start a short setup dialog asks for your region and which
+imports and overlays to turn on. Every step can be skipped and changed later
+in Settings. When a newer release is out, an "Update to <version>" button
+appears in the title bar (turn this off in Settings, App, "Check for
+updates"). It opens the release page, and running the new installer updates
+Riftlight in place. Uninstall from Windows Settings, Apps;
+your settings and cache stay in `%APPDATA%\riftlight` and
+`%LOCALAPPDATA%\riftlight`.
+
+### Run from source
+
 You can try demo mode without League installed. Clone the repository first.
 
 ```sh
@@ -278,6 +298,9 @@ default. Run them by hand with
 
 Logging uses `tracing`. Set `RUST_LOG`, for example
 `RUST_LOG=debug,naga=warn,blade_graphics=warn cargo run -p riftlight`.
+Release builds on Windows open no console, so send their logs to a file. In
+`cmd`, from the install folder:
+`set RUST_LOG=debug&& riftlight.exe > riftlight.log 2>&1`.
 
 </details>
 
@@ -302,6 +325,8 @@ RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=post_game cargo run -p riftlight
 | `RIFTLIGHT_DEMO=1` | Demo mode |
 | `RIFTLIGHT_PAGE=<page>` | Start page, such as `home`, `match_detail`, `champ_select`, `live_game`, `post_game`, `overlays` or `settings`. [The demo module](crates/app/src/demo/mod.rs) lists all names in `StartPage::parse`. |
 | `RIFTLIGHT_DEMO_STATE=in-game` | Show the return banner on another page, such as `home`. |
+| `RIFTLIGHT_PAGE=onboarding` | The first-run setup dialog. `RIFTLIGHT_DEMO_STATE=setup-champ-select`, `setup-in-game` or `setup-search` opens it on a later step. |
+| `RIFTLIGHT_DEMO_STATE=update` | Show the "Update to" button in the title bar. |
 | `RIFTLIGHT_WINDOW_TITLE=<title>` | Sets the main window title. Each overlay window uses `<title> Overlay <Widget>`. |
 
 `RIFTLIGHT_PAGE` and `RIFTLIGHT_WINDOW_TITLE` also work outside demo mode.
@@ -426,8 +451,9 @@ The Windows fix still needs verification over a running game.
 
 `.github/workflows/macos-build.yml` builds `Riftlight.app` for Intel Macs
 (macOS 10.15 or newer) on GitHub. Open Actions, select "macOS build" and
-click "Run workflow". Pushing a `v*` tag also triggers the build. Download
-the zip under the run's Artifacts.
+click "Run workflow", then download the zip under the run's Artifacts. A
+release tag also builds it and attaches the zip to the release (see
+"Releases").
 
 The app has only an ad-hoc signature, not an Apple Developer ID. On the
 first start macOS refuses to open it. Open System Settings, Privacy &
@@ -435,6 +461,43 @@ Security, and click "Open Anyway", or run
 `xattr -dr com.apple.quarantine /Applications/Riftlight.app` once. Each new
 build has a new signature, so macOS may ask again before Riftlight reads the
 API key from the Keychain.
+
+</details>
+
+<details>
+<summary><b>Releases</b></summary>
+
+<br>
+
+`.github/workflows/release.yml` builds the Windows installer from
+[`installer/riftlight.iss`](installer/riftlight.iss) with Inno Setup.
+
+- Every push to `main` (a merged pull request) builds the installer and
+  keeps it as the "Riftlight-windows" artifact of the run, to test before a
+  release. Nothing is published.
+- To publish a release, raise `version` under `[workspace.package]` in
+  `Cargo.toml`, merge that to `main`, then push a matching tag:
+
+  ```sh
+  git tag v0.2.0
+  git push origin v0.2.0
+  ```
+
+  The workflow checks that the tag equals the Cargo.toml version, builds the
+  Windows installer and the macOS zip, and creates a GitHub release with
+  both files and notes generated from the merged pull requests. Running
+  apps see the new version at their next start.
+
+To build the installer locally on Windows, install Inno Setup 6
+(`winget install JRSoftware.InnoSetup`), then run:
+
+```powershell
+cargo build --release -p riftlight
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 installer\riftlight.iss
+```
+
+The setup file lands in `dist\`. A machine-wide Inno Setup install lives in
+`${env:ProgramFiles(x86)}\Inno Setup 6` instead.
 
 </details>
 

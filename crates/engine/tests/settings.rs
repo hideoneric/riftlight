@@ -87,6 +87,34 @@ fn partial_file_uses_defaults_and_ignores_unknown_keys() {
 }
 
 #[test]
+fn setup_shows_on_new_installs_only() {
+    // No file: a new install sees the setup dialog.
+    let dir = temp_dir("setup");
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("settings.toml");
+    let fresh = Settings::load(&file).expect("load");
+    assert!(!fresh.onboarding_done);
+    assert!(fresh.check_for_updates);
+
+    // A file written before the setup dialog existed has no key.
+    std::fs::write(&file, "auto_accept = true\n").expect("write");
+    let old = Settings::load(&file).expect("load");
+    assert!(old.onboarding_done, "existing users skip the setup");
+    assert!(old.check_for_updates);
+
+    // An unfinished setup stays unfinished after a restart.
+    fresh.save(&file).expect("save");
+    assert!(!Settings::load(&file).expect("load").onboarding_done);
+    let done = Settings {
+        onboarding_done: true,
+        check_for_updates: false,
+        ..fresh
+    };
+    done.save(&file).expect("save");
+    assert_eq!(Settings::load(&file).expect("load"), done);
+}
+
+#[test]
 fn invalid_file_is_an_error() {
     let dir = temp_dir("invalid");
     std::fs::create_dir_all(&dir).expect("dir");

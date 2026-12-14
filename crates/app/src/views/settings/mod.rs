@@ -254,19 +254,6 @@ impl SettingsPage {
 
     // ------------------------------------------------------------ controls
 
-    /// A switch bound to one boolean setting.
-    fn setting_toggle(
-        &self,
-        id: &'static str,
-        on: bool,
-        apply: fn(&mut Settings, bool),
-    ) -> Stateful<Div> {
-        let state = self.state.clone();
-        toggle(id, on, move |on, _, cx| {
-            state.update(cx, |state, cx| state.update_settings(|s| apply(s, on), cx))
-        })
-    }
-
     /// A row with a switch; the row is tinted while the switch is on.
     fn toggle_row(
         &self,
@@ -276,12 +263,10 @@ impl SettingsPage {
         on: bool,
         apply: fn(&mut Settings, bool),
     ) -> Div {
-        row(title, description, self.setting_toggle(id, on, apply))
-            .when(on, |r| r.bg(theme::ROW_ON))
+        toggle_row(&self.state, id, title, description, on, apply)
     }
 
-    /// Pills on a `shade6` track, the selected one light with dark text
-    /// (the reference's "`[Left] [Right]`" control).
+    /// Pills bound to one setting; see [`pills`].
     fn pills<T: Copy + PartialEq + 'static>(
         &self,
         id: &'static str,
@@ -289,42 +274,7 @@ impl SettingsPage {
         current: T,
         apply: fn(&mut Settings, T),
     ) -> Div {
-        div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(theme::RADIUS_SMALL)
-            .bg(theme::SHADE6)
-            .children(options.iter().enumerate().map(|(i, &(value, label))| {
-                let selected = value == current;
-                let state = self.state.clone();
-                div()
-                    .id((id, i))
-                    .h(px(30.))
-                    .px(px(9.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(4.))
-                    .text_size(theme::TAB)
-                    .font_weight(theme::SEMIBOLD)
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(theme::SHADE0).text_color(theme::SHADE8)
-                        } else {
-                            d.text_color(theme::SHADE2)
-                                .hover(|s| s.text_color(theme::TEXT))
-                        }
-                    })
-                    .on_click(move |_, _, cx| {
-                        state.update(cx, |state, cx| {
-                            state.update_settings(|s| apply(s, value), cx)
-                        })
-                    })
-                    .child(label)
-            }))
+        pills(&self.state, id, options, current, apply)
     }
 
     /// A dropdown: a trigger with the current value that opens a list.
@@ -461,6 +411,79 @@ impl Render for SettingsPage {
 
 // ---------------------------------------------------------------- helpers
 
+/// A switch bound to one boolean setting. Also used by the setup dialog.
+pub(crate) fn setting_toggle(
+    state: &Entity<AppState>,
+    id: &'static str,
+    on: bool,
+    apply: fn(&mut Settings, bool),
+) -> Stateful<Div> {
+    let state = state.clone();
+    toggle(id, on, move |on, _, cx| {
+        state.update(cx, |state, cx| state.update_settings(|s| apply(s, on), cx))
+    })
+}
+
+/// A row with a switch bound to one setting; the row is tinted while the
+/// switch is on.
+pub(crate) fn toggle_row(
+    state: &Entity<AppState>,
+    id: &'static str,
+    title: &'static str,
+    description: impl Into<SharedString>,
+    on: bool,
+    apply: fn(&mut Settings, bool),
+) -> Div {
+    row(title, description, setting_toggle(state, id, on, apply)).when(on, |r| r.bg(theme::ROW_ON))
+}
+
+/// Pills on a `shade6` track, the selected one light with dark text
+/// (the reference's "`[Left] [Right]`" control), bound to one setting.
+pub(crate) fn pills<T: Copy + PartialEq + 'static>(
+    state: &Entity<AppState>,
+    id: &'static str,
+    options: &[(T, &'static str)],
+    current: T,
+    apply: fn(&mut Settings, T),
+) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(2.))
+        .p(px(3.))
+        .rounded(theme::RADIUS_SMALL)
+        .bg(theme::SHADE6)
+        .children(options.iter().enumerate().map(|(i, &(value, label))| {
+            let selected = value == current;
+            let state = state.clone();
+            div()
+                .id((id, i))
+                .h(px(30.))
+                .px(px(9.))
+                .flex()
+                .items_center()
+                .rounded(px(4.))
+                .text_size(theme::TAB)
+                .font_weight(theme::SEMIBOLD)
+                .cursor_pointer()
+                .map(|d| {
+                    if selected {
+                        d.bg(theme::SHADE0).text_color(theme::SHADE8)
+                    } else {
+                        d.text_color(theme::SHADE2)
+                            .hover(|s| s.text_color(theme::TEXT))
+                    }
+                })
+                .on_click(move |_, _, cx| {
+                    state.update(cx, |state, cx| {
+                        state.update_settings(|s| apply(s, value), cx)
+                    })
+                })
+                .child(label)
+        }))
+}
+
 /// The API key saved in the file, or an empty string.
 fn saved_key(settings: &Settings) -> String {
     settings
@@ -471,7 +494,7 @@ fn saved_key(settings: &Settings) -> String {
 }
 
 /// A rounded `shade8` card of rows separated by 1px lines.
-fn group(rows: Vec<Div>) -> Div {
+pub(crate) fn group(rows: Vec<Div>) -> Div {
     div()
         .flex()
         .flex_col()
@@ -509,7 +532,7 @@ fn section_title(title: &'static str) -> Div {
 
 /// A settings row: title over description on the left, control on the
 /// right.
-fn row(
+pub(crate) fn row(
     title: impl Into<SharedString>,
     description: impl Into<SharedString>,
     control: impl IntoElement,
