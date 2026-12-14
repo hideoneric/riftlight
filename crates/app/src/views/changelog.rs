@@ -96,6 +96,30 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.2",
+        date: Some((2026, 12, 14)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[
+                Note {
+                    heading: "Faster pages",
+                    body: "Pages open in about one frame instead of waiting up to two seconds. \
+                           Pointing at a menu entry loads its page before the click, and going \
+                           back to one of the last four pages shows it at once.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Champions and players",
+                    body: "Reopening a champion or looking up a player again shows the last \
+                           answer right away while a new one loads.",
+                    bullets: &[],
+                },
+            ],
+        }],
+    },
+    Release {
         version: "v0.1.1",
         date: Some((2026, 12, 14)),
         sections: &[Section {
