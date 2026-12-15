@@ -96,6 +96,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.5",
+        date: Some((2026, 12, 15)),
+        sections: &[Section {
+            title: "League of Legends",
+            icon: icons::GAME_LEAGUE,
+            color: theme::ACCENT,
+            notes: &[Note {
+                heading: "Skill order in item sets",
+                body: "Imported item sets show the skill order in the shop: the first three \
+                       level-ups and which ability to max first. Aphelios' points show the \
+                       stat they buy, and Udyr's max order includes R.",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.4",
         date: Some((2026, 12, 15)),
         sections: &[Section {
