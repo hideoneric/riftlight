@@ -6,8 +6,10 @@ contracts, settings, palette, policies) and [HANDOFF.md](HANDOFF.md) (current
 state, known bugs). For UI work also read
 [docs/UI_REFERENCE.md](docs/UI_REFERENCE.md).
 
-Riftlight is a Rust (edition 2024, Rust 1.95+) and gpui 0.2.2 desktop app that
-implements the Blitz.gg League app feature set under its own name.
+Riftlight is a League of Legends companion app for the desktop, written in
+Rust (edition 2024, Rust 1.95+) with gpui 0.2.2. It imports runes, items and
+summoner spells in champion select and shows builds, tier lists, profiles,
+match history and live game data.
 
 Platforms (owner's rule, 2026-11-25): Riftlight is built for and used on
 Windows and macOS. Linux is only for debugging and rough testing, because
@@ -28,8 +30,7 @@ macOS code.
   `ApiKey`'s redacted `Debug`, and never log a key or the LCU token.
 - Never commit screenshots of Blitz, Blitz data, or anything copied from
   blitz.gg responses. Test fixtures are synthetic. The Blitz reference
-  screenshots live outside the repo
-  (`/home/pepe/Pictures/blitz-gg-screenshots/`) and stay there.
+  screenshots live outside the repo and stay there.
 - Keep Riftlight's own name and logo. The color palette and the look of the
   icons follow the reference screenshots (owner's choice, 2026-11-24): UI
   icons are our own SVGs drawn to match the reference shapes, never files

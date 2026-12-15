@@ -1,15 +1,11 @@
 # UI reference
 
-This document describes the layout Riftlight's gpui UI follows. It matches the
-structure of the Blitz League app (the blitz.gg League pages and the official
-desktop and overlay images) in layout terms only: region sizes, element order,
-density, states and interaction. Colors follow the blitz.gg default dark
-theme by the project owner's choice (see
-[Riftlight styling](#riftlight-styling)). Icons are Riftlight's own SVGs
-drawn to match the reference shapes, also by the owner's choice; Riot's
-position, rank, mode and objective art loads at runtime from
-CommunityDragon. It does not copy Blitz's logo, wordmark, illustrations or
-marketing copy.
+This document describes the layout Riftlight's gpui UI follows: region
+sizes, element order, density, states and interaction. Colors are listed in
+[Riftlight styling](#riftlight-styling). Icons are Riftlight's own SVGs, and
+Riot's position, rank, mode and objective art loads at runtime from
+CommunityDragon. Riftlight does not use Blitz's logo, wordmark, illustrations
+or marketing copy.
 
 The reference screenshots are not in the repo. They contain Blitz branding and
 stay out of version control.

@@ -12,7 +12,7 @@ the Windows demo checks and remaining live tests.
 
 ## Client automation
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Auto-accept ready check | Built | LCU ready check | Off by default; delay 0 to 8 s; re-checks before accepting |
 | Rune page import | Built | Build source, written with LCU perks endpoints | Overwrites a Riftlight page in place, else creates one; overwrites your selected page only if you allow it; never deletes a page |
@@ -24,7 +24,7 @@ the Windows demo checks and remaining live tests.
 
 ## Champion select
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Build panel | Built | Blitz.gg by default, local stats or overrides | Hovering a champion opens Builds except during your ban turn. Runes, items and spells have separate import switches. Skill order is a recommendation. |
 | Build variants, keystones and spell pairs | Built | Blitz.gg | Click a variant, keystone or spell pair to update the displayed build and import it. The import uses the enabled parts, or all three if none are enabled. The clicked build stays the pick's import on lock-in. |
@@ -43,7 +43,7 @@ the Windows demo checks and remaining live tests.
 
 ## Champions and tier list
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Tier list per role in champ select | Built | Blitz.gg `champion_postmatch_stats` (Emerald+, world) or local stats | Tiers 1 to 5 become S to D. |
 | Tier List menu (Ranked Solo Duo, ARAM Mayhem, League Classic, ARAM, URF, Arena, Arena 3v3) | Built | Blitz.gg stats tables (see DATA_SOURCES.md) | S to D blocks with role and search filters; rank and region filters where the API takes them. URF is empty while the mode is out of rotation. League Classic tiles use the normal champion art |
@@ -62,7 +62,7 @@ the Windows demo checks and remaining live tests.
 
 ## League Classic, augments and articles
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | League Classic champion grid | Built | CommunityDragon champion summary | Clicking a champion opens its League Classic build tab |
 | League Classic items with hover cards | Built | Data Dragon items on map 453 | Cost, stats, description and components |
@@ -74,7 +74,7 @@ the Windows demo checks and remaining live tests.
 
 ## Profile and match history
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
@@ -88,7 +88,7 @@ the Windows demo checks and remaining live tests.
 
 ## Live game and overlay
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Live Game player cards and team damage | Built | LCU roster, ranks, mastery and history, optional Riot API fallback and Blitz.gg damage stats | Summoner's Rift, ARAM and Arena layouts. Cards show rank, mastery, premades and recent results on the champion. |
 | Live Game build panel | Partial | Champion and role build request | Changing the opponent does not fetch matchup builds. Changing the build tier reloads the selected build. |
@@ -109,7 +109,7 @@ the Windows demo checks and remaining live tests.
 
 ## App
 
-| Blitz feature | Riftlight status | Data source | Notes |
+| Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
 | Settings dialog (App, League settings, Overlays, Account) | Built | Settings file and system keychain | Switches and menus save immediately. Text inputs save on Enter or loss of focus. Demo changes are temporary. |
 | Accounts on this computer | Built | LCU current summoner, kept in `seen_accounts` | Tiles in League settings, list with Forget in Account; Blitz accounts and payments have no equivalent |
@@ -121,7 +121,7 @@ the Windows demo checks and remaining live tests.
 
 ## Out of scope
 
-| Blitz feature | Why |
+| Feature | Why |
 | --- | --- |
 | Automatic enemy summoner spell cooldowns | The game exposes them only in memory. Reading game memory breaks Riot's third-party rules |
 | Teammate and enemy ultimate timers | Same: memory only |
@@ -129,5 +129,4 @@ the Windows demo checks and remaining live tests.
 | Anything that plays for you (auto-dodge, scripted inputs) | Gameplay automation breaks Riot's rules |
 | Clip recording and highlights | Screen recording, not League data; outside this project |
 | Other games (TFT, Valorant and so on) | Riftlight covers League of Legends only |
-| Blitz accounts, Pro subscription, ads | Riftlight has no backend and no accounts |
-| Blitz name, logo, icons, artwork | Riftlight has its own name, logo and SVGs. The palette and icon shapes follow the reference screenshots. |
+| Accounts, paid subscription, ads | Riftlight has no backend and no accounts |

@@ -3570,8 +3570,8 @@ mod tests {
     #[test]
     fn riot_ids_parse() {
         assert_eq!(
-            parse_riot_id(" Faker # KR1 "),
-            Some(("Faker".into(), "KR1".into()))
+            parse_riot_id(" Paper Comet # EUW "),
+            Some(("Paper Comet".into(), "EUW".into()))
         );
         assert_eq!(
             parse_riot_id("Name#With#Hash#TAG"),

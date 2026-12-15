@@ -26,10 +26,8 @@ summoner spells in champion select. It shows builds, tier lists, your
 profile and match history, live player cards and objective timers.
 
 Riftlight is an independent project, not affiliated with or endorsed by
-Blitz.gg or Riot Games. It has its own name and logo. Its colors and the look
-of its icons follow blitz.gg, by the project owner's choice. The icons are
-Riftlight's own drawings, and Riot's position, rank, mode and objective art
-loads at runtime from CommunityDragon.
+Blitz.gg or Riot Games. Its name, logo and icons are its own. Riot's
+position, rank, mode and objective art loads at runtime from CommunityDragon.
 
 > [!WARNING]
 > Riftlight is in early development. The fixes from the first live test
@@ -203,7 +201,7 @@ for each feature and the reasons for what is out of scope.
 ### Install on Windows
 
 Download `Riftlight-<version>-setup.exe` from the
-[latest release](https://github.com/hideoneric/blitzgg-rust/releases/latest)
+[latest release](https://github.com/hideoneric/riftlight/releases/latest)
 and run it. The installer needs no admin rights: it installs for your user
 only, into `%LOCALAPPDATA%\Programs\Riftlight`, and adds a Start menu entry.
 The installer is not code signed yet, so Windows SmartScreen may warn
@@ -223,7 +221,7 @@ your settings and cache stay in `%APPDATA%\riftlight` and
 You can try demo mode without League installed. Clone the repository first.
 
 ```sh
-git clone https://github.com/hideoneric/blitzgg-rust riftlight
+git clone https://github.com/hideoneric/riftlight
 cd riftlight
 ```
 
@@ -529,7 +527,7 @@ does not work. Only tests run under Wine, not the app.
 | --- | --- |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates, contracts, threading, settings, palette |
 | [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Every endpoint, auth, rate limits, caching, failure behavior |
-| [docs/FEATURES.md](docs/FEATURES.md) | Each Blitz feature and its Riftlight status |
+| [docs/FEATURES.md](docs/FEATURES.md) | Each feature and its status |
 | [docs/UI_REFERENCE.md](docs/UI_REFERENCE.md) | Layout spec for the views |
 | [AGENTS.md](AGENTS.md) | Guide for coding agents and contributors |
 | [HANDOFF.md](HANDOFF.md) | Current state, known bugs, next steps |

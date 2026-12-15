@@ -10,7 +10,7 @@ fn answer(tag: &str, url: &str) -> String {
     )
 }
 
-const PAGE: &str = "https://github.com/hideoneric/blitzgg-rust/releases/tag/v0.3.0";
+const PAGE: &str = "https://github.com/hideoneric/riftlight/releases/tag/v0.3.0";
 
 #[test]
 fn parses_plain_versions_only() {

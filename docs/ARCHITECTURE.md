@@ -1,12 +1,11 @@
 # Architecture
 
 Riftlight is a desktop League of Legends companion written in Rust with
-[gpui](https://gpui.rs). It covers the feature set of the Blitz.gg League app:
-auto-import of runes, items and summoner spells, champion select scouting,
-profile and match history, champion builds and tier lists, live game data and
-objective timers. It is a clean-room implementation. Blitz is closed source and
-nothing here is copied from it, including its name, branding, artwork, or
-backend.
+[gpui](https://gpui.rs). It imports runes, items and summoner spells, scouts
+champion select, and shows profiles and match history, champion builds and
+tier lists, live game data and objective timers. Riftlight is not affiliated
+with Blitz.gg and contains none of its code, name, branding or artwork.
+Blitz.gg is one of its data sources (see below).
 
 Riftlight is not endorsed by Riot Games and does not reflect the views or
 opinions of Riot Games or anyone officially involved in producing or managing
@@ -16,7 +15,7 @@ registered trademarks of Riot Games, Inc.
 This file is the contract between crates. When you change a signature, event,
 command or setting listed here, update every caller and this file in the same
 change. [DATA_SOURCES.md](DATA_SOURCES.md) lists every endpoint in detail and
-[FEATURES.md](FEATURES.md) maps Blitz features to Riftlight.
+[FEATURES.md](FEATURES.md) lists each feature and its status.
 
 ## Data sources
 

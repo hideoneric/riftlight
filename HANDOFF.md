@@ -4,27 +4,27 @@ Status as of 2026-12-12 on `main` at `efc44ad`.
 
 **The next step is a full draft and game on Windows or macOS.** The owner
 reported 14 problems during the first recorded run on 2026-11-25.
-[PR #2](https://github.com/hideoneric/blitzgg-rust/pull/2) merged the fixes
+[PR #2](https://github.com/hideoneric/riftlight/pull/2) merged the fixes
 on 2026-12-11. The Windows checks below cover parts of the UI, but a full
 game with the fixes is still unverified.
 
 ## Other changes on main
 
-- [PR #12](https://github.com/hideoneric/blitzgg-rust/pull/12) added a
+- [PR #12](https://github.com/hideoneric/riftlight/pull/12) added a
   "Return to game" banner on other pages during a game.
-- [PR #13](https://github.com/hideoneric/blitzgg-rust/pull/13) fixed Windows
+- [PR #13](https://github.com/hideoneric/riftlight/pull/13) fixed Windows
   title bar controls, embedded Inter and fixed tooltip wrapping. Hovering a
   champion opens Builds except during your ban turn. A cancelled draft
   returns you to the previous page. Bans and lock-ins now use one LCU
   `PATCH` with `completed: true`.
-- [PR #15](https://github.com/hideoneric/blitzgg-rust/pull/15) added ally
+- [PR #15](https://github.com/hideoneric/riftlight/pull/15) added ally
   synergies in draft and separate loading, unranked, ranked and unknown
   states for player cards.
 - Issue #6, the rest: the champ select Builds tab lists builds against the
   header's matchup, one-trick builds and pro builds. A clicked build stays
   the pick's import on lock-in and for "Import now". Clicks on ban
   suggestions only hover the ban; the header's "Ban X" button confirms it.
-- [PR #14](https://github.com/hideoneric/blitzgg-rust/pull/14) added CI and
+- [PR #14](https://github.com/hideoneric/riftlight/pull/14) added CI and
   fixed the demo region and import report. Demo players use EUW and
   "Import now" reports the current pick and build.
 
@@ -164,7 +164,7 @@ about the current build.
 
 The [Windows verification run on 2026-12-12](docs/WINDOWS_VERIFICATION.md)
 at `545ea46` covers the page controls, live Blitz comparisons and local
-import checks for [#10](https://github.com/hideoneric/blitzgg-rust/issues/10).
+import checks for [#10](https://github.com/hideoneric/riftlight/issues/10).
 It lists the remaining checks that need Riot credentials or a real game.
 
 | Area | Evidence | Still to check |
@@ -316,9 +316,8 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 - The [xattr patch](vendor/xattr/PATCHED.md) fixes the Linux build with
   current `libc`. The [gpui patch](vendor/gpui/PATCHED.md) lets the Windows
   vsync thread sleep while no window needs a frame.
-- The reference screenshots of Blitz are in
-  `/home/pepe/Pictures/blitz-gg-screenshots/`, outside the repo, and must
-  stay out of it.
+- The reference screenshots of Blitz live outside the repo and must stay
+  out of it.
 - The project is dual licensed MIT OR Apache-2.0, copyright "Riftlight
   contributors".
 - Pushing to `origin` waits for the owner's go-ahead.
