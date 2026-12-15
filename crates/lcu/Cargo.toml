@@ -20,7 +20,8 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 
-# Lists processes without sysinfo's full snapshot (see `ProcessScanner`).
+# Lists process ids and names without opening any process (see
+# `ProcessScanner`).
 # Already in the tree through gpui and tokio.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }

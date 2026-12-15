@@ -49,7 +49,7 @@ windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsA
 raw-window-handle = "0.6"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 directories = "6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus"] }
 
 # Errors, logging, sync
 thiserror = "2"

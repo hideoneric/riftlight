@@ -21,7 +21,10 @@ exists, otherwise it goes straight to the default lockfile paths):
 1. Scan processes named `LeagueClientUx` or `LeagueClientUx.exe` and read
    `--app-port=` and `--remoting-auth-token=` from the command line. Under
    Wine the Windows command line shows up in `/proc/<pid>/cmdline`, so this
-   works on Linux too.
+   works on Linux too. On Windows the names come from `EnumProcesses` and a
+   Toolhelp snapshot, which open no process. Only `LeagueClientUx.exe` is
+   opened, to read its command line and working directory. The game
+   process is never opened.
 2. Otherwise read the `lockfile` (`name:pid:port:password:protocol`) from
    the client's `--install-directory`, its working directory, the default
    Windows and macOS install paths, and the Wine prefixes `$WINEPREFIX`,

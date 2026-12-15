@@ -174,13 +174,18 @@ every caller and this document.
   Windows command line shows up in `/proc/<pid>/cmdline`), then falls back to
   lockfiles in `--install-directory`, default install paths, and common Wine
   prefixes (`$WINEPREFIX`, `~/Games/league-of-legends`,
-  `$XDG_DATA_HOME/leagueoflegends`, `~/.wine`).
+  `$XDG_DATA_HOME/leagueoflegends`, `~/.wine`). On Windows it reads
+  process names from a Toolhelp snapshot, which opens no process, and then
+  opens only `LeagueClientUx.exe` to read its command line. It never opens
+  the game or any other process. Elsewhere it reads every process's command
+  line.
 - `ProcessScanner::new()`, `scan(&mut self) -> Option<Credentials>`:
   blocking, for repeated scans (the engine keeps one). On Windows it lists
-  process ids and looks up the executable name only of processes it has not
-  seen, and runs `discover` only when one is `LeagueClientUx.exe`; otherwise
-  it reads the default lockfile paths. This costs about 0.1 ms instead of
-  about 14 ms per scan. Its name cache is rebuilt every `RESCAN_EVERY` (30)
+  process ids and takes a Toolhelp snapshot of names only when an id it has
+  not seen appears. When one is `LeagueClientUx.exe` it reads that
+  process's command line, as `discover` does; otherwise it reads the
+  default lockfile paths. This costs well under 1 ms instead of about
+  14 ms per scan. Its name cache is rebuilt every `RESCAN_EVERY` (30)
   scans in case Windows reused a process id. Elsewhere `scan` runs
   `discover`.
 - `LcuClient::new(creds) -> Result<LcuClient>`: reqwest client with basic
