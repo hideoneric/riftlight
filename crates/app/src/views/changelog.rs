@@ -96,6 +96,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.4",
+        date: Some((2026, 12, 15)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[Note {
+                heading: "Smoother scrolling",
+                body: "The mouse wheel now scrolls long pages more smoothly, especially on \
+                       high refresh rate displays. Quick wheel turns keep their momentum \
+                       until you change direction.",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.3",
         date: Some((2026, 12, 15)),
         sections: &[Section {
