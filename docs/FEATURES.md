@@ -16,7 +16,7 @@ the Windows demo checks and remaining live tests.
 | --- | --- | --- | --- |
 | Auto-accept ready check | Built | LCU ready check | Off by default; delay 0 to 8 s; re-checks before accepting |
 | Rune page import | Built | Build source, written with LCU perks endpoints | Overwrites a Riftlight page in place, else creates one; overwrites your selected page only if you allow it; never deletes a page |
-| Item set import | Built | Build source, LCU item sets | Blocks: starting, core, boots, late, situational, consumables; only Riftlight's own set per champion is replaced |
+| Item set import | Built | Build source, LCU item sets | Blocks: starting, core, boots, late, situational, consumables; the first block's title shows the skill order (first three levels and max order, with Aphelios and Udyr handled); only Riftlight's own set per champion is replaced |
 | Summoner spell import | Built | Build source, LCU my-selection | Flash goes on the key you choose (D or F); spells the mode does not allow are skipped |
 | Import on lock-in, or by button | Built | LCU champ select session | Lock-in imports the enabled parts and follows trades. A build you clicked for the pick stays its import. "Import now" requests all three parts, even for a hovered champion. |
 | ARAM and URF builds | Built | Blitz.gg ARAM and URF queues | Picked from the queue id or map |
