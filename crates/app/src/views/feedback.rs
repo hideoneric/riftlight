@@ -13,7 +13,7 @@ use crate::views::Page;
 use crate::views::dialogs::dialog_header;
 
 /// The project's page.
-pub const PROJECT_URL: &str = "https://github.com/hideoneric/blitzgg-rust";
+pub const PROJECT_URL: &str = "https://github.com/hideoneric/riftlight";
 
 /// What the feedback is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

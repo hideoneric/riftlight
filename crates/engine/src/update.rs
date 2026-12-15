@@ -14,10 +14,10 @@ use serde::Deserialize;
 /// GitHub's API for the newest published release. GitHub leaves out drafts
 /// and pre-releases.
 pub const LATEST_RELEASE_URL: &str =
-    "https://api.github.com/repos/hideoneric/blitzgg-rust/releases/latest";
+    "https://api.github.com/repos/hideoneric/riftlight/releases/latest";
 
 /// The release list, for answers whose release URL is not on GitHub.
-pub const RELEASES_PAGE: &str = "https://github.com/hideoneric/blitzgg-rust/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/hideoneric/riftlight/releases";
 
 /// The version of this build, from Cargo.toml.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");

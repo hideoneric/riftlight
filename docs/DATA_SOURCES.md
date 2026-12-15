@@ -391,7 +391,7 @@ when `check_for_updates` is turned back on.
 
 | Request | Used for |
 | --- | --- |
-| `GET https://api.github.com/repos/hideoneric/blitzgg-rust/releases/latest` | The newest published release (GitHub leaves out drafts and pre-releases) |
+| `GET https://api.github.com/repos/hideoneric/riftlight/releases/latest` | The newest published release (GitHub leaves out drafts and pre-releases) |
 
 - No auth, user agent `Riftlight/<version>`, `Accept:
   application/vnd.github+json`, 10 s connect and 20 s request timeouts.
@@ -412,11 +412,11 @@ release, so the check stays silent then.
 Riftlight opens these with the system browser; the app itself sends no
 request and no user data:
 
-- Feedback dialog: `https://github.com/hideoneric/blitzgg-rust/issues/new`
+- Feedback dialog: `https://github.com/hideoneric/riftlight/issues/new`
   with `title`, `body` and `labels` query parameters filled from the form
   (and, when the switch is on, the app version, OS and CPU architecture).
   The user reviews and submits the issue on GitHub.
-- Support page: the project page `https://github.com/hideoneric/blitzgg-rust`.
+- Support page: the project page `https://github.com/hideoneric/riftlight`.
 - Title bar "Update to <version>" button: the release page from the update
   check, always on `https://github.com/`.
 - Setup dialog: `https://developer.riotgames.com`, where players get a

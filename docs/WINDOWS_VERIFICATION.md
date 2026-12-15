@@ -1,15 +1,15 @@
 # Windows verification, 2026-12-12
 
-[Issue #10](https://github.com/hideoneric/blitzgg-rust/issues/10) remains open.
+[Issue #10](https://github.com/hideoneric/riftlight/issues/10) remains open.
 This run used Windows 11, native x64 MSVC and the app at
-[`545ea46`](https://github.com/hideoneric/blitzgg-rust/commit/545ea464fdd8c95dc2d73be80373553f90a44a67).
+[`545ea46`](https://github.com/hideoneric/riftlight/commit/545ea464fdd8c95dc2d73be80373553f90a44a67).
 League was closed and no Riot API key was available. No game, queue or
 real client write took place.
 
 Earlier evidence came from the November 25 client run and Windows demo
-checks in PRs [#2](https://github.com/hideoneric/blitzgg-rust/pull/2),
-[#12](https://github.com/hideoneric/blitzgg-rust/pull/12) and
-[#13](https://github.com/hideoneric/blitzgg-rust/pull/13). Those PRs covered
+checks in PRs [#2](https://github.com/hideoneric/riftlight/pull/2),
+[#12](https://github.com/hideoneric/riftlight/pull/12) and
+[#13](https://github.com/hideoneric/riftlight/pull/13). Those PRs covered
 some navigation, scrolling, the return banner, window controls and tooltip
 wrapping. The results below are new.
 
@@ -34,7 +34,7 @@ cargo run -p riftlight
 | `home` | Click the first match. Combat replaced Farming. Stats, Timeline, Graphs and Win Probability each replaced the Overview table. |
 | `home` | Hover Champions and choose Ranked Solo/Duo Stats. Clicking Pick Rate twice reversed the order. Typing Ahri left one row. Enter opened the build. Counters showed the matchup tables and Abilities showed spell details. |
 | `tier_list` | World opened the region menu. Search for Jinx and click the remaining tile. Her bot build opened. |
-| `home` | Ctrl+K and a title bar click both opened search. Typing required an extra click inside the field, [#16](https://github.com/hideoneric/blitzgg-rust/issues/16). After that, Enter opened Lux or the synthetic profile `Quartz#TEST`. |
+| `home` | Ctrl+K and a title bar click both opened search. Typing required an extra click inside the field, [#16](https://github.com/hideoneric/riftlight/issues/16). After that, Enter opened Lux or the synthetic profile `Quartz#TEST`. |
 | `home` | The League Classic menu opened Champions, Items, Masteries and Runes. Hovering Infinity Edge showed its tooltip. Spending and resetting one point restored 30 available. Adding a rune changed Statistics and Clear Runes emptied it. |
 | `augments_aram_mayhem` | Typing Quiet left one card. Clicking its first portrait opened Syndra's Mayhem build. On the update page, Removed Augments hid the other sections. |
 | `articles` | Open the Ahri guide and scroll to its build. Clicking the build variant opened Ahri's champion page. |
@@ -42,7 +42,7 @@ cargo run -p riftlight
 | `settings_league` | Toggled rune import off and back on. App Settings and Overlays opened. Customize on Objective Notifications exposed size, duration and reminders. Demo settings do not persist. |
 | `champ_select` | Set `RIFTLIGHT_DEMO_STATE=picks`. Show More expanded the tier list and clicking Ahri produced a demo pick notification. With `builds`, changing the keystone and spells moved the selection. Import now reported runes, items and spells. |
 | `live_game` | The first allied portrait opened Darius. Return to game restored the roster. Clicking the player's name opened the profile. |
-| `post_game` | Match Details opened, but the champion and duration differed between the two demo fixtures, [#18](https://github.com/hideoneric/blitzgg-rust/issues/18). |
+| `post_game` | Match Details opened, but the champion and duration differed between the two demo fixtures, [#18](https://github.com/hideoneric/riftlight/issues/18). |
 | `overlay` | The Timers, Benchmark, Ultimates and Trinket windows rendered. Their extended styles included `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE` on two samples two seconds apart. Actual stacking and focus over League remain untested. |
 
 ## Live Blitz comparison
@@ -62,9 +62,9 @@ Emerald+ while the Standard builds reported a Platinum floor.
 | Website | Observed result |
 | --- | --- |
 | [Ahri mid](https://blitz.gg/lol/champions/Ahri/build/mid) | All compared fields matched. |
-| [Jinx bot](https://blitz.gg/lol/champions/Jinx/build/adc) | Runes, spells, starts and the first six completed items matched. The seventh became situational, [#17](https://github.com/hideoneric/blitzgg-rust/issues/17). |
-| [Kha'Zix jungle](https://blitz.gg/lol/champions/Khazix/build/jungle) | Items and spells matched. The default keystone and trees differed, [#20](https://github.com/hideoneric/blitzgg-rust/issues/20). |
-| [Nautilus support](https://blitz.gg/lol/champions/Nautilus/build/support) | Runes, spells and starts matched. The support upgrade moved to Situational Items, [#19](https://github.com/hideoneric/blitzgg-rust/issues/19). |
+| [Jinx bot](https://blitz.gg/lol/champions/Jinx/build/adc) | Runes, spells, starts and the first six completed items matched. The seventh became situational, [#17](https://github.com/hideoneric/riftlight/issues/17). |
+| [Kha'Zix jungle](https://blitz.gg/lol/champions/Khazix/build/jungle) | Items and spells matched. The default keystone and trees differed, [#20](https://github.com/hideoneric/riftlight/issues/20). |
+| [Nautilus support](https://blitz.gg/lol/champions/Nautilus/build/support) | Runes, spells and starts matched. The support upgrade moved to Situational Items, [#19](https://github.com/hideoneric/riftlight/issues/19). |
 | [Kai'Sa bot](https://blitz.gg/lol/champions/Kaisa/build/adc) | Starts matched. A secondary rune, spells and item choices differed. The site also listed seven completed items. See #17 and #20. |
 | [Ezreal ARAM](https://blitz.gg/lol/champions/Ezreal/aram) | Items and spells matched. The first variant's secondary runes differed on the first run but matched on a repeat with the same game count. The AP variant decoded with a valid page on both runs. |
 

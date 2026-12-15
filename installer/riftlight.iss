@@ -23,7 +23,7 @@
   #define AppExe "..\target\release\riftlight.exe"
 #endif
 
-#define ProjectUrl "https://github.com/hideoneric/blitzgg-rust"
+#define ProjectUrl "https://github.com/hideoneric/riftlight"
 
 [Setup]
 ; Never change the AppId: Windows uses it to find the installed copy when
