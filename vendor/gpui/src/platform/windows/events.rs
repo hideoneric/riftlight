@@ -1195,12 +1195,14 @@ impl WindowsWindowInner {
     #[inline]
     fn draw_window(&self, handle: HWND, force_render: bool) -> Option<isize> {
         let mut request_frame = self.state.borrow_mut().callbacks.request_frame.take()?;
+        // Riftlight patch: acknowledge this paint before drawing. Otherwise
+        // a vblank during a slow frame gets validated away with this one.
+        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
         request_frame(RequestFrameOptions {
             require_presentation: false,
             force_render,
         });
         self.state.borrow_mut().callbacks.request_frame = Some(request_frame);
-        unsafe { ValidateRect(Some(handle), None).ok().log_err() };
         Some(0)
     }
 

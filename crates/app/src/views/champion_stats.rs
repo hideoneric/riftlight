@@ -380,6 +380,19 @@ impl RowWindow {
                         // offset before its children prepaint.
                         let top = bounds.origin.y;
                         measured.set(Some(top - content_origin(&scroll)));
+                        // Ask for another layout before a spacer enters the
+                        // viewport, even after a large wheel step.
+                        let first = if above == 0 {
+                            -Pixels::MAX
+                        } else {
+                            top + px(above as f32 * ROW_PITCH)
+                        };
+                        let last = if below == 0 {
+                            Pixels::MAX
+                        } else {
+                            top + px(built.end as f32 * ROW_PITCH)
+                        };
+                        window.limit_scroll_replay(first..last);
                         let height = window.viewport_size().height;
                         let needed = visible_rows(top, height, count, 0);
                         let covered = needed.is_empty()

@@ -11,14 +11,14 @@ else differs from the published crate.
 
 Stock gpui jumps a scroll area three text lines (about 63 px in Riftlight)
 per wheel step, and every scroll area under the mouse moves at once, so
-an inner list and the page scrolled together. All changes are in
-`src/elements/div.rs`:
+an inner list and the page scrolled together. The wheel handler lives in
+`src/elements/div.rs`.
 
-- `SmoothScroll` eases a whole wheel step to its end. Each frame covers a
-  fixed share of the distance left (time constant 40 ms), so a step that
-  comes during the animation moves the end further and the motion goes on
-  without restarting. Pixel deltas and line fractions (touchpads) move
-  directly unless an animation is running. `ScrollHandle::set_offset`
+- `SmoothScroll` uses a critically damped spring in
+  `src/elements/div/wheel_motion.rs`. Further wheel steps keep the current
+  velocity. Reversing direction drops that velocity. Pixel deltas and
+  line fractions (touchpads) move directly unless an animation is running.
+  `ScrollHandle::set_offset`
   and the new `ScrollHandle::stop_wheel_scroll` end the animation, and so
   does any other change of the offset (scroll to an item).
 - On Windows a line is 100/3 px, as in Chrome and Edge, so one step with
@@ -31,6 +31,28 @@ an inner list and the page scrolled together. All changes are in
 - `wheel_latch`: steps less than 500 ms apart stay on the area that took
   the last one while it is under the mouse, as browsers do, so a list
   that moves under the mouse while the page scrolls does not take over.
+
+### Drawing wheel frames
+
+At 180 Hz the app has 5.56 ms to draw each frame. Laying out a whole
+profile takes longer. During a wheel animation, `src/window/scroll.rs`
+records the scroll area's children up to 1536 px beyond the viewport on
+each side. When only the offset changes, `src/scene.rs` replays the
+drawing commands with a whole device pixel translation and clips them
+to the viewport. The window moves the hitboxes with the content.
+
+The window lays out the view again when the recording runs out, another
+view changes, a popup needs deferred drawing, or the motion ends. A
+virtual list can call `Window::limit_scroll_replay` during prepaint to
+keep unbuilt rows out of view. The champion stats table does this.
+
+On Windows, `src/platform/windows/events.rs` validates the paint region
+before drawing so a new frame request during the draw stays pending.
+
+The workspace does not run tests inside vendored crates. To check motion
+at different refresh rates and direction changes, compile
+`src/elements/div/wheel_motion.rs` with `rustc --edition 2024 --test`
+and run the resulting test binary.
 
 ## Windows idle CPU
 
