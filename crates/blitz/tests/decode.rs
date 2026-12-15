@@ -5,8 +5,8 @@ mod common;
 use common::{BUILD_EDGE, BUILD_RANKED, refs, rune_rows};
 use rl_blitz::raw::{Envelope, RawBuild, RawItem, RawItemSet, RawKeystone};
 use rl_blitz::{
-    BuildKey, BuildTier, Error, ItemInfo, Queue, Ranking, Role, RunePage, decode_build,
-    decode_rune_page, exclusive_item_groups, skill_max_order, validate_rune_page,
+    BuildKey, BuildTier, Error, ItemInfo, Queue, Ranking, Role, RunePage, build_options,
+    decode_build, decode_rune_page, exclusive_item_groups, skill_max_order, validate_rune_page,
 };
 
 fn variants(json: &str) -> Vec<RawBuild> {
@@ -63,6 +63,39 @@ fn parses_mixed_id_types_and_unknown_fields() {
     assert_eq!(
         raw.items_after_core["3020,3118,4645"]["2"][0].ids,
         vec![3089, 3157]
+    );
+}
+
+#[test]
+fn item_orders_keep_the_most_played_component_order() {
+    let mut raw = ap();
+    let json = r#"{"itemOrders": {
+        "3020": [
+            {"items_order": [1001, 1052], "games": 40},
+            {"items_order": "1052,1001", "games": 90},
+            {"items_order": [], "games": 500}
+        ],
+        "bad": [{"items_order": [1026], "games": 9}],
+        "4645": [{"items_order": [1026], "games": 0}]
+    }}"#;
+    let extra: RawBuild = serde_json::from_str(json).expect("parse");
+    raw.item_orders.extend(extra.item_orders);
+    let options = build_options(&raw, &refs(), Ranking::MostPlayed);
+    assert_eq!(
+        options.item_orders[&3118],
+        vec![3802, 1026],
+        "fixture entry"
+    );
+    assert_eq!(
+        options.item_orders[&3020],
+        vec![1052, 1001],
+        "most played wins"
+    );
+    assert!(!options.item_orders.contains_key(&4645), "no games");
+    assert_eq!(
+        options.item_orders.len(),
+        2,
+        "bad keys and empty orders skipped"
     );
 }
 

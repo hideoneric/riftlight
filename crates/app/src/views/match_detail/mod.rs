@@ -14,6 +14,10 @@
 //! The page shows the listed game at once and fills in the timeline parts
 //! when `Command::LoadMatch` answers. States: no match selected, loading
 //! (skeletons), a failed load with Retry, and a missing timeline.
+//!
+//! The post-game page embeds the same view ([`MatchDetailPage::embedded`])
+//! for the game that just ended, like the reference; its tabs switch in
+//! place instead of navigating.
 
 mod analysis;
 pub(crate) mod hero;
@@ -112,6 +116,9 @@ pub struct MatchDetailPage {
     pub(crate) top_hidden: bool,
     /// Game the page state belongs to; a new game resets it.
     game_id: u64,
+    /// The tab of an embedded view, which keeps its own tab instead of the
+    /// route's. `None` for the match details page.
+    embedded: Option<MatchTab>,
 }
 
 impl MatchDetailPage {
@@ -145,6 +152,16 @@ impl MatchDetailPage {
             breakdown: has("breakdown"),
             top_hidden: has("hide-analysis"),
             game_id: 0,
+            embedded: None,
+        }
+    }
+
+    /// The view for another page (the post-game summary): it shows
+    /// `state.selected_match` and switches tabs in place.
+    pub fn embedded(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        Self {
+            embedded: Some(MatchTab::Overview),
+            ..Self::new(state, cx)
         }
     }
 }
@@ -159,12 +176,14 @@ impl Render for MatchDetailPage {
         self.ensure_benchmark(cx);
         let entity = self.state.clone();
         let state = self.state.read(cx);
-        let tab = state
-            .route(|p| match p {
-                Page::MatchDetail(tab) => Some(tab),
-                _ => None,
-            })
-            .unwrap_or(MatchTab::Overview);
+        let tab = self.embedded.unwrap_or_else(|| {
+            state
+                .route(|p| match p {
+                    Page::MatchDetail(tab) => Some(tab),
+                    _ => None,
+                })
+                .unwrap_or(MatchTab::Overview)
+        });
         let selected = &state.selected_match;
         let Some(game) = selected.game() else {
             let back = entity.clone();
@@ -189,6 +208,9 @@ impl Render for MatchDetailPage {
             self.game_id = game.game_id;
             self.death = None;
             self.tier_menu = self.tier_menu && self.game_id != 0;
+            if self.embedded.is_some() {
+                self.embedded = Some(MatchTab::Overview);
+            }
         }
         let puuid = selected.puuid.as_str();
         let Some(index) = game.player_index(puuid) else {
@@ -219,6 +241,8 @@ impl Render for MatchDetailPage {
         let tab_index = tabs.iter().position(|(t, _)| *t == tab).unwrap_or(0);
         let tab_list: Vec<MatchTab> = tabs.iter().map(|(t, _)| *t).collect();
         let nav = entity.clone();
+        let this = cx.entity().downgrade();
+        let embedded = self.embedded.is_some();
         let tab_row = div()
             .flex()
             .items_center()
@@ -233,7 +257,15 @@ impl Render for MatchDetailPage {
                     tab_index,
                     move |i, _, cx| {
                         let tab = tab_list.get(i).copied().unwrap_or(MatchTab::Overview);
-                        nav.update(cx, |s, cx| s.navigate(Page::MatchDetail(tab), cx));
+                        if embedded {
+                            // Fails only when the view is gone.
+                            let _ = this.update(cx, |page, cx| {
+                                page.embedded = Some(tab);
+                                cx.notify();
+                            });
+                        } else {
+                            nav.update(cx, |s, cx| s.navigate(Page::MatchDetail(tab), cx));
+                        }
                     },
                 )
                 .border_b_0()

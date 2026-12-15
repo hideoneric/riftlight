@@ -250,8 +250,9 @@ fn hidden_name(view: &ChampSelectView, team: usize) -> &'static str {
 }
 
 /// A player card: rank on top, name, champion, portrait, mastery, recent
-/// stats on the champion and its damage split, over the champion's
-/// loading art. Enemy cards open a menu on click.
+/// stats on the champion (not in ARAM, like the reference) and its damage
+/// split, over the champion's loading art. Enemy cards open a menu on
+/// click.
 fn player_card(
     page: &ChampSelectPage,
     view: &ChampSelectView,
@@ -491,28 +492,31 @@ fn player_card(
                 .text_color(theme::TEXT_SECONDARY)
                 .children(m.mastery.map(|level| format!("Mastery {level}"))),
         )
-        .child(
-            div()
-                .mt(px(6.))
-                .flex()
-                .gap(theme::SPACE_3)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .child(dim(wr, record.is_some()).text_color(wr_color))
-                        .child(dim(games, record.is_some())),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .child(dim(kda, record.is_some()))
-                        .child(dim(avg, record.is_some())),
-                ),
-        )
+        // ARAM cards show only the mastery, like the reference.
+        .when(!view.mode.is_aram(), |d| {
+            d.child(
+                div()
+                    .mt(px(6.))
+                    .flex()
+                    .gap(theme::SPACE_3)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .child(dim(wr, record.is_some()).text_color(wr_color))
+                            .child(dim(games, record.is_some())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_start()
+                            .child(dim(kda, record.is_some()))
+                            .child(dim(avg, record.is_some())),
+                    ),
+            )
+        })
         .child(div().flex_1())
         .child(
             div()

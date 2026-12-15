@@ -1,14 +1,16 @@
 //! The after-game summary on the Live Game page: the result, the game
 //! length and one table per team from the client's end of game stats
-//! (`state.end_of_game`). It shows from the end of a game until the next
-//! one starts. Names open the player's profile and champions open the
-//! champion page. "Match Details" opens the full match once the game is
-//! in the match history.
+//! (`state.end_of_game`). It shows from the end of a game until the game
+//! is in the match history; then the Live Game page shows the game's
+//! match details in its place ([`listed_game`]), like the reference.
+//! Names open the player's profile and champions open the champion page.
 
 use gpui::{Div, Entity, IntoElement, SharedString, div, prelude::*, px};
 use rl_engine::lcu::models::{EogPlayer, EogStatsBlock, EogTeam};
 
-use crate::components::{ButtonStyle, avatar, button, card, item_icon, tabular, truncate_chars};
+use rl_engine::profile::MatchView;
+
+use crate::components::{avatar, card, item_icon, tabular, truncate_chars};
 use crate::format::format_count;
 use crate::state::AppState;
 use crate::theme;
@@ -20,6 +22,37 @@ const NAME_W: f32 = 230.;
 const NUMBER_W: f32 = 84.;
 /// Item icon size.
 const ITEM: f32 = 24.;
+
+/// The game that just ended as the match history lists it, and the local
+/// player's PUUID, once both are known.
+pub fn listed_game(state: &AppState) -> Option<(MatchView, String)> {
+    let eog = state.end_of_game.as_deref()?;
+    let puuid = state.summoner.as_ref()?.puuid.clone();
+    let game = state
+        .profile
+        .as_ref()?
+        .matches
+        .iter()
+        .find(|m| m.game_id == eog.game_id)?
+        .clone();
+    Some((game, puuid))
+}
+
+/// The mode of the game as players know it. The client calls ARAM Mayhem
+/// `KIWI` and Arena `CHERRY`.
+fn mode_name(eog: &EogStatsBlock) -> String {
+    match (eog.queue_type.as_str(), eog.game_mode.as_str()) {
+        ("RANKED_SOLO_5x5", _) => "Ranked Solo/Duo".to_owned(),
+        ("RANKED_FLEX_SR", _) => "Ranked Flex".to_owned(),
+        (_, "ARAM") => "ARAM".to_owned(),
+        (_, "KIWI") => "ARAM Mayhem".to_owned(),
+        (_, "CHERRY") => "Arena".to_owned(),
+        (_, "URF") => "URF".to_owned(),
+        (_, "CLASSIC") => "Summoner's Rift".to_owned(),
+        ("", mode) => mode.to_owned(),
+        (queue, _) => queue.replace('_', " "),
+    }
+}
 
 /// The summary of the last game.
 pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>) -> Div {
@@ -33,35 +66,8 @@ pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>)
         Some(false) => ("Defeat", theme::LOSS),
         None => ("Game over", theme::TEXT),
     };
-    let mode = match (eog.queue_type.as_str(), eog.game_mode.as_str()) {
-        ("RANKED_SOLO_5x5", _) => "Ranked Solo/Duo".to_owned(),
-        ("RANKED_FLEX_SR", _) => "Ranked Flex".to_owned(),
-        (_, "ARAM") => "ARAM".to_owned(),
-        (_, "CHERRY") => "Arena".to_owned(),
-        (_, "URF") => "URF".to_owned(),
-        (_, "CLASSIC") => "Summoner's Rift".to_owned(),
-        ("", mode) => mode.to_owned(),
-        (queue, _) => queue.replace('_', " "),
-    };
+    let mode = mode_name(eog);
     let length = format!("{}:{:02}", eog.game_length / 60, eog.game_length % 60);
-
-    let own_puuid = state.summoner.as_ref().map(|s| s.puuid.clone());
-    let listed = state
-        .profile
-        .as_ref()
-        .and_then(|p| p.matches.iter().find(|m| m.game_id == eog.game_id))
-        .cloned();
-    let details = match (listed, own_puuid) {
-        (Some(game), Some(puuid)) => {
-            let entity = entity.clone();
-            Some(
-                button("post-game-details", "Match Details", ButtonStyle::Secondary).on_click(
-                    move |_, _, cx| entity.update(cx, |s, cx| s.open_match(&game, &puuid, cx)),
-                ),
-            )
-        }
-        _ => None,
-    };
 
     let header = div()
         .flex()
@@ -80,8 +86,7 @@ pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>)
                 .text_size(theme::BODY)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(format!("{mode} · {length}")),
-        )
-        .children(details);
+        );
 
     // The player's team first.
     let mut teams: Vec<&EogTeam> = eog.teams.iter().collect();
@@ -223,4 +228,29 @@ fn number_cell(text: impl Into<SharedString>) -> impl IntoElement {
         .text_size(theme::META)
         .text_color(theme::TEXT)
         .child(text.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn eog(queue_type: &str, game_mode: &str) -> EogStatsBlock {
+        EogStatsBlock {
+            queue_type: queue_type.to_owned(),
+            game_mode: game_mode.to_owned(),
+            ..EogStatsBlock::default()
+        }
+    }
+
+    #[test]
+    fn mode_names_use_player_facing_names() {
+        assert_eq!(mode_name(&eog("", "KIWI")), "ARAM Mayhem");
+        assert_eq!(mode_name(&eog("KIWI", "KIWI")), "ARAM Mayhem");
+        assert_eq!(mode_name(&eog("", "CHERRY")), "Arena");
+        assert_eq!(
+            mode_name(&eog("RANKED_SOLO_5x5", "CLASSIC")),
+            "Ranked Solo/Duo"
+        );
+        assert_eq!(mode_name(&eog("", "NEWMODE")), "NEWMODE");
+    }
 }

@@ -378,6 +378,10 @@ pub struct BuildOptions {
     pub after_core: Vec<(Vec<i64>, u8, IdSet)>,
     /// Samples of single runes and stat shards, for their tooltips.
     pub runes: RuneStats,
+    /// Completed item id -> the components most often bought for it, in
+    /// buy order. The website's "Build Order" lists them before each core
+    /// item.
+    pub item_orders: HashMap<i64, Vec<i64>>,
 }
 
 /// Samples of single runes and stat shards in a build variant: the games
@@ -994,6 +998,18 @@ pub fn build_options(raw: &RawBuild, refs: &StaticRefs, ranking: Ranking) -> Bui
             }
         }
     }
+    let item_orders = raw
+        .item_orders
+        .iter()
+        .filter_map(|(item, orders)| {
+            let item = item.trim().parse::<i64>().ok().filter(|&id| id > 0)?;
+            let best = orders
+                .iter()
+                .filter(|o| !o.items_order.is_empty() && o.games > 0.0)
+                .max_by(|a, b| a.games.total_cmp(&b.games))?;
+            Some((item, best.items_order.clone()))
+        })
+        .collect();
     BuildOptions {
         keystones,
         spells,
@@ -1001,6 +1017,7 @@ pub fn build_options(raw: &RawBuild, refs: &StaticRefs, ranking: Ranking) -> Bui
         core_paths,
         after_core,
         runes: RuneStats::from_raw(raw),
+        item_orders,
     }
 }
 

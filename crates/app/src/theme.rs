@@ -345,11 +345,11 @@ pub const fn rune_tree_color(style_id: i64) -> Rgba {
 }
 
 /// Q ability.
-pub const KEY_Q: Rgba = hex(0xF4AF25);
+pub const KEY_Q: Rgba = hex(0xFF5F00);
 /// W ability.
 pub const KEY_W: Rgba = hex(0x00F0E5);
 /// E ability.
-pub const KEY_E: Rgba = hex(0x7E88F7);
+pub const KEY_E: Rgba = hex(0x00B0FF);
 /// R ability.
 pub const KEY_R: Rgba = hex(0xFCD600);
 

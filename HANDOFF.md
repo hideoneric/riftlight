@@ -74,7 +74,7 @@ The following fixes are on `main` through PR #2.
   live update. Check visibility and keyboard focus in Borderless and
   Windowed modes.
 - The Live Game page shows a post-game summary when the client sends the
-  results. The Match Details button appears once the game enters history.
+  results, then the match details in place once the game enters history.
 
 ## Checks
 
