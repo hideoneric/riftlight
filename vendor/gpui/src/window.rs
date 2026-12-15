@@ -54,6 +54,7 @@ use util::{ResultExt, measure};
 use uuid::Uuid;
 
 mod prompts;
+mod scroll;
 
 use crate::util::atomic_incr_if_not_zero;
 pub use prompts::*;
@@ -847,6 +848,8 @@ pub struct Window {
     pub(crate) image_cache_stack: Vec<AnyImageCache>,
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
+    // Riftlight patch: present wheel-only frames without rebuilding the view.
+    scroll_frame: Option<scroll::ScrollFrame>,
     next_hitbox_id: HitboxId,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
@@ -1239,6 +1242,7 @@ impl Window {
             requested_autoscroll: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
+            scroll_frame: None,
             next_frame_callbacks,
             next_hitbox_id: HitboxId(0),
             next_tooltip_id: TooltipId::default(),
@@ -1927,6 +1931,11 @@ impl Window {
     #[profiling::function]
     pub fn draw(&mut self, cx: &mut App) -> ArenaClearNeeded {
         self.invalidate_entities();
+        // Riftlight patch: any other change needs a fresh layout, including
+        // the cached view that owns the moving area.
+        if self.draw_scroll_frame(cx) {
+            return ArenaClearNeeded;
+        }
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
@@ -1955,6 +1964,7 @@ impl Window {
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
         self.next_frame.clear();
+        self.clip_scroll_frame();
         let current_focus_path = self.rendered_frame.focus_path();
         let current_window_active = self.rendered_frame.window_active;
 
@@ -2019,7 +2029,13 @@ impl Window {
 
     #[profiling::function]
     fn present(&self) {
-        self.platform_window.draw(&self.rendered_frame.scene);
+        // Riftlight patch: while scrolling, the original scene includes
+        // overscan. Only present the copy clipped to the scroll viewport.
+        self.platform_window.draw(if self.scroll_frame.is_some() {
+            &self.next_frame.scene
+        } else {
+            &self.rendered_frame.scene
+        });
         self.needs_present.set(false);
         profiling::finish_frame!();
     }

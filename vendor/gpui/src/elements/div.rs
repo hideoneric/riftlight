@@ -1397,6 +1397,8 @@ impl Element for Div {
             scroll_handle.scroll_to_active_item();
         }
 
+        let animation = self.interactivity.smooth_scroll.clone();
+        let offset = self.interactivity.scroll_offset.clone();
         self.interactivity.prepaint(
             global_id,
             inspector_id,
@@ -1410,11 +1412,20 @@ impl Element for Div {
                     return hitbox;
                 }
 
-                window.with_element_offset(scroll_offset, |window| {
-                    for child in &mut self.children {
-                        child.prepaint(window, cx);
-                    }
-                });
+                let mut prepaint = |window: &mut Window| {
+                    window.with_element_offset(scroll_offset, |window| {
+                        for child in &mut self.children {
+                            child.prepaint(window, cx);
+                        }
+                    })
+                };
+                // Riftlight patch: record children, but keep the scroll area's
+                // own hitbox and background fixed.
+                if let (Some(animation), Some(offset)) = (&animation, &offset) {
+                    window.prepaint_scroll(animation, offset, prepaint);
+                } else {
+                    prepaint(window);
+                }
 
                 if let Some(listener) = self.prepaint_listener.as_ref() {
                     listener(children_bounds, window, cx);
@@ -1441,6 +1452,11 @@ impl Element for Div {
             .as_mut()
             .map(|provider| provider.provide(window, cx));
 
+        let scrolling = self
+            .interactivity
+            .smooth_scroll
+            .as_ref()
+            .is_some_and(|a| window.scrolling(a));
         window.with_image_cache(image_cache, |window| {
             self.interactivity.paint(
                 global_id,
@@ -1455,8 +1471,15 @@ impl Element for Div {
                         return;
                     }
 
-                    for child in &mut self.children {
-                        child.paint(window, cx);
+                    let mut paint = |window: &mut Window| {
+                        for child in &mut self.children {
+                            child.paint(window, cx);
+                        }
+                    };
+                    if scrolling {
+                        window.paint_scroll(paint);
+                    } else {
+                        paint(window);
                     }
                 },
             )
@@ -1777,9 +1800,12 @@ impl Interactivity {
 
             // Riftlight patch: move a running wheel animation one frame on.
             if let Some(smooth) = self.smooth_scroll.as_ref() {
-                smooth
-                    .borrow_mut()
-                    .step(&mut *scroll_offset, scroll_max, window);
+                let mut animation = smooth.borrow_mut();
+                animation.max = scroll_max;
+                animation.advance(&mut scroll_offset);
+                if animation.running() {
+                    window.request_scroll_frame(window.current_view());
+                }
             }
 
             *scroll_offset
@@ -2489,6 +2515,7 @@ impl Interactivity {
                         ScrollDelta::Pixels(_) => false,
                     };
                     let mut scroll_offset = scroll_offset.borrow_mut();
+                    let scrolling = window.scrolling(&smooth);
                     let mut smooth = smooth.borrow_mut();
                     let from = smooth.target.unwrap_or(*scroll_offset);
                     let to = smooth.clamp(point(from.x + delta_x, from.y + delta_y));
@@ -2506,7 +2533,9 @@ impl Interactivity {
                     } else {
                         *scroll_offset = to;
                     }
-                    cx.notify(current_view);
+                    if !scrolling {
+                        cx.notify(current_view);
+                    }
                 }
             });
         }
@@ -2635,15 +2664,11 @@ pub struct InteractiveElementState {
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
 }
 
-/// Riftlight patch: how fast a wheel step eases out. Every 40 ms the
-/// distance left shrinks to 37%, so a step looks done after about 150 ms.
-const SMOOTH_SCROLL_TIME_CONSTANT: f32 = 0.04;
+mod wheel_motion;
 
 /// Riftlight patch: the eased scroll of an area after mouse wheel steps.
 ///
-/// The offset covers a fixed share of the distance left per unit of time.
-/// A step that comes during the animation only moves the end further, so
-/// the motion carries on instead of starting over.
+/// Consecutive steps move the target without resetting the velocity.
 #[derive(Default, Debug)]
 pub(crate) struct SmoothScroll {
     /// Where the running animation ends.
@@ -2651,6 +2676,7 @@ pub(crate) struct SmoothScroll {
     /// The offset the animation wrote last. Any other offset means that
     /// something else moved the area, which ends the animation.
     written: Point<Pixels>,
+    velocity: Point<f32>,
     /// When the animation last moved.
     moved_at: Option<Instant>,
     /// The largest offset from the last layout.
@@ -2674,14 +2700,17 @@ impl SmoothScroll {
     fn start(&mut self, target: Point<Pixels>, offset: Point<Pixels>) {
         if self.target.is_none() {
             self.written = offset;
+            self.velocity = Point::default();
             self.moved_at = Some(Instant::now());
         }
         self.target = Some(target);
     }
 
-    /// Moves `offset` one frame on and asks for the next frame.
-    fn step(&mut self, offset: &mut Point<Pixels>, max: Size<Pixels>, window: &Window) {
-        self.max = max;
+    pub(crate) fn running(&self) -> bool {
+        self.target.is_some()
+    }
+
+    pub(crate) fn advance(&mut self, offset: &mut Point<Pixels>) {
         let Some(target) = self.target else {
             return;
         };
@@ -2696,10 +2725,19 @@ impl SmoothScroll {
             .map_or(0., |at| now.duration_since(at).as_secs_f32())
             .min(0.05);
         self.moved_at = Some(now);
-        let keep = (-elapsed / SMOOTH_SCROLL_TIME_CONSTANT).exp();
         let next = point(
-            target.x + (offset.x - target.x) * keep,
-            target.y + (offset.y - target.y) * keep,
+            offset.x
+                + px(wheel_motion::step(
+                    (target.x - offset.x).into(),
+                    &mut self.velocity.x,
+                    elapsed,
+                )),
+            offset.y
+                + px(wheel_motion::step(
+                    (target.y - offset.y).into(),
+                    &mut self.velocity.y,
+                    elapsed,
+                )),
         );
         if (next.x - target.x).abs() < px(0.5) && (next.y - target.y).abs() < px(0.5) {
             *offset = target;
@@ -2707,7 +2745,6 @@ impl SmoothScroll {
         } else {
             *offset = next;
             self.target = Some(target);
-            window.request_animation_frame();
         }
         self.written = *offset;
     }

@@ -124,6 +124,35 @@ impl Scene {
         }
     }
 
+    // Riftlight patch: replay a wheel frame. Only the scroll area's children
+    // move. Recompute draw order because they can now overlap fixed elements.
+    pub(crate) fn replay_scroll(
+        &mut self,
+        source: &Scene,
+        children: Range<usize>,
+        delta: Point<ScaledPixels>,
+        clip: Bounds<ScaledPixels>,
+    ) {
+        self.clear();
+        self.replay(0..children.start, source);
+        for operation in &source.paint_operations[children.clone()] {
+            match operation {
+                PaintOperation::Primitive(primitive) => {
+                    if !(*primitive.bounds() + delta).intersects(&clip) {
+                        continue;
+                    }
+                    let mut moved = primitive.clone();
+                    moved.scroll(delta, clip);
+                    self.insert_primitive(moved);
+                }
+                PaintOperation::StartLayer(bounds) => self.push_layer(*bounds + delta),
+                PaintOperation::EndLayer => self.pop_layer(),
+            }
+        }
+        self.replay(children.end..source.len(), source);
+        self.finish();
+    }
+
     pub fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
@@ -207,6 +236,36 @@ pub(crate) enum Primitive {
 }
 
 impl Primitive {
+    // Riftlight patch: nested clips move with their contents. The viewport
+    // stays put. Always translate from the original, unclipped recording.
+    fn scroll(&mut self, delta: Point<ScaledPixels>, clip: Bounds<ScaledPixels>) {
+        let (bounds, mask) = match self {
+            Self::Shadow(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::Quad(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::Path(p) => {
+                for vertex in &mut p.vertices {
+                    vertex.xy_position += delta;
+                }
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::Underline(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::MonochromeSprite(p) => {
+                if p.transformation != TransformationMatrix::unit() {
+                    // Move the transform's pivot with the sprite.
+                    p.transformation = TransformationMatrix::unit()
+                        .translate(delta)
+                        .compose(p.transformation)
+                        .translate(Point::default() - delta);
+                }
+                (&mut p.bounds, &mut p.content_mask)
+            }
+            Self::PolychromeSprite(p) => (&mut p.bounds, &mut p.content_mask),
+            Self::Surface(p) => (&mut p.bounds, &mut p.content_mask),
+        };
+        bounds.origin += delta;
+        mask.bounds = (mask.bounds + delta).intersect(&clip);
+    }
+
     pub fn bounds(&self) -> &Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => &shadow.bounds,

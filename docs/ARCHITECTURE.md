@@ -120,6 +120,10 @@ gpui owns the main thread and has its own executor. Network code uses tokio.
   change the title bar, nav row, menus, dialogs or toasts reuse the page's
   last layout and paint. The champion stats table builds only the rows near
   the window and puts spacers of the same height in place of the others.
+  During wheel scrolling, gpui can move the previous frame's content and
+  hitboxes without repeating layout. The table calls
+  `Window::limit_scroll_replay` with the bounds of the rows it built so
+  gpui requests a new layout before a spacer comes into view.
 - Each page draws its images through its own gpui image cache
   (`PageCaches` in `PageHost`: a retain-all `PageImageCache` and a
   `sized_image::ScopeHandle`), and each overlay window through one of its
