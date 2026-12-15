@@ -96,6 +96,30 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.3",
+        date: Some((2026, 12, 15)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[
+                Note {
+                    heading: "Finding the League client",
+                    body: "On Windows, Riftlight now opens only the League client to connect to \
+                           it. It no longer opens the game or any other program, and it finds \
+                           the client faster.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Hidden players",
+                    body: "Players the game hides in champ select stay anonymous. Riftlight no \
+                           longer looks up their name, rank or recent games.",
+                    bullets: &[],
+                },
+            ],
+        }],
+    },
+    Release {
         version: "v0.1.2",
         date: Some((2026, 12, 14)),
         sections: &[Section {
