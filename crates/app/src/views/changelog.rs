@@ -96,6 +96,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.6",
+        date: Some((2026, 12, 15)),
+        sections: &[Section {
+            title: "League of Legends",
+            icon: icons::GAME_LEAGUE,
+            color: theme::ACCENT,
+            notes: &[Note {
+                heading: "Live Game build panel fits its content",
+                body: "The Builds panel on the Live Game page now ends right below the skill \
+                       order. Before, it stretched hundreds of pixels past its last row and \
+                       left an empty box at the bottom of the page, in every game mode.",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.5",
         date: Some((2026, 12, 15)),
         sections: &[Section {
