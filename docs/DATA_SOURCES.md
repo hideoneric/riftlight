@@ -59,13 +59,13 @@ REST calls the engine makes:
 | Method and path | When | Failure |
 | --- | --- | --- |
 | `GET /lol-summoner/v1/current-summoner` | Item set import when the summoner id is not known yet | Import reports "Could not read the summoner for item sets" |
-| `GET /lol-summoner/v2/summoners/puuid/{puuid}` | Champ select and live game, once per player without a Riot ID | Name stays unknown (logged at debug) |
+| `GET /lol-summoner/v2/summoners/puuid/{puuid}` | Live game, once per player without a Riot ID. Never in champ select, where an empty name means the game hides the player | Name stays unknown (logged at debug) |
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Live game, once per player per game | Riot API league entries, else no rank |
 | `GET /lol-collections/v1/inventories/{summonerId}/champion-mastery` | Live game, once per player per game | Riot API top masteries, else no mastery |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Live game, once per player per game, for the record on the current champion | Card shows "--" |
-| `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per player; Match Details, once per player of the game | Rank stays unknown (logged at debug) |
+| `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per visible player (one with a name and a PUUID); Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
-| `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per player with a PUUID (recent record per champion) | Stats stay "--" (logged at debug) |
+| `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per visible player (recent record per champion) | Stats stay "--" (logged at debug) |
 | `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
 | `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite (a ban click only hovers), or the Ban or Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
@@ -173,7 +173,7 @@ match-v5; account-v1 uses the regional host, with `sea` mapped to `asia`.
 | `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 20), Match Details of a looked-up player, crawler |
 | `GET /lol/match/v5/matches/{matchId}/timeline` | Match Details of a looked-up player, crawler (current patch only) |
 | `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=50` | Live game fallback when the LCU has no mastery |
-| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select, once per player with a PUUID, when a key is set (mastery level on the card, comfort score) |
+| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select, once per visible player, when a key is set (mastery level on the card, comfort score) |
 | `GET /lol/spectator/v5/active-games/by-summoner/{puuid}` | Live game player list when the LCU session has none (spectating) |
 | `GET /lol/league/v4/{challenger,grandmaster,master}leagues/by-queue/RANKED_SOLO_5x5` | Crawler seeds |
 

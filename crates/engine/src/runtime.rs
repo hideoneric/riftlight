@@ -48,14 +48,14 @@ use crate::champion_page::PartRequest;
 use crate::error::{Error, Result};
 use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
-    LiveGameSnapshot, MemberRank, PlayerCache, RankView, riot_id,
+    LiveGameSnapshot, MemberRank, PlayerCache, RankView,
 };
 use crate::live_game::{LiveMode, LiveRoster, RosterRequest, load_roster};
 use crate::lp_history::{LpHistory, assign_lp_changes};
 use crate::paths::Paths;
 use crate::planner::{
     ImportDeduper, ImportKey, ImportParts, PlanInput, merge_item_sets, my_pick, plan_import,
-    resolve_role, validate_rune_page,
+    resolve_role, validate_rune_page, visible_puuids,
 };
 use crate::profile::{
     Benchmark, BenchmarkKey, LookupErrors, MatchDetailView, MatchTimeline, MatchView,
@@ -1312,8 +1312,7 @@ enum Internal {
     Build(Box<ResolvedBuild>),
     Player {
         puuid: String,
-        name: Option<String>,
-        rank: Option<MemberRank>,
+        rank: MemberRank,
     },
     Insight {
         puuid: String,
@@ -1362,6 +1361,7 @@ struct Actor {
     /// The last champ select view sent to the UI, to skip unchanged ones.
     sent_champ_select: Option<ChampSelectView>,
     players: PlayerCache,
+    /// PUUIDs whose rank was requested this champ select.
     looked_up: HashSet<String>,
     /// PUUIDs whose recent games and masteries were requested.
     insight_requested: HashSet<String>,
@@ -2451,53 +2451,33 @@ impl Actor {
         }
     }
 
+    /// Fetches the solo rank of every visible player once per champ
+    /// select. Hidden players are never looked up (see
+    /// [`crate::planner::player_visible`]).
     fn request_player_info(&mut self) {
         let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
             return;
         };
-        for player in session.my_team.iter().chain(&session.their_team) {
-            let puuid = &player.puuid;
-            if puuid.is_empty() || self.looked_up.contains(puuid) {
-                continue;
-            }
-            let need_name = riot_id(&player.game_name, &player.tag_line).is_none()
-                && !self.players.names.contains_key(puuid);
-            let need_rank = !self.players.ranks.contains_key(puuid);
-            if !need_name && !need_rank {
-                continue;
-            }
+        let puuids: Vec<String> = visible_puuids(session)
+            .filter(|p| !self.looked_up.contains(*p) && !self.players.ranks.contains_key(*p))
+            .map(str::to_owned)
+            .collect();
+        for puuid in puuids {
             self.looked_up.insert(puuid.clone());
             let client = client.clone();
             let tx = self.internal.clone();
-            let puuid = puuid.clone();
             tokio::spawn(async move {
-                let name = if need_name {
-                    match client.summoner_by_puuid(&puuid).await {
-                        Ok(s) => riot_id(&s.game_name, &s.tag_line)
-                            .or_else(|| (!s.display_name.is_empty()).then_some(s.display_name)),
-                        Err(e) => {
-                            tracing::debug!(error = %e, "champ select name lookup failed");
-                            None
-                        }
+                let rank = match client.ranked_stats(&puuid).await {
+                    Ok(stats) => match RankView::solo_from_lcu(&stats) {
+                        Some(rank) => MemberRank::Ranked(rank),
+                        None => MemberRank::Unranked,
+                    },
+                    Err(e) => {
+                        tracing::debug!(error = %e, "champ select rank lookup failed");
+                        MemberRank::Unknown
                     }
-                } else {
-                    None
                 };
-                let rank = if need_rank {
-                    Some(match client.ranked_stats(&puuid).await {
-                        Ok(stats) => match RankView::solo_from_lcu(&stats) {
-                            Some(rank) => MemberRank::Ranked(rank),
-                            None => MemberRank::Unranked,
-                        },
-                        Err(e) => {
-                            tracing::debug!(error = %e, "champ select rank lookup failed");
-                            MemberRank::Unknown
-                        }
-                    })
-                } else {
-                    None
-                };
-                Self::send_internal(&tx, Internal::Player { puuid, name, rank });
+                Self::send_internal(&tx, Internal::Player { puuid, rank });
             });
         }
     }
@@ -2508,12 +2488,9 @@ impl Actor {
         let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
             return;
         };
-        let puuids: Vec<String> = session
-            .my_team
-            .iter()
-            .chain(&session.their_team)
-            .map(|p| p.puuid.clone())
-            .filter(|p| !p.is_empty() && !self.insight_requested.contains(p))
+        let puuids: Vec<String> = visible_puuids(session)
+            .filter(|p| !self.insight_requested.contains(*p))
+            .map(str::to_owned)
             .collect();
         if puuids.is_empty() {
             return;
@@ -3135,18 +3112,19 @@ impl Actor {
                 self.events
                     .send(EngineEvent::SummonerLookup { request_id, result });
             }
-            Internal::Player { puuid, name, rank } => {
-                if let Some(name) = name {
-                    self.players.names.insert(puuid.clone(), name);
-                }
-                if let Some(rank) = rank {
+            // Answers for a champ select that ended are dropped: the sets
+            // of requested PUUIDs are cleared with the session.
+            Internal::Player { puuid, rank } => {
+                if self.looked_up.contains(&puuid) {
                     self.players.ranks.insert(puuid, rank);
+                    self.emit_champ_select();
                 }
-                self.emit_champ_select();
             }
             Internal::Insight { puuid, insight } => {
-                self.players.insights.insert(puuid, Arc::new(*insight));
-                self.emit_champ_select();
+                if self.insight_requested.contains(&puuid) {
+                    self.players.insights.insert(puuid, Arc::new(*insight));
+                    self.emit_champ_select();
+                }
             }
             Internal::Meta(queue, meta) => {
                 if self.meta_pending == Some(queue) {

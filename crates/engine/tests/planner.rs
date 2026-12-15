@@ -7,7 +7,8 @@ use rl_engine::lcu::models::{
 use rl_engine::planner::{
     CONSUMABLES, ChampionChoice, ImportDeduper, ImportKey, ImportParts, PageSlot, PlanInput,
     champion_choice, choose_page_slot, import_title, item_set_uid, merge_item_sets, my_pick,
-    order_spells, pages_full, plan_import, resolve_role, team_bans, validate_rune_page,
+    order_spells, pages_full, plan_import, player_visible, resolve_role, team_bans,
+    validate_rune_page, visible_puuids,
 };
 use rl_engine::settings::{FlashKey, Settings};
 use rl_engine::stats::{Build, Role, RunePage};
@@ -734,9 +735,6 @@ fn dedupe_repeated_session_updates() {
 fn champ_select_view_from_draft() {
     let s = session("draft_session.json");
     let mut players = PlayerCache::default();
-    players
-        .names
-        .insert("puuid-ally-1".into(), "Jungler#EUW".into());
     let gold = RankView {
         tier: "GOLD".into(),
         division: "II".into(),
@@ -745,6 +743,7 @@ fn champ_select_view_from_draft() {
     players
         .ranks
         .insert("puuid-ally-0".into(), MemberRank::Ranked(gold.clone()));
+    // A rank for the hidden jungler, as a stale cache entry would be.
     players
         .ranks
         .insert("puuid-ally-1".into(), MemberRank::Unranked);
@@ -773,10 +772,14 @@ fn champ_select_view_from_draft() {
     assert_eq!(top.spells, (4, 12));
     assert_eq!(top.rank, MemberRank::Ranked(gold));
 
+    // The client sends a PUUID but no name: the jungler is hidden and
+    // shows as an anonymous card with no rank.
     let jungle = &view.my_team[1];
-    assert_eq!(jungle.display_name.as_deref(), Some("Jungler#EUW"));
+    assert_eq!(jungle.display_name, None);
+    assert_eq!(jungle.puuid, "");
     assert_eq!(jungle.champion_id, 0);
-    assert_eq!(jungle.rank, MemberRank::Unranked);
+    assert_eq!(jungle.spells, (11, 4));
+    assert_eq!(jungle.rank, MemberRank::Unknown);
 
     let me = &view.my_team[2];
     assert!(me.is_local);
@@ -792,4 +795,22 @@ fn champ_select_view_from_draft() {
     assert_eq!(enemy.assigned_position, None);
     // Hidden players have no PUUID to look up.
     assert_eq!(enemy.rank, MemberRank::Unknown);
+}
+
+// ------------------------------------------------------------ hidden players
+
+#[test]
+fn players_without_a_name_are_hidden() {
+    let s = session("draft_session.json");
+    let visible: Vec<bool> = s.my_team.iter().map(player_visible).collect();
+    // The jungler (cell 1) has a PUUID but no name.
+    assert_eq!(visible, [true, false, true]);
+    assert!(s.their_team.iter().all(|p| !player_visible(p)));
+}
+
+#[test]
+fn hidden_players_are_never_looked_up() {
+    let s = session("draft_session.json");
+    let puuids: Vec<&str> = visible_puuids(&s).collect();
+    assert_eq!(puuids, ["puuid-ally-0", "puuid-me"]);
 }
