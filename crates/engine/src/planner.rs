@@ -57,6 +57,26 @@ pub fn role_label(role: Role) -> &'static str {
     }
 }
 
+/// Whether champ select shows who this player is. The game hides some
+/// players on purpose (the enemy team in ranked, teammates in some queues)
+/// and then sends an empty name, sometimes with a PUUID. Riot's policy
+/// forbids identifying or analyzing hidden players, so Riftlight looks up
+/// rank, recent games and masteries only for visible players.
+pub fn player_visible(player: &ChampSelectPlayer) -> bool {
+    !player.puuid.is_empty() && !player.game_name.is_empty()
+}
+
+/// PUUIDs of the visible players of both teams, the only ones Riftlight
+/// may look up. See [`player_visible`].
+pub fn visible_puuids(session: &ChampSelectSession) -> impl Iterator<Item = &str> {
+    session
+        .my_team
+        .iter()
+        .chain(&session.their_team)
+        .filter(|p| player_visible(p))
+        .map(|p| p.puuid.as_str())
+}
+
 /// A player's champion as champ select shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ChampionChoice {

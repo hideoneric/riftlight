@@ -24,7 +24,7 @@ use crate::champ_select::{
     my_action,
 };
 use crate::champion_page::{ChampionPart, PartRequest};
-use crate::planner::{MyPick, champion_choice, position_role, team_bans};
+use crate::planner::{MyPick, champion_choice, player_visible, position_role, team_bans};
 use crate::profile::{Benchmark, BenchmarkKey, MatchDetailView, ProfileView};
 use crate::settings::Settings;
 
@@ -241,7 +241,7 @@ pub struct ChampSelectMember {
     pub locked: bool,
     /// Assigned position, `None` in blind pick and for hidden enemies.
     pub assigned_position: Option<Role>,
-    /// Riot ID (`Name#TAG`) or summoner name, `None` while unknown or hidden.
+    /// Riot ID (`Name#TAG`) or bare name, `None` for hidden players.
     pub display_name: Option<String>,
     /// PUUID, empty for hidden players.
     pub puuid: String,
@@ -314,11 +314,10 @@ pub struct ChampSelectView {
     pub arena: Option<Arc<ArenaData>>,
 }
 
-/// Names and ranks known for champ select players, keyed by PUUID.
+/// Ranks and stats known for visible champ select players, keyed by
+/// PUUID. Cleared when champ select ends.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerCache {
-    /// Display names.
-    pub names: HashMap<String, String>,
     /// Ranked solo standing of the players looked up already.
     pub ranks: HashMap<String, MemberRank>,
     /// Recent games and masteries.
@@ -345,20 +344,25 @@ impl ChampSelectView {
     ) -> ChampSelectView {
         let member = |p: &ChampSelectPlayer| {
             let choice = champion_choice(session, p);
-            let display_name =
-                riot_id(&p.game_name, &p.tag_line).or_else(|| players.names.get(&p.puuid).cloned());
-            let insight = players.insights.get(&p.puuid);
+            // Hidden players show as anonymous cards with no stats, even
+            // if the client sent their PUUID.
+            let visible = player_visible(p);
+            let insight = players.insights.get(&p.puuid).filter(|_| visible);
             ChampSelectMember {
                 cell_id: p.cell_id,
                 champion_id: choice.champion_id,
                 locked: choice.locked,
                 assigned_position: position_role(&p.assigned_position),
-                display_name,
-                puuid: p.puuid.clone(),
-                rank: if p.puuid.is_empty() {
-                    MemberRank::Unknown
+                display_name: riot_id(&p.game_name, &p.tag_line),
+                puuid: if visible {
+                    p.puuid.clone()
                 } else {
+                    String::new()
+                },
+                rank: if visible {
                     players.ranks.get(&p.puuid).cloned().unwrap_or_default()
+                } else {
+                    MemberRank::Unknown
                 },
                 spells: (p.spell1_id, p.spell2_id),
                 is_local: p.cell_id == session.local_player_cell_id && !session.is_spectating,

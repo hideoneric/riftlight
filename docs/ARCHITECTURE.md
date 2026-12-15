@@ -495,6 +495,11 @@ every caller and this document.
   - `my_pick(session) -> Option<MyPick>`, `resolve_role(assigned,
     games_by_role)`, `order_spells` (Flash on the configured key),
     `team_bans`.
+  - `player_visible(player)`: true when the player has a PUUID and a
+    name. An empty name means the game hides the player, so the engine
+    never looks them up and the view shows an anonymous card with no rank
+    or stats. `visible_puuids(session)` lists the players the engine may
+    look up (rank, recent games, masteries).
   - `validate_rune_page(page, static_data)`: two different trees, nine
     non-zero perks, one stat shard per row of `STAT_SHARD_ROWS` (checked
     with or without static data) and, with static data, four primary and two

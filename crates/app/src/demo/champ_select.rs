@@ -374,12 +374,13 @@ fn classic(stage: Stage) -> ChampSelectView {
                 // The client hides enemy positions; the demo shows a matchup
                 // once the draft is done.
                 assigned_position: matches!(stage, Stage::Builds | Stage::Stats).then_some(role),
-                display_name: (stage == Stage::Stats).then(|| NAMES[name].to_owned()),
+                // Enemies stay hidden, with no stats, until the stats stage.
+                display_name: with_stats.then(|| NAMES[name].to_owned()),
                 puuid: String::new(),
                 rank: MemberRank::Unknown,
                 spells: (0, 0),
                 is_local: false,
-                mastery: (champion > 0).then_some([17, 3, 9, 21, 6][i]),
+                mastery: (champion > 0 && with_stats).then_some([17, 3, 9, 21, 6][i]),
                 record: (champion > 0 && with_stats)
                     .then(|| record(champion, [3, 8, 5, 2, 6][i], [2, 4, 3, 1, 3][i], i as i64)),
                 top_champions: Vec::new(),
