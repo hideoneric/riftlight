@@ -129,7 +129,7 @@ fn blitz_build_becomes_an_import_plan() {
     assert_eq!(
         names,
         [
-            "Starting items",
+            "Starting items | Start Q W E, max Q > E > W",
             "Core build",
             "Late items",
             "Situational",
@@ -177,7 +177,7 @@ fn separate_boots_get_their_own_block() {
     assert_eq!(
         names,
         [
-            "Starting items",
+            "Starting items | Start Q W E, max Q > E > W",
             "Core build",
             "Boots",
             "Late items",

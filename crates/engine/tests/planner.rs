@@ -5,13 +5,13 @@ use rl_engine::lcu::models::{
     ChampSelectSession, ItemSet, ItemSetBlock, ItemSetItem, ItemSets, PerkInventory, PerkPage,
 };
 use rl_engine::planner::{
-    CONSUMABLES, ChampionChoice, ImportDeduper, ImportKey, ImportParts, PageSlot, PlanInput,
-    champion_choice, choose_page_slot, import_title, item_set_uid, merge_item_sets, my_pick,
-    order_spells, pages_full, plan_import, player_visible, resolve_role, team_bans,
-    validate_rune_page, visible_puuids,
+    APHELIOS, CONSUMABLES, ChampionChoice, ImportDeduper, ImportKey, ImportParts, PageSlot,
+    PlanInput, UDYR, champion_choice, choose_page_slot, import_title, item_set_uid,
+    merge_item_sets, my_pick, order_spells, pages_full, plan_import, player_visible, resolve_role,
+    skill_order_label, team_bans, validate_rune_page, visible_puuids,
 };
 use rl_engine::settings::{FlashKey, Settings};
-use rl_engine::stats::{Build, Role, RunePage};
+use rl_engine::stats::{Build, Role, RunePage, Skill};
 use rl_engine::{
     MemberRank, RankView, SourcedBuild, ddragon::StaticData, events::ChampSelectView,
     events::PlayerCache,
@@ -585,6 +585,95 @@ fn item_set_without_static_data_keeps_all_consumables() {
     let consumables = set.blocks.last().expect("blocks");
     assert_eq!(consumables.kind, "Consumables");
     assert_eq!(consumables.items.len(), CONSUMABLES.len());
+}
+
+/// A skill order from slot numbers (1 Q to 4 R).
+fn skills(slots: &[u8]) -> Vec<Skill> {
+    rl_engine::builds::skills_from_slots(slots)
+}
+
+#[test]
+fn item_set_names_skill_order_in_first_block() {
+    let mut ctx = Ctx::new();
+    ctx.build.skill_order = skills(&[1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2]);
+    ctx.build.skill_max = [Skill::Q, Skill::E, Skill::W];
+    let set = plan_import(&ctx.input(11, "CLASSIC"))
+        .item_set
+        .expect("item set");
+    assert_eq!(
+        set.blocks[0].kind,
+        "Starting items | Start Q E W, max Q > E > W"
+    );
+    assert_eq!(set.blocks[1].kind, "Core build");
+}
+
+#[test]
+fn skill_order_goes_on_first_block_without_starting_items() {
+    let mut ctx = Ctx::new();
+    ctx.build.starting_items.clear();
+    ctx.build.skill_order = skills(&[1, 2, 3]);
+    let set = plan_import(&ctx.input(11, "CLASSIC"))
+        .item_set
+        .expect("item set");
+    assert_eq!(set.blocks[0].kind, "Core build | Start Q W E");
+}
+
+#[test]
+fn no_skill_order_keeps_plain_block_titles() {
+    let ctx = Ctx::new();
+    assert_eq!(skill_order_label(103, &ctx.build), None);
+    let set = plan_import(&ctx.input(11, "CLASSIC"))
+        .item_set
+        .expect("item set");
+    assert_eq!(set.blocks[0].kind, "Starting items");
+}
+
+#[test]
+fn aphelios_points_name_stats() {
+    let mut b = build();
+    b.skill_order = skills(&[1, 2, 1, 3, 1, 1, 2, 1, 2, 2, 1, 2, 3, 3, 3, 3]);
+    b.skill_max = [Skill::Q, Skill::W, Skill::E];
+    assert_eq!(
+        skill_order_label(APHELIOS, &b).as_deref(),
+        Some("Points AD, AS, AD; max AD > AS > Lethality")
+    );
+}
+
+#[test]
+fn udyr_max_order_includes_r() {
+    let mut b = build();
+    // Q and R reach six points, Q first; W gets four, E two.
+    b.skill_order = skills(&[1, 4, 2, 1, 1, 4, 1, 4, 1, 4, 1, 4, 4, 2, 2, 2, 3, 3]);
+    b.skill_max = [Skill::Q, Skill::W, Skill::E];
+    assert_eq!(
+        skill_order_label(UDYR, &b).as_deref(),
+        Some("Start Q R W, max Q > R > W > E")
+    );
+}
+
+#[test]
+fn short_orders_show_no_max_order() {
+    let mut b = build();
+    // No ability reaches five points, so the default max order is not shown.
+    b.skill_order = skills(&[1, 2, 3, 1, 1, 4, 2, 3]);
+    assert_eq!(skill_order_label(103, &b).as_deref(), Some("Start Q W E"));
+    b.skill_order = skills(&[1, 2, 1, 3]);
+    assert_eq!(
+        skill_order_label(APHELIOS, &b).as_deref(),
+        Some("Points AD, AS, AD")
+    );
+    b.skill_order = skills(&[1, 4, 2]);
+    assert_eq!(skill_order_label(UDYR, &b).as_deref(), Some("Start Q R W"));
+}
+
+#[test]
+fn udyr_max_order_leaves_out_untaken_abilities() {
+    let mut b = build();
+    b.skill_order = skills(&[1, 4, 1, 4, 1, 4, 1, 4, 1, 4, 1, 4]);
+    assert_eq!(
+        skill_order_label(UDYR, &b).as_deref(),
+        Some("Start Q R Q, max Q > R")
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use rl_lcu::models::{
     ActionType, ChampSelectPlayer, ChampSelectSession, ItemSet, ItemSetBlock, ItemSetItem,
     ItemSets, NewPerkPage, PerkInventory, PerkPage,
 };
-use rl_stats::{Build, Role, RunePage};
+use rl_stats::{Build, Role, RunePage, Skill};
 
 use crate::settings::{FlashKey, Settings};
 
@@ -358,12 +358,99 @@ pub fn item_set_uid(champion_id: i64) -> String {
     format!("{ITEM_SET_UID_PREFIX}{champion_id}")
 }
 
+/// Champion key of Aphelios. His Q, W and E points buy stats instead of
+/// ranking abilities.
+pub const APHELIOS: i64 = 523;
+
+/// Champion key of Udyr. His R is a basic ability with six ranks, like Q, W
+/// and E.
+pub const UDYR: i64 = 77;
+
+/// Points an ability needs before the max order counts as known. Abilities
+/// have five ranks (six for Udyr, Aphelios and a few others), so a sample
+/// where nothing reached five points has no max order yet.
+const MAXED_POINTS: usize = 5;
+
+/// The skill order line of an item set: the skills of the first three
+/// levels and the max order, for example `"Start Q W E, max Q > E > W"`.
+///
+/// The max order is shown only when an ability reached five points in
+/// `build.skill_order`. R is left out of it, except for Udyr, whose four
+/// basic abilities are ranked by points taken, leaving out those with none.
+/// Aphelios' points name the stat they buy: Q is attack damage, W attack
+/// speed and E lethality (`"Points AD, AS, AD; max AD > AS > Lethality"`).
+/// `None` when the build has no skill order.
+pub fn skill_order_label(champion_id: i64, build: &Build) -> Option<String> {
+    let order = &build.skill_order;
+    if order.is_empty() {
+        return None;
+    }
+    let points = |skill: Skill| order.iter().filter(|&&s| s == skill).count();
+    let max: Vec<Skill> = if champion_id == UDYR {
+        max_by_points(order)
+    } else {
+        build.skill_max.to_vec()
+    };
+    let max_known = max.iter().any(|&s| points(s) >= MAXED_POINTS);
+    let first = order.iter().take(3).copied();
+    let (start, start_sep, name): (&str, &str, fn(Skill) -> &'static str) =
+        if champion_id == APHELIOS {
+            ("Points", ", ", aphelios_stat)
+        } else {
+            ("Start", " ", skill_letter)
+        };
+    let first: Vec<&str> = first.map(name).collect();
+    let mut label = format!("{start} {}", first.join(start_sep));
+    if max_known {
+        let max: Vec<&str> = max.into_iter().map(name).collect();
+        let sep = if champion_id == APHELIOS { ";" } else { "," };
+        label.push_str(&format!("{sep} max {}", max.join(" > ")));
+    }
+    Some(label)
+}
+
+fn skill_letter(skill: Skill) -> &'static str {
+    match skill {
+        Skill::Q => "Q",
+        Skill::W => "W",
+        Skill::E => "E",
+        Skill::R => "R",
+    }
+}
+
+/// The stat an Aphelios skill point buys.
+fn aphelios_stat(skill: Skill) -> &'static str {
+    match skill {
+        Skill::Q => "AD",
+        Skill::W => "AS",
+        Skill::E => "Lethality",
+        Skill::R => "R",
+    }
+}
+
+/// Q, W, E and R by points taken, most first, without those never taken.
+/// Ties go to the skill that got its last point earlier, which is the one
+/// maxed first.
+fn max_by_points(order: &[Skill]) -> Vec<Skill> {
+    let mut skills: Vec<(Skill, usize, usize)> = [Skill::Q, Skill::W, Skill::E, Skill::R]
+        .into_iter()
+        .filter_map(|skill| {
+            let last = order.iter().rposition(|&s| s == skill)?;
+            let points = order.iter().filter(|&&s| s == skill).count();
+            Some((skill, points, last))
+        })
+        .collect();
+    skills.sort_by_key(|&(_, points, last)| (std::cmp::Reverse(points), last));
+    skills.into_iter().map(|(skill, _, _)| skill).collect()
+}
+
 /// Builds the item set for a build: Starting items, Core build, Boots,
 /// Late items, Situational and Consumables blocks. An item appears in the
 /// first of the Core, Boots, Late and Situational blocks that lists it.
 /// Empty blocks are left out, and with static data, unknown items and items
-/// not sold on the map are dropped. `None` when the build has no items at
-/// all.
+/// not sold on the map are dropped. The first block's title ends with the
+/// [`skill_order_label`], since the shop shows nothing but block titles and
+/// items. `None` when the build has no items at all.
 pub fn build_item_set(
     champion_id: i64,
     title: &str,
@@ -415,7 +502,7 @@ pub fn build_item_set(
     }
     let consumables = counted(CONSUMABLES.into_iter().filter(|&i| usable(i)));
 
-    let blocks = [
+    let mut blocks: Vec<ItemSetBlock> = [
         ("Starting items", starting),
         ("Core build", counted(core.into_iter())),
         ("Boots", counted(boots.into_iter())),
@@ -431,6 +518,10 @@ pub fn build_item_set(
         ..ItemSetBlock::default()
     })
     .collect();
+    if let (Some(block), Some(skills)) = (blocks.first_mut(), skill_order_label(champion_id, build))
+    {
+        block.kind = format!("{} | {skills}", block.kind);
+    }
 
     let associated_maps = if map_id == SUMMONERS_RIFT || map_id == HOWLING_ABYSS {
         vec![map_id]

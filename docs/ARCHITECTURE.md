@@ -512,8 +512,13 @@ every caller and this document.
     champion, role, map, game mode, build, late items, settings, the parts to
     import, static data and the client's rune pages and inventory. Item set
     blocks: Starting items, Core build, Boots (when not in the core), Late
-    items, Situational, Consumables. `merge_item_sets` only replaces
-    Riftlight's own set for that champion (uid `riftlight-<id>`).
+    items, Situational, Consumables. The first block's title ends with
+    `skill_order_label`: the first three level-ups and the max order without
+    R, such as `Starting items | Start Q W E, max Q > E > W`. The max order
+    is left out until an ability reached five points in the build's order.
+    Udyr's max order includes R. Aphelios' points name the stat they buy (Q is AD, W is AS, E
+    is Lethality). `merge_item_sets` only replaces Riftlight's own set for
+    that champion (uid `riftlight-<id>`).
   - Rune page slot (`choose_page_slot`): reuse an editable Riftlight page;
     else create one if a slot is free; else overwrite the selected editable
     page only when `replace_selected_page_when_full` is on; else report "no
