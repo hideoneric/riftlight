@@ -288,11 +288,45 @@ fn os_to_string(s: &OsStr) -> String {
 /// arguments. If that yields nothing, tries lockfiles in the client's
 /// `--install-directory` and working directory, then [`default_lockfile_paths`].
 ///
+/// On Windows the process names come from a Toolhelp snapshot, which opens
+/// no process. Only `LeagueClientUx.exe` is then opened to read its command
+/// line, so the game and every other process stay untouched. Elsewhere
+/// every process's command line is read, because under Wine the client may
+/// only be known by its `argv[0]`.
+///
 /// This is blocking (it reads `/proc` or the OS process table); call it from
 /// `spawn_blocking` in async code.
 pub fn discover() -> Option<Credentials> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(windows)]
+    let pids = windows::client_pids();
+    #[cfg(windows)]
+    let to_read = ProcessesToUpdate::Some(&pids);
+    #[cfg(not(windows))]
+    let to_read = ProcessesToUpdate::All;
+    discover_in(to_read)
+}
 
+/// [`discover`], reading the command line of the processes in `to_read`
+/// only.
+fn discover_in(to_read: ProcessesToUpdate<'_>) -> Option<Credentials> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(creds) = read_processes(to_read, &mut candidates) {
+        return Some(creds);
+    }
+    candidates.extend(default_lockfile_paths());
+    read_first_lockfile(&candidates)
+}
+
+/// Reads the command line of the client among `to_read`. Returns its
+/// credentials, or adds the lockfile paths it points at to `candidates`.
+fn read_processes(
+    to_read: ProcessesToUpdate<'_>,
+    candidates: &mut Vec<PathBuf>,
+) -> Option<Credentials> {
+    if matches!(to_read, ProcessesToUpdate::Some([])) {
+        // No client process: skip setting up sysinfo.
+        return None;
+    }
     match System::new() {
         Ok(mut sys) => {
             // Threads are skipped. On Linux sysinfo lists each one like a
@@ -300,7 +334,7 @@ pub fn discover() -> Option<Credentials> {
             // no client is found) about four times slower. Threads share
             // their process's command line, so the process still matches.
             sys.refresh_processes_specifics(
-                ProcessesToUpdate::All,
+                to_read,
                 true,
                 ProcessRefreshKind::nothing()
                     .without_tasks()
@@ -344,9 +378,7 @@ pub fn discover() -> Option<Credentials> {
         }
         Err(e) => tracing::warn!(error = %e, "cannot list processes"),
     }
-
-    candidates.extend(default_lockfile_paths());
-    read_first_lockfile(&candidates)
+    None
 }
 
 /// Scans between two full rebuilds of a [`ProcessScanner`]'s name cache
@@ -356,17 +388,15 @@ pub const RESCAN_EVERY: u32 = 30;
 /// Finds a running League Client again and again, cheaply.
 ///
 /// The engine scans every two seconds while no client is connected, which
-/// is most of the time. [`discover`] reads the command line and working
-/// directory of every process, which costs about 14 ms of CPU per scan on
-/// a Windows desktop with 300 processes.
+/// is most of the time. A Toolhelp snapshot of all process names costs
+/// about 5 ms of CPU on a Windows desktop with 300 processes, and listing
+/// process ids costs about 0.02 ms.
 ///
-/// On Windows the scanner first lists process ids (about 0.02 ms) and
-/// looks up the executable name only of processes it has not seen before.
-/// A lookup that fails (the process is still starting, or cannot be
-/// opened) is not cached, so it is tried again on the next scan. Only when
-/// a name is `LeagueClientUx.exe` does it run [`discover`]. Without
-/// one it reads only the [`default_lockfile_paths`], which is all
-/// [`discover`] finds when the client's process cannot be opened either.
+/// So on Windows the scanner lists process ids on every scan, and takes a
+/// snapshot to learn names only when an id it has not seen shows up. Only
+/// when a name is `LeagueClientUx.exe` does it open that process, and no
+/// other, to read its command line. Without one it reads only the
+/// [`default_lockfile_paths`].
 ///
 /// Windows can give a dead process's id to a new process between two
 /// scans, and the cache would keep the old name. So that this cannot hide
@@ -389,59 +419,81 @@ impl ProcessScanner {
     /// `spawn_blocking` in async code.
     pub fn scan(&mut self) -> Option<Credentials> {
         #[cfg(windows)]
-        if !self.names.client_running() {
-            return read_first_lockfile(&default_lockfile_paths());
+        if let Some(pids) = self.names.client_pids() {
+            return discover_in(ProcessesToUpdate::Some(&pids));
         }
         discover()
     }
 }
 
-/// A cache of which process ids belong to the League Client, kept up to
-/// date with `EnumProcesses`.
+/// Finding the client's process ids on Windows without opening any
+/// process.
 #[cfg(windows)]
 mod windows {
     use std::collections::HashMap;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError};
-    use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    use sysinfo::Pid;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
     };
+    use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
 
     use super::{RESCAN_EVERY, is_client_exe};
 
+    /// Executable names of running processes, kept up to date with
+    /// `EnumProcesses` and refreshed from a Toolhelp snapshot when a new
+    /// process id appears.
     #[derive(Debug, Default)]
     pub(super) struct NameCache {
-        /// Process id to "is the League Client".
-        known: HashMap<u32, bool>,
+        /// Process id to executable file name.
+        names: HashMap<u32, String>,
         pids: Vec<u32>,
         scans: u32,
     }
 
     impl NameCache {
-        /// True when a running process is `LeagueClientUx.exe`.
-        pub(super) fn client_running(&mut self) -> bool {
+        /// The ids of running `LeagueClientUx.exe` processes, or `None`
+        /// when process ids cannot be listed.
+        pub(super) fn client_pids(&mut self) -> Option<Vec<Pid>> {
             if self.scans >= RESCAN_EVERY {
-                self.known.clear();
+                self.names.clear();
                 self.scans = 0;
             }
             self.scans += 1;
             if !list_pids(&mut self.pids) {
-                // Cannot list processes: let the full scan decide.
-                return true;
+                return None;
             }
             self.pids.sort_unstable();
             let pids = &self.pids;
-            self.known.retain(|pid, _| pids.binary_search(pid).is_ok());
-            for &pid in pids {
-                if !self.known.contains_key(&pid)
-                    && let Some(path) = image_path(pid)
-                {
-                    self.known.insert(pid, is_client_exe(&path));
-                }
+            self.names.retain(|pid, _| pids.binary_search(pid).is_ok());
+            if pids.iter().any(|pid| !self.names.contains_key(pid)) {
+                // A process that started after the snapshot stays unknown
+                // and triggers another snapshot on the next scan.
+                self.names.extend(running_processes());
             }
-            self.known.values().any(|&client| client)
+            Some(select_client_pids(
+                self.names.iter().map(|(pid, name)| (*pid, name.as_str())),
+            ))
         }
+    }
+
+    /// The ids of running `LeagueClientUx.exe` processes. Empty when there
+    /// is none or the process list cannot be read.
+    pub(super) fn client_pids() -> Vec<Pid> {
+        let processes = running_processes();
+        select_client_pids(processes.iter().map(|(pid, name)| (*pid, name.as_str())))
+    }
+
+    /// Picks the processes whose command line [`super::discover`] reads:
+    /// those whose executable is `LeagueClientUx.exe`, and no other.
+    fn select_client_pids<'a>(processes: impl IntoIterator<Item = (u32, &'a str)>) -> Vec<Pid> {
+        processes
+            .into_iter()
+            .filter(|(_, name)| is_client_exe(name))
+            .map(|(pid, _)| Pid::from_u32(pid))
+            .collect()
     }
 
     /// Fills `pids` with the ids of all running processes. False on failure.
@@ -467,32 +519,32 @@ mod windows {
         }
     }
 
-    /// The executable path of `pid`, or `None` when the process cannot be
-    /// opened (system processes, other users' processes).
-    fn image_path(pid: u32) -> Option<String> {
-        // SAFETY: plain Win32 calls. The handle is closed before return,
-        // and `len` tells the call how long `buf` is.
+    /// Id and executable file name of every running process, from a
+    /// Toolhelp snapshot. The snapshot opens no process handle.
+    fn running_processes() -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        // SAFETY: plain Win32 calls. `entry.dwSize` is set as the API
+        // requires, and the snapshot handle is closed before return.
         unsafe {
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if handle.is_null() {
-                return None;
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                tracing::debug!("cannot take a process snapshot");
+                return out;
             }
-            let mut buf = vec![0u16; 1024];
-            let path = loop {
-                let mut len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
-                if QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0 {
-                    break Some(String::from_utf16_lossy(&buf[..len as usize]));
-                }
-                // Long-path installs can exceed 1024 characters; Windows
-                // paths stop at 32,767.
-                if GetLastError() != ERROR_INSUFFICIENT_BUFFER || buf.len() >= 32_768 {
-                    break None;
-                }
-                buf.resize(buf.len() * 2, 0);
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
             };
-            CloseHandle(handle);
-            path
+            let mut ok = Process32FirstW(snapshot, &mut entry);
+            while ok != 0 {
+                let name = &entry.szExeFile;
+                let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+                out.push((entry.th32ProcessID, String::from_utf16_lossy(&name[..len])));
+                ok = Process32NextW(snapshot, &mut entry);
+            }
+            CloseHandle(snapshot);
         }
+        out
     }
 
     #[cfg(test)]
@@ -501,25 +553,43 @@ mod windows {
 
         #[test]
         fn lists_own_process() {
+            let own = std::process::id();
             let mut pids = Vec::new();
             assert!(list_pids(&mut pids));
-            assert!(pids.contains(&std::process::id()));
-        }
-
-        #[test]
-        fn reads_own_image_path() {
-            let path = image_path(std::process::id()).unwrap();
-            assert!(path.to_ascii_lowercase().ends_with(".exe"));
+            assert!(pids.contains(&own));
+            let processes = running_processes();
+            let (_, name) = processes.iter().find(|(pid, _)| *pid == own).unwrap();
+            assert!(name.to_ascii_lowercase().ends_with(".exe"));
         }
 
         #[test]
         fn cache_is_rebuilt() {
             let mut cache = NameCache::default();
             for _ in 0..=RESCAN_EVERY {
-                cache.client_running();
+                assert!(cache.client_pids().is_some());
             }
             assert_eq!(cache.scans, 1);
-            assert!(cache.known.contains_key(&std::process::id()));
+            assert!(cache.names.contains_key(&std::process::id()));
+        }
+
+        #[test]
+        fn reads_only_the_client() {
+            let processes = [
+                (4, "System"),
+                (100, "LeagueClient.exe"),
+                (200, "LeagueClientUx.exe"),
+                (201, "LeagueClientUxRender.exe"),
+                (300, "League of Legends.exe"),
+                (400, "RiotClientServices.exe"),
+                (500, "vgc.exe"),
+            ];
+            assert_eq!(select_client_pids(processes), [Pid::from_u32(200)]);
+        }
+
+        #[test]
+        fn no_client_reads_nothing() {
+            let processes = [(300, "League of Legends.exe"), (4, "System")];
+            assert!(select_client_pids(processes).is_empty());
         }
     }
 }
