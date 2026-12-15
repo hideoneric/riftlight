@@ -208,8 +208,8 @@ impl Render for LiveGamePage {
         match roster.mode {
             LiveMode::Arena => page()
                 .child(builds)
-                .child(lobby_damage(&roster))
-                .child(arena_cards(&roster, state, &self.state).mt(px(8.))),
+                .child(lobby_damage(&roster).mt(PAGE_GAP))
+                .child(arena_cards(&roster, state, &self.state).mt(CARDS_GAP)),
             _ => {
                 let ally = roster.local_team;
                 let enemy = if ally == 200 { 100 } else { 200 };
@@ -226,20 +226,36 @@ impl Render for LiveGamePage {
                             .flex()
                             .flex_col()
                             .gap(ROW_GAP)
-                            .mt(px(8.))
+                            .mt(CARDS_GAP)
                             .child(card_row(&roster, ally, state, &self.state))
                             .child(card_row(&roster, enemy, state, &self.state)),
                     )
-                    .child(builds)
+                    .child(builds.mt(PAGE_GAP))
             }
         }
         .into_any_element()
     }
 }
 
-/// The page column.
+/// Space between the sections of the page.
+const PAGE_GAP: Pixels = px(20.);
+/// Space above the player cards, 8px more than `PAGE_GAP`. The loading
+/// skeleton uses it too, so the cards do not move when the roster arrives.
+const CARDS_GAP: Pixels = px(28.);
+
+/// The page column. Sections after the first add `PAGE_GAP` as a top
+/// margin.
+///
+/// It is a block, not a flex column: when taffy measures a flex column at
+/// its narrowest width, it measures each child at that child's own
+/// narrowest width. The build panel then wraps its runes, items and skill
+/// order onto extra lines and comes out hundreds of pixels too tall. The
+/// player cards make the column's narrowest width equal to its real width,
+/// so taffy's cache handed that height to the real layout, and the panel
+/// ended far below its last row. A block lays its children out at its own
+/// width in both cases.
 fn page() -> Div {
-    div().flex().flex_col().gap(px(20.)).pb(theme::SPACE_6)
+    div().pb(theme::SPACE_6)
 }
 
 /// Skeletons at final size while the roster loads.
@@ -264,7 +280,7 @@ fn loading(mode: LiveMode) -> Div {
                 .flex()
                 .flex_col()
                 .gap(ROW_GAP)
-                .mt(px(8.))
+                .mt(CARDS_GAP)
                 .child(row())
                 .child(row()),
         )
