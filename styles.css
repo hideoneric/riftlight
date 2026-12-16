@@ -656,7 +656,13 @@ article time { font-size: 13px; }
   }
   #tour.expanding[open], #tour.expanding[open]::backdrop { transition: none; }
   #tour.expanding::backdrop { background: transparent; backdrop-filter: none; }
-  body:has(#tour.expanding[open]) :is(.site-header, .intro, .app-preview span) {
+  body:has(#tour.expanding[open]) main { background: #08090e; }
+  body:has(#tour.expanding[open]) .hero {
+    transform-origin: top;
+    transform: translateY(var(--tour-offset)) scaleY(var(--tour-scale));
+    animation: align-orbit .68s cubic-bezier(.22,.75,.2,1);
+  }
+  body:has(#tour.expanding[open]) :is(.site-header, .intro, .app-preview span, #features, #faq) {
     animation: fade-out .24s ease-out forwards;
   }
   body:has(#tour.expanding[open]) .app-preview picture { visibility: hidden; }
@@ -672,6 +678,9 @@ article time { font-size: 13px; }
   .tour-controls .previous:hover svg { translate: -2px 0; }
   .tour-controls .next:hover svg { translate: 2px 0; }
   .steps button::before { transition: background .2s, width .26s var(--ease-out); }
+}
+@keyframes align-orbit {
+  from { transform: none; }
 }
 @keyframes dim-orbit {
   from { opacity: 0; }

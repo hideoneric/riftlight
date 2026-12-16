@@ -172,11 +172,16 @@ function openTour(button) {
   const start = slides.findIndex(([file]) => file === button.dataset.tour)
   const expand = button === preview && preview.classList.contains('settled') && !motionPreference.matches
   const image = expand && preview.querySelector('img').getBoundingClientRect()
+  const bounds = expand && hero.getBoundingClientRect()
   const duration = expand ? 820 : 0
   showSlide(Math.max(0, start), duration)
   tour.classList.toggle('expanding', expand)
   tour.showModal()
   if (!expand) return
+
+  // Align the moving background with the full-screen tour without scrolling the page.
+  hero.style.setProperty('--tour-offset', `${-bounds.top}px`)
+  hero.style.setProperty('--tour-scale', tour.clientHeight / bounds.height)
 
   // Match the screenshot under the dialog, including the center crop on phones.
   const target = deck.getBoundingClientRect()
