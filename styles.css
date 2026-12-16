@@ -134,7 +134,7 @@ nav [aria-current]::after { scale: 1; }
   position: relative;
   isolation: isolate;
   container-type: size;
-  overflow: hidden;
+  overflow: clip;
   height: max(490px, 100svh);
   text-align: center;
   background: #08090e;
@@ -244,6 +244,7 @@ h1 {
 }
 .staged .app-preview { display: block; }
 .app-preview.settled { transform: none; }
+.app-preview picture { display: block; border-radius: inherit; }
 .app-preview img {
   width: 100%;
   height: auto;
@@ -645,6 +646,15 @@ article time { font-size: 13px; }
 .steps button:focus-visible { outline-offset: -2px; }
 
 @media (prefers-reduced-motion: no-preference) {
+  #tour.expanding[open] { background: radial-gradient(ellipse at 50% 30%, #08090e 18%, #08090ec4 46%, #08090e4d 82%); }
+  #tour.expanding[open], #tour.expanding[open]::backdrop { transition: none; }
+  #tour.expanding::backdrop { background: transparent; backdrop-filter: none; }
+  body:has(#tour.expanding[open]) :is(.site-header, .intro, .app-preview span) {
+    animation: fade-out .24s ease-out forwards;
+  }
+  body:has(#tour.expanding[open]) .app-preview picture { visibility: hidden; }
+  #tour.expanding[open] .tour-header,
+  #tour.expanding[open] .tour-controls { animation: enter .36s .4s var(--ease-out) backwards; }
   .tour-backdrop .orbit.still { animation: ambience 9s ease-in-out infinite alternate; }
   .tour-card {
     transition: transform .48s cubic-bezier(.22,.74,.18,1), opacity .32s, box-shadow .4s;
@@ -655,6 +665,9 @@ article time { font-size: 13px; }
   .tour-controls .previous:hover svg { translate: -2px 0; }
   .tour-controls .next:hover svg { translate: 2px 0; }
   .steps button::before { transition: background .2s, width .26s var(--ease-out); }
+}
+@keyframes fade-out {
+  to { opacity: 0; }
 }
 @keyframes ambience {
   from { transform: rotate(-5deg) scale(1.08); }

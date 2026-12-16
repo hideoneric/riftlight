@@ -7,9 +7,9 @@
     <meta name="description" content="Import runes and builds in champion select, track objectives in game, and review your matches with Riftlight for Windows and macOS.">
     <meta name="theme-color" content="#0e1015">
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=10">
-    <script defer src="motion.js?v=5"></script>
-    <script defer src="app.js?v=10"></script>
+    <link rel="stylesheet" href="styles.css?v=11">
+    <script defer src="motion.js?v=6"></script>
+    <script defer src="app.js?v=11"></script>
   </head>
   <body id="overview">
     <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -77,7 +77,10 @@
             </div>
           </div>
           <button class="app-preview" data-tour="champ_select" aria-label="Explore champion select in the app tour">
-            <img src="assets/tour/champ_select.webp" alt="Riftlight champion select" width="1600" height="1000">
+            <picture>
+              <source type="image/avif" srcset="assets/tour/champ_select.avif?v=2">
+              <img src="assets/tour/champ_select.webp?v=2" alt="Riftlight champion select" width="2240" height="1344">
+            </picture>
             <span><svg aria-hidden="true"><use href="#play"/></svg>Explore champion select</span>
           </button>
           <a class="explore" href="#features" aria-label="Explore features">

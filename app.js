@@ -104,14 +104,24 @@ const caption = tour.querySelector('.caption')
 let current = 0
 let progress
 
-function showSlide(index) {
+// A fast close, reopen or slide change should take over from the entrance immediately.
+function cancelExpansion() {
+  if (!tour.classList.contains('expanding')) return
+  for (const animation of tour.getAnimations({ subtree: true })) animation.cancel()
+  tour.classList.remove('expanding')
+  syncEffects()
+}
+
+function showSlide(index, delay = 0) {
+  cancelExpansion()
   const count = slides.length
   current = (index + count) % count
   const [, title, description] = slides[current]
   caption.querySelector('h2').textContent = title
   caption.querySelector('p').textContent = description
   if (!motionPreference.matches) {
-    caption.animate({ opacity: [0, 1], translate: ['0 8px', '0 0'] }, { duration: 280, easing: 'ease-out' })
+    caption.animate({ opacity: [0, 1], translate: ['0 8px', '0 0'] },
+      { duration: 280, delay: delay / 2, fill: 'backwards', easing: 'ease-out' })
   }
 
   slides.forEach((_, i) => {
@@ -130,7 +140,7 @@ function showSlide(index) {
   step.setAttribute('aria-current', 'step')
   progress = step.firstElementChild.animate(
     { transform: ['scaleX(0)', 'scaleX(1)'] },
-    { duration: 3200, fill: 'both' },
+    { duration: 3200, delay, fill: 'both' },
   )
   progress.onfinish = event => {
     if (tour.open && event.target === progress) showSlide(current + 1)
@@ -158,12 +168,51 @@ function createCards() {
   })
 }
 
+function openTour(button) {
+  const start = slides.findIndex(([file]) => file === button.dataset.tour)
+  const expand = button === preview && preview.classList.contains('settled') && !motionPreference.matches
+  const image = expand && preview.querySelector('img').getBoundingClientRect()
+  const duration = expand ? 820 : 0
+  showSlide(Math.max(0, start), duration)
+  tour.classList.toggle('expanding', expand)
+  tour.showModal()
+  if (!expand) return
+
+  // Match the screenshot under the dialog, including the center crop on phones.
+  const target = deck.getBoundingClientRect()
+  const x = image.left + image.width / 2 - target.left - target.width / 2
+  const y = image.top + image.height / 2 - target.top - target.height / 2
+  const scale = Math.max(image.width / target.width, image.height / target.height)
+  const easing = 'cubic-bezier(.22,.75,.2,1)'
+  tour.animate({
+    clipPath: [
+      `inset(${image.top}px ${innerWidth - image.right}px ${innerHeight - image.bottom}px ${image.left}px round 14px)`,
+      'inset(0px 0px 0px 0px round 0px)',
+    ],
+  }, { duration: 620, easing })
+  const zoom = deck.animate([
+    { transform: `translate(${x}px, ${y}px) scale(${scale})`, easing: 'ease-out' },
+    { transform: `translate(${x * .5}px, ${y * .5}px) scale(${scale * 1.12})`, offset: .28, easing },
+    { transform: 'none' },
+  ], duration)
+  zoom.onfinish = () => {
+    tour.classList.remove('expanding')
+    syncEffects()
+  }
+  for (const card of deck.querySelectorAll('.tour-card:enabled')) {
+    card.animate([{ offset: 0, transform: 'translate(0, 0) scale(.5)', opacity: 0 }],
+      { duration: 510, delay: 310, easing, fill: 'backwards' })
+  }
+}
+
 for (const button of document.querySelectorAll('[data-tour]')) {
   button.addEventListener('click', () => {
     if (!deck.childElementCount) createCards()
-    const start = slides.findIndex(([file]) => file === button.dataset.tour)
-    tour.showModal()
-    showSlide(Math.max(0, start))
+    if (button.dataset.tour === 'play' && travel > 0 && !motionPreference.matches) {
+      scrollToTour(() => openTour(preview))
+    } else {
+      openTour(button)
+    }
   })
 }
 
@@ -196,4 +245,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) progress.pause()
   else progress.play()
 })
-tour.addEventListener('close', () => progress.cancel())
+tour.addEventListener('close', () => {
+  progress.cancel()
+  cancelExpansion()
+})

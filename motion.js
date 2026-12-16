@@ -188,6 +188,35 @@ function draw(now) {
   paint(elapsed, panX, panY, scrollProgress)
 }
 
+// Drive the same pinned reveal as a manual scroll, with time to see the app rotate into place.
+function scrollToTour(onArrival) {
+  const start = scrollY
+  const duration = 1450 * (1 - scrollProgress)
+  const controller = new AbortController()
+  const { signal } = controller
+  const cancel = () => controller.abort()
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+    window.addEventListener(type, cancel, { signal, passive: true })
+  }
+  motionPreference.addEventListener('change', cancel, { signal })
+
+  const begin = performance.now()
+  function advance(now) {
+    if (signal.aborted) return
+    const t = Math.max(0, Math.min(1, (now - begin) / duration))
+    const fraction = t * t * (3 - 2 * t)
+    window.scrollTo({ top: start + (travel - start) * fraction, behavior: 'instant' })
+    if (t < 1) {
+      requestAnimationFrame(advance)
+      return
+    }
+    controller.abort()
+    preview.focus({ preventScroll: true })
+    onArrival()
+  }
+  requestAnimationFrame(advance)
+}
+
 explore.addEventListener('click', event => {
   if (!travel || event.ctrlKey || event.metaKey || event.shiftKey) return
   event.preventDefault()
@@ -226,7 +255,8 @@ const visible = new Set()
 function syncEffects() {
   const dialog = document.querySelector('dialog[open]')
   const inTour = dialog === tourDialog
-  const host = inTour ? tourBackdrop : hero
+  // Keep the orbit visible outside the opening window until it covers the viewport.
+  const host = inTour && !tourDialog.classList.contains('expanding') ? tourBackdrop : hero
   if (canvas.parentElement !== host) {
     host.prepend(canvas)
     resize()
