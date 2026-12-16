@@ -7,7 +7,7 @@
     <meta name="description" content="Import runes and builds in champion select, track objectives in game, and review your matches with Riftlight for Windows and macOS.">
     <meta name="theme-color" content="#0e1015">
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=6">
+    <link rel="stylesheet" href="styles.css?v=7">
     <script defer src="motion.js?v=4"></script>
     <script defer src="app.js?v=6"></script>
   </head>
@@ -27,6 +27,7 @@
       </symbol>
       <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
       <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M3.5 12h17m-7-7 7 7-7 7"/></symbol>
       <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
       <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
     </svg>
@@ -281,10 +282,10 @@
         </div>
 
         <div class="tour-controls">
-          <div class="transport">
-            <button class="icon-button previous" aria-label="Previous screen" title="Previous screen (←)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+          <div class="transport" role="group" aria-label="Tour playback">
+            <button class="icon-button previous" aria-label="Previous screen" aria-keyshortcuts="ArrowLeft" title="Previous screen (←)"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
             <button class="icon-button playback" aria-label="Play tour"><svg aria-hidden="true"><use href="#play"/></svg></button>
-            <button class="icon-button next" aria-label="Next screen" title="Next screen (→)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+            <button class="icon-button next" aria-label="Next screen" aria-keyshortcuts="ArrowRight" title="Next screen (→)"><svg aria-hidden="true"><use href="#arrow"/></svg></button>
           </div>
           <div class="steps" role="group" aria-label="Tour screens"></div>
         </div>
