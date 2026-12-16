@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 323 64" width="969" height="192">
+  <title>Riftlight Halo</title>
+  <g transform="scale(.64)">
+    <defs>
+      <linearGradient id="w4g0" x1="25%" y1="0%" x2="65%" y2="100%">
+        <stop offset="0%" stop-color="#FF5559"/>
+        <stop offset="50%" stop-color="#FF123E"/>
+        <stop offset="100%" stop-color="#EC0034"/>
+      </linearGradient>
+      <linearGradient id="w4g1" x1="25%" y1="0%" x2="65%" y2="100%">
+        <stop offset="0%" stop-color="#FF2140"/>
+        <stop offset="50%" stop-color="#E60035"/>
+        <stop offset="100%" stop-color="#AE002B"/>
+      </linearGradient>
+      <linearGradient id="w4g2" x1="25%" y1="0%" x2="65%" y2="100%">
+        <stop offset="0%" stop-color="#FF8771"/>
+        <stop offset="50%" stop-color="#FF384C"/>
+        <stop offset="100%" stop-color="#FF0033"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#w4g0)" fill-rule="evenodd" d="M15 49 25 9H62Q79 9 82 22 77 28 70 32 59 31 58 15 50 28 29 34 46 34 47 45 26 53 15 49Z"/>
+    <path fill="url(#w4g1)" fill-rule="evenodd" d="M11 69Q25 72 43 66L35 90H5Z M51 63Q70 56 82 46 79 54 72 60L90 90H62Z"/>
+    <path fill="url(#w4g2)" fill-rule="evenodd" d="M20 24C-28 91 117 32 84 6 132 28 20 85 5 59 0 52 5 38 20 24Z"/>
+  </g>
+  <g transform="translate(75 16)">
+    <g fill="#F3F4F6" transform="skewX(-10)">
+      <path transform="translate(6 0)" d="M0 0H22L28 6V16L22 21 30 32H20L10 15H19V7.5H8.5V32H0Z"/>
+      <path transform="translate(38 0)" d="M0 0H9V32H0Z"/>
+      <path transform="translate(51 0)" d="M0 0H26V8H9V13H23L21 20H9V32H0Z"/>
+      <path transform="translate(80 0)" d="M0 0H28V8H18.5V32H9.5V8H0Z"/>
+      <path transform="translate(111.5 0)" d="M0 0H9V24H24L22 32H0Z"/>
+      <path transform="translate(139 0)" d="M0 0H9V32H0Z"/>
+      <path transform="translate(152 0)" d="M29 0 27 8H9V24.5H20.5V20H15V13H29V32H6L0 26V6L6 0Z"/>
+      <path transform="translate(185 0)" d="M0 0H9V12H21V0H30V32H21V20H9V32H0Z"/>
+      <path transform="translate(218.5 0)" d="M0 0H28L26 8H18.5V32H9.5V8H0Z"/>
+    </g>
+  </g>
+</svg>

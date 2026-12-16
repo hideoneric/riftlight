@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="32 -1 227 35">
+  <title>Riftlight</title>
+  <defs>
+    <linearGradient id="silver" x2="0" y2="1">
+      <stop stop-color="#f6f7ff"/>
+      <stop offset=".35" stop-color="#fff"/>
+      <stop offset=".72" stop-color="#e5e3eb"/>
+      <stop offset=".94" stop-color="#c8c0cc"/>
+      <stop offset="1" stop-color="#fff2f1"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".55" stop-color="#ece2ed"/>
+      <stop offset="1" stop-color="#aa797d"/>
+    </linearGradient>
+    <g id="letters" transform="skewX(-10)">
+    <path transform="translate(39.35 0)" d="M0 0H9V32H0Z"/>
+    <path transform="translate(53.7 0)" d="M0 0H26V8H9V13H23L21 20H9V32H0Z"/>
+    <path transform="translate(84.05 0)" d="M0 0H28V8H18.5V32H9.5V8H0Z"/>
+    <path transform="translate(116.9 0)" d="M0 0H9V24H24L22 32H0Z"/>
+    <path transform="translate(145.75 0)" d="M0 0H9V32H0Z"/>
+    <path transform="translate(160.1 0)" d="M29 0 27 8H9V24.5H20.5V20H15V13H29V32H6L0 26V6L6 0Z"/>
+    <path transform="translate(194.45 0)" d="M0 0H9V12H21V0H30V32H21V20H9V32H0Z"/>
+    <path transform="translate(229.3 0)" d="M0 0H28L26 8H18.5V32H9.5V8H0Z"/>
+    </g>
+  </defs>
+  <use href="#letters" y=".65" fill="#79505a"/>
+  <use href="#letters" fill="url(#silver)" stroke="url(#rim)" stroke-width=".28"/>
+</svg>

@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Riftlight | League of Legends companion</title>
+    <meta name="description" content="Import runes and builds in champion select, track objectives in game, and review your matches with Riftlight for Windows and macOS.">
+    <meta name="theme-color" content="#0e1015">
+    <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="styles.css?v=5">
+    <script defer src="motion.js?v=4"></script>
+    <script defer src="app.js?v=4"></script>
+  </head>
+  <body id="overview">
+    <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+      <symbol id="windows" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M1 1h10.35v10.35H1zm11.65 0H23v10.35H12.65zM1 12.65h10.35V23H1zm11.65 0H23V23H12.65z"/>
+      </symbol>
+      <symbol id="apple" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M17.07 12.54c-.03-2.85 2.33-4.24 2.44-4.31-1.34-1.94-3.41-2.21-4.13-2.24-1.74-.18-3.42 1.04-4.31 1.04-.9 0-2.26-1.02-3.74-.99-1.91.03-3.67 1.11-4.65 2.81-1.99 3.45-.51 8.53 1.4 11.32.95 1.36 2.06 2.89 3.53 2.83 1.43-.06 1.97-.91 3.7-.91 1.72 0 2.21.91 3.71.88 1.53-.02 2.5-1.38 3.41-2.75 1.1-1.56 1.53-3.11 1.55-3.18-.04-.01-2.88-1.1-2.91-4.5ZM14.26 4.16C15.05 3.2 15.58 1.9 15.44.57c-1.14.05-2.57.8-3.39 1.73-.73.83-1.38 2.19-1.21 3.47 1.29.1 2.61-.64 3.42-1.61Z"/>
+      </symbol>
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+      </symbol>
+      <symbol id="play" viewBox="0 0 24 24">
+        <path fill="currentColor" stroke="none" d="M6 4.5a1.5 1.5 0 0 1 2.28-1.28l12.1 7.5a1.5 1.5 0 0 1 0 2.56l-12.1 7.5A1.5 1.5 0 0 1 6 19.5Z"/>
+      </symbol>
+      <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+      <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    </svg>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a href="#overview" aria-label="Riftlight home"><img class="brand" src="assets/logo.svg" alt="Riftlight"></a>
+        <nav id="navigation" aria-label="Main">
+          <a href="#overview" aria-current="location">Overview</a>
+          <a href="#features">Features</a>
+          <button data-open="changelog">Changelog</button>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <button class="button header-download" data-open="downloads">
+          <svg aria-hidden="true"><use href="#download"/></svg>Download
+        </button>
+        <button class="icon-button menu-button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="navigation">
+          <svg aria-hidden="true"><use href="#menu"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <section class="overview" aria-labelledby="headline">
+        <div class="hero">
+          <canvas class="orbit" aria-hidden="true"></canvas>
+          <div class="intro">
+            <h1 id="headline" aria-label="Riftlight">
+              <img class="initial" src="assets/logo.svg" alt="">
+              <img class="lettering" src="assets/lettering.svg" alt="">
+            </h1>
+          </div>
+          <div class="pitch">
+            <p>Builds and overlays for League&nbsp;of&nbsp;Legends</p>
+            <div class="hero-actions">
+              <button class="button primary" data-open="downloads" data-platform="windows">
+                <svg aria-hidden="true"><use href="#windows"/></svg>Download for Windows
+              </button>
+              <button class="button secondary" data-tour="play">
+                <svg aria-hidden="true"><use href="#play"/></svg>Watch tour
+              </button>
+            </div>
+            <div class="availability">
+              <button data-open="downloads" data-platform="mac">
+                <svg aria-hidden="true"><use href="#apple"/></svg>Also available for macOS
+              </button>
+              <button data-open="changelog" aria-label="What's new in version 0.1.6">v0.1.6</button>
+            </div>
+          </div>
+          <button class="app-preview" data-tour="champ_select" aria-label="Explore champion select in the app tour">
+            <img src="assets/tour/champ_select.webp" alt="Riftlight champion select" width="1600" height="1000">
+            <span><svg aria-hidden="true"><use href="#play"/></svg>Explore champion select</span>
+          </button>
+          <a class="explore" href="#features" aria-label="Explore features">
+            <svg aria-hidden="true" viewBox="0 0 42 36">
+              <path d="m3 13 18 11 18-11M10 24l11 7 11-7"/>
+              <path fill="currentColor" stroke="none" d="m21 2 4 7-4 7-4-7z"/>
+            </svg>
+          </a>
+        </div>
+      </section>
+
+      <section id="features" aria-label="Features">
+        <div class="wrap feature-row">
+          <button class="feature" data-tour="champ_select">
+            <span class="feature-art runes" aria-hidden="true">
+              <img src="https://ddragon.leagueoflegends.com/cdn/img/perk-images/Styles/Precision/PressTheAttack/PressTheAttack.png" alt="">
+              <img src="https://ddragon.leagueoflegends.com/cdn/img/perk-images/Styles/Domination/Electrocute/Electrocute.png" alt="">
+              <img src="https://ddragon.leagueoflegends.com/cdn/img/perk-images/Styles/Sorcery/ArcaneComet/ArcaneComet.png" alt="">
+            </span>
+            <span class="feature-title">Auto imports<svg aria-hidden="true"><use href="#chevron"/></svg></span>
+            <span class="feature-copy">Set your runes, items, and summoner spells as soon as you lock in.</span>
+          </button>
+          <button class="feature" data-tour="overlays">
+            <span class="feature-art timers" aria-hidden="true">
+              <img class="map" src="https://ddragon.leagueoflegends.com/cdn/16.24.1/img/map/map11.png" alt="">
+              <span class="dragon">1:42</span>
+              <span class="baron">3:15</span>
+            </span>
+            <span class="feature-title">Live overlays<svg aria-hidden="true"><use href="#chevron"/></svg></span>
+            <span class="feature-copy">Track objective timers, skill order, and farming pace while you play.</span>
+          </button>
+          <button class="feature" data-tour="match_detail">
+            <span class="feature-art rank" aria-hidden="true">
+              <svg viewBox="0 0 320 100">
+                <defs>
+                  <linearGradient id="area" x2="0" y2="1">
+                    <stop stop-color="#30D9D3" stop-opacity=".4"/>
+                    <stop offset="1" stop-color="#30D9D3" stop-opacity="0"/>
+                  </linearGradient>
+                  <path id="lp" pathLength="1" d="M0 81 31 66 59 71 88 47 114 55 160 42 204 48 235 28 259 36 288 14 320 6"/>
+                </defs>
+                <use href="#lp" fill="none" stroke="#30D9D3" stroke-width="2"/>
+                <use class="trace" href="#lp" fill="none" stroke="#c7fffc" stroke-width="3"/>
+                <path d="M0 81 31 66 59 71 88 47 114 55 160 42 204 48 235 28 259 36 288 14 320 6V100H0Z" fill="url(#area)"/>
+                <g fill="#78f8ed">
+                  <circle cx="59" cy="71" r="3"/><circle cx="88" cy="47" r="3"/>
+                  <circle cx="235" cy="28" r="3"/><circle cx="259" cy="36" r="3"/>
+                </g>
+              </svg>
+              <img src="https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-shared-components/global/default/diamond.png" alt="">
+            </span>
+            <span class="feature-title">Match analysis<svg aria-hidden="true"><use href="#chevron"/></svg></span>
+            <span class="feature-copy">Review each match, follow your LP gains, and see which champions you win with.</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="faq" class="wrap faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Frequently asked <br>questions</h2>
+        <div class="questions">
+          <details>
+            <summary>How do I get started?</summary>
+            <p><button data-open="downloads">Download Riftlight</button> for Windows or Intel Mac. Install the app, open the League client, and choose your region, imports, and overlays in Riftlight.</p>
+          </details>
+          <details>
+            <summary>What can I import in champion select?</summary>
+            <p>Riftlight can send a rune page, item set, and summoner spells to the League client. Turn each import on or off separately. Choose a build while hovering a champion or let Riftlight import on lock-in.</p>
+          </details>
+          <details>
+            <summary>How does Riftlight get live game data?</summary>
+            <p>Riftlight gets your roster from the League client. During a match, it uses Riot's Live Client Data API for events and player stats. It never reads game memory.</p>
+          </details>
+          <details>
+            <summary>Why can't I see the overlays?</summary>
+            <p>In League's video settings, switch to Borderless or Windowed mode. In Riftlight, open Overlays and turn on the ones you want to see.</p>
+          </details>
+          <details>
+            <summary>Do I need a Riot API key?</summary>
+            <p>You can import builds, look up champions, and use live timers without a key. Searching for another player by Riot ID requires your own Riot API key.</p>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <div class="footer-row">
+          <a href="#overview" aria-label="Riftlight home"><img class="brand" src="assets/riftlight.svg" alt="Riftlight"></a>
+          <button data-open="downloads">Download</button>
+          <button data-open="changelog">Changelog</button>
+          <a href="#faq">FAQ</a>
+          <a href="https://github.com/hideoneric/riftlight">GitHub</a>
+        </div>
+        <p>Riftlight is an independent project. Riot Games and Blitz.gg do not endorse or sponsor it. League of Legends and its artwork belong to Riot Games, Inc.</p>
+      </div>
+    </footer>
+
+    <dialog id="downloads" aria-labelledby="download-title">
+      <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
+      <h2 id="download-title">Download Riftlight</h2>
+      <p>Version 0.1.6</p>
+      <div class="platforms" role="group" aria-label="Platform">
+        <button data-platform="windows" aria-pressed="true"><svg aria-hidden="true"><use href="#windows"/></svg>Windows</button>
+        <button data-platform="mac" aria-pressed="false"><svg aria-hidden="true"><use href="#apple"/></svg>macOS</button>
+      </div>
+      <div id="windows-build">
+        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.6/Riftlight-0.1.6-setup.exe">
+          <svg aria-hidden="true"><use href="#download"/></svg>Download Windows installer
+        </a>
+        <p>Windows 10 or later, 64-bit. EXE, 11.8 MB. This installer is unsigned.</p>
+      </div>
+      <div id="mac-build" hidden>
+        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.6/Riftlight-macos-intel.zip">
+          <svg aria-hidden="true"><use href="#download"/></svg>Download for Intel Mac
+        </a>
+        <p>macOS 10.15 or later. ZIP, 14.8 MB. This build has no Apple Developer ID signature.</p>
+      </div>
+    </dialog>
+
+    <dialog id="changelog" aria-labelledby="changelog-title">
+      <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
+      <h2 id="changelog-title">Changelog</h2>
+      <article>
+        <h3>v0.1.6 <span>Latest</span></h3>
+        <time datetime="2026-12-15">December 15, 2026</time>
+        <p>The build panel in Live Game now fits its contents.</p>
+      </article>
+      <article>
+        <h3>v0.1.5</h3>
+        <time datetime="2026-12-15">December 15, 2026</time>
+        <p>Imported item sets now show the recommended skill order.</p>
+      </article>
+      <article>
+        <h3>v0.1.4</h3>
+        <time datetime="2026-12-15">December 15, 2026</time>
+        <p>Mouse wheel scrolling is smoother on high refresh rate displays.</p>
+      </article>
+      <article>
+        <h3>v0.1.3</h3>
+        <time datetime="2026-12-15">December 15, 2026</time>
+        <p>Riftlight skips hidden players in champion select. On Windows, it only opens the League client process during discovery.</p>
+      </article>
+      <article>
+        <h3>v0.1.2</h3>
+        <time datetime="2026-12-14">December 14, 2026</time>
+        <p>Switching pages now takes about one frame. Previously, some pages took up to two seconds to appear.</p>
+      </article>
+      <article>
+        <h3>v0.1.1</h3>
+        <time datetime="2026-12-14">December 14, 2026</time>
+        <p>Fixed window dragging and title bar buttons on Windows. The mouse wheel now scrolls like it does in a browser.</p>
+      </article>
+      <article>
+        <h3>v0.1.0</h3>
+        <time datetime="2026-12-14">December 14, 2026</time>
+        <p>The first release includes champion select, live game tools, and match analysis. It also adds a Windows installer, first-run setup, and update notices.</p>
+      </article>
+    </dialog>
+
+    <dialog id="tour" aria-labelledby="tour-title">
+      <div class="tour-header">
+        <h2 id="tour-title">App tour</h2>
+        <span>Demo data</span>
+        <button class="icon-button zoom" aria-label="Zoom screenshot" aria-pressed="false" title="Zoom screenshot">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="10.5" cy="10.5" r="7.5"/>
+            <path d="m16 16 5 5M7.5 10.5h6"/>
+            <path class="plus" d="M10.5 7.5v6"/>
+          </svg>
+        </button>
+        <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
+      </div>
+      <div class="screen-frame"><img class="screen" alt=""></div>
+      <div class="tour-controls">
+        <button class="icon-button previous" aria-label="Previous screen"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+        <button class="icon-button playback" aria-label="Play tour"><svg aria-hidden="true"><use href="#play"/></svg></button>
+        <button class="icon-button next" aria-label="Next screen"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+        <div class="steps" role="group" aria-label="Tour screens"></div>
+        <span class="counter"></span>
+      </div>
+      <div class="caption">
+        <h3></h3>
+        <p></p>
+      </div>
+    </dialog>
+  </body>
+</html>
