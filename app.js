@@ -184,12 +184,11 @@ function openTour(button) {
   const y = image.top + image.height / 2 - target.top - target.height / 2
   const scale = Math.max(image.width / target.width, image.height / target.height)
   const easing = 'cubic-bezier(.22,.75,.2,1)'
-  tour.animate({
-    clipPath: [
-      `inset(${image.top}px ${innerWidth - image.right}px ${innerHeight - image.bottom}px ${image.left}px round 14px)`,
-      'inset(0px 0px 0px 0px round 0px)',
-    ],
-  }, { duration: 620, easing })
+  // Widen the cropped phone screenshot without clipping its shadow or the backdrop.
+  const width = image.width / scale
+  if (width < target.width - 1) {
+    deck.children[current].animate({ width: [`${width}px`, '100%'] }, { duration: 620, easing })
+  }
   const zoom = deck.animate([
     { transform: `translate(${x}px, ${y}px) scale(${scale})`, easing: 'ease-out' },
     { transform: `translate(${x * .5}px, ${y * .5}px) scale(${scale * 1.12})`, offset: .28, easing },

@@ -150,6 +150,8 @@ nav [aria-current]::after { scale: 1; }
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.orbit, .tour-backdrop {
   mask-image: linear-gradient(#0001, #0004 var(--header), black 25%, black 79%, #0003);
 }
 .orbit.still {
@@ -482,7 +484,6 @@ article time { font-size: 13px; }
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(#0005, black 18%, black 80%, #0007);
 }
 .tour-backdrop .orbit {
   z-index: 0;
@@ -585,6 +586,7 @@ article time { font-size: 13px; }
 }
 .tour-card:is([data-offset="1"], [data-offset="-1"]) img { opacity: .6; }
 .tour-card[data-offset="0"] {
+  margin-inline: auto;
   opacity: 1;
   z-index: 3;
   pointer-events: auto;
@@ -646,7 +648,12 @@ article time { font-size: 13px; }
 .steps button:focus-visible { outline-offset: -2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  #tour.expanding[open] { background: radial-gradient(ellipse at 50% 30%, #08090e 18%, #08090ec4 46%, #08090e4d 82%); }
+  #tour.expanding[open] { background: transparent; }
+  #tour.expanding[open] .tour-backdrop {
+    mask-image: none;
+    background: radial-gradient(ellipse at 50% 30%, #08090e 18%, #08090ec4 46%, #08090e4d 82%);
+    animation: dim-orbit .68s ease-in-out;
+  }
   #tour.expanding[open], #tour.expanding[open]::backdrop { transition: none; }
   #tour.expanding::backdrop { background: transparent; backdrop-filter: none; }
   body:has(#tour.expanding[open]) :is(.site-header, .intro, .app-preview span) {
@@ -665,6 +672,9 @@ article time { font-size: 13px; }
   .tour-controls .previous:hover svg { translate: -2px 0; }
   .tour-controls .next:hover svg { translate: 2px 0; }
   .steps button::before { transition: background .2s, width .26s var(--ease-out); }
+}
+@keyframes dim-orbit {
+  from { opacity: 0; }
 }
 @keyframes fade-out {
   to { opacity: 0; }
