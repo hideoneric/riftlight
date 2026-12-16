@@ -108,7 +108,7 @@ function showSlide(index) {
   const count = slides.length
   current = (index + count) % count
   const [, title, description] = slides[current]
-  caption.querySelector('h3').textContent = title
+  caption.querySelector('h2').textContent = title
   caption.querySelector('p').textContent = description
   if (!motionPreference.matches) {
     caption.animate({ opacity: [0, 1], translate: ['0 8px', '0 0'] }, { duration: 280, easing: 'ease-out' })
@@ -167,6 +167,7 @@ for (const button of document.querySelectorAll('[data-tour]')) {
   })
 }
 
+tour.querySelector('.tour-header a').addEventListener('click', () => tour.close())
 tour.querySelector('.previous').addEventListener('click', () => showSlide(current - 1))
 tour.querySelector('.next').addEventListener('click', () => showSlide(current + 1))
 tour.addEventListener('keydown', event => {

@@ -502,18 +502,9 @@ article time { font-size: 13px; }
 .tour-header {
   width: min(90%, 1680px);
   margin: auto;
-  gap: 20px;
 }
+.tour-header a { display: flex; align-items: center; min-height: 44px; }
 .tour-header img { width: clamp(130px, 11vw, 176px); }
-.tour-header h2 {
-  font-size: 15px;
-  font-weight: 560;
-  letter-spacing: -.025em;
-  color: #c9c8ce;
-  padding: 0 0 0 20px;
-  border-left: 1px solid #ffffff3d;
-  line-height: 1.4;
-}
 .tour-header .close { position: static; color: #eee; margin: 0 -8px 0 auto; }
 .tour-header .close svg { width: 24px; height: 24px; }
 
@@ -531,7 +522,8 @@ article time { font-size: 13px; }
   width: 92%;
   margin-bottom: clamp(20px, 5cqh, 54px);
 }
-.caption h3 {
+.caption h2 {
+  padding: 0;
   font-size: clamp(32px, min(5.2cqw, 8.6cqh), 86px);
   letter-spacing: -.065em;
   line-height: 1.04;
@@ -672,15 +664,13 @@ article time { font-size: 13px; }
   .deck { width: min(67cqw, 91cqh); margin-bottom: 12cqw; }
   .tour-card:is([data-offset="1"], [data-offset="-1"]) { --shift: 31%; --drop: 29%; }
   .tour-card:is([data-offset="2"], [data-offset="-2"]) { --shift: 48%; --drop: 46%; }
-  .caption h3 { font-size: clamp(29px, 6.8cqw, 64px); }
+  .caption h2 { font-size: clamp(29px, 6.8cqw, 64px); }
   .caption p { font-size: clamp(15px, 2.2vw, 20px); }
 }
 @media (max-aspect-ratio: 4/5) {
-  .tour-header { gap: 12px; }
-  .tour-header h2 { font-size: 14px; padding-left: 12px; }
   .tour-header img { width: 112px; }
   .caption { margin-bottom: 6cqh; }
-  .caption h3 { font-size: clamp(28px, min(9.5cqw, 8cqh), 60px); }
+  .caption h2 { font-size: clamp(28px, min(9.5cqw, 8cqh), 60px); }
   .caption p { width: min(94%, 38ch); min-height: 2.8em; font-size: clamp(14px, 4vw, 19px); }
   .deck { width: min(82cqw, 70cqh); margin-bottom: min(24cqw, 20cqh); }
   .tour-card:is([data-offset="1"], [data-offset="-1"]) { --shift: 28%; --drop: 46%; --scale: .59; }
@@ -689,17 +679,16 @@ article time { font-size: 13px; }
 @media (max-height: 570px) and (max-aspect-ratio: 5/4) {
   .tour-body { padding-bottom: 2dvh; }
   .caption { margin-bottom: 4cqh; }
-  .caption h3 { font-size: clamp(24px, 7cqh, 32px); }
+  .caption h2 { font-size: clamp(24px, 7cqh, 32px); }
   .caption p { min-height: 2.8em; font-size: 14px; margin-top: .4em; }
 }
 @media (max-height: 570px) and (min-aspect-ratio: 5/4) {
   .theater { grid-template-rows: 0 1fr; }
   .tour-header { align-self: start; margin-top: 8px; position: relative; z-index: 2; }
   .tour-header img { width: 100px; }
-  .tour-header h2 { display: none; }
   .tour-body { padding-bottom: 0; }
   .caption { margin-bottom: 4cqh; }
-  .caption h3 { font-size: clamp(23px, 7cqh, 40px); }
+  .caption h2 { font-size: clamp(23px, 7cqh, 40px); }
   .caption p { font-size: 13px; margin-top: .3em; }
   .deck { width: min(53cqw, 86cqh); margin-bottom: 12cqh; }
   .tour-controls .icon-button { width: 42px; }

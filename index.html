@@ -7,9 +7,9 @@
     <meta name="description" content="Import runes and builds in champion select, track objectives in game, and review your matches with Riftlight for Windows and macOS.">
     <meta name="theme-color" content="#0e1015">
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=9">
+    <link rel="stylesheet" href="styles.css?v=10">
     <script defer src="motion.js?v=5"></script>
-    <script defer src="app.js?v=9"></script>
+    <script defer src="app.js?v=10"></script>
   </head>
   <body id="overview">
     <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -237,12 +237,11 @@
       </article>
     </dialog>
 
-    <dialog id="tour" aria-labelledby="tour-title">
+    <dialog id="tour" aria-label="Riftlight tour">
       <div class="tour-backdrop"></div>
       <div class="theater">
         <div class="tour-header">
-          <img src="assets/riftlight.svg" alt="Riftlight">
-          <h2 id="tour-title">App tour</h2>
+          <a href="#overview" aria-label="Riftlight home"><img src="assets/riftlight.svg" alt="Riftlight"></a>
           <button class="icon-button close" aria-label="Close tour" title="Close tour (Esc)" autofocus>
             <svg aria-hidden="true"><use href="#close"/></svg>
           </button>
@@ -250,7 +249,7 @@
 
         <div class="tour-body" role="region" aria-roledescription="carousel" aria-label="App screens">
           <div class="caption">
-            <h3></h3>
+            <h2></h2>
             <p></p>
           </div>
           <div class="deck"></div>
