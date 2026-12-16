@@ -144,8 +144,8 @@ function createCards() {
     card.tabIndex = -1
     card.setAttribute('aria-label', title)
     card.innerHTML = '<picture><source type="image/avif"><img alt="" draggable="false"></picture>'
-    card.querySelector('source').srcset = 'assets/tour/' + file + '.avif'
-    card.querySelector('img').src = 'assets/tour/' + file + '.webp'
+    card.querySelector('source').srcset = 'assets/tour/' + file + '.avif?v=2'
+    card.querySelector('img').src = 'assets/tour/' + file + '.webp?v=2'
     card.addEventListener('click', () => showSlide(index))
     deck.append(card)
 

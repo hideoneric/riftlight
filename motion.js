@@ -2,6 +2,8 @@ const motionPreference = matchMedia('(prefers-reduced-motion: reduce)')
 const overview = document.querySelector('.overview')
 const hero = overview.querySelector('.hero')
 const canvas = hero.querySelector('.orbit')
+const tourDialog = document.querySelector('#tour')
+const tourBackdrop = tourDialog.querySelector('.tour-backdrop')
 const pitch = hero.querySelector('.pitch')
 const preview = hero.querySelector('.app-preview')
 const explore = hero.querySelector('.explore')
@@ -137,12 +139,14 @@ let paint = motionPreference.matches ? null : makeOrbit()
 let elapsed = 0, lastFrame = 0, frameId, countdown
 let aimX = 0, aimY = 0, panX = 0, panY = 0
 let travel = 0, scrollProgress = 0
-hero.addEventListener('pointermove', event => {
-  if (event.pointerType !== 'mouse') return
-  aimX = event.clientX / innerWidth * 2 - 1
-  aimY = 1 - event.clientY / innerHeight * 2
-})
-hero.addEventListener('pointerleave', () => { aimX = aimY = 0 })
+for (const area of [hero, tourDialog]) {
+  area.addEventListener('pointermove', event => {
+    if (event.pointerType !== 'mouse') return
+    aimX = event.clientX / innerWidth * 2 - 1
+    aimY = 1 - event.clientY / innerHeight * 2
+  })
+  area.addEventListener('pointerleave', () => { aimX = aimY = 0 })
+}
 
 function ease(start, end) {
   const t = Math.max(0, Math.min(1, (scrollProgress - start) / (end - start)))
@@ -164,8 +168,8 @@ function resize() {
   overview.classList.toggle('staged', !motionPreference.matches)
   canvas.classList.toggle('still', !paint)
   explore.setAttribute('aria-label', motionPreference.matches ? 'Explore features' : 'Preview Riftlight')
-  const { clientWidth: w, clientHeight: h } = hero
-  travel = overview.offsetHeight - h
+  const { clientWidth: w, clientHeight: h } = canvas
+  travel = overview.offsetHeight - hero.clientHeight
   const scale = Math.min(devicePixelRatio, 1.5, Math.sqrt(2300000 / (w * h)))
   canvas.width = Math.round(w * scale)
   canvas.height = Math.round(h * scale)
@@ -217,11 +221,18 @@ function tick() {
   }
 }
 
-// Stop work offscreen, behind a dialog, and in hidden tabs.
+// Share one WebGL context and animation clock between the hero and the tour.
 const visible = new Set()
 function syncEffects() {
-  const enabled = !motionPreference.matches && !document.hidden && !document.querySelector('dialog[open]')
-  if (paint && enabled && visible.has(hero)) {
+  const dialog = document.querySelector('dialog[open]')
+  const inTour = dialog === tourDialog
+  const host = inTour ? tourBackdrop : hero
+  if (canvas.parentElement !== host) {
+    host.prepend(canvas)
+    resize()
+  }
+  const enabled = !motionPreference.matches && !document.hidden
+  if (paint && enabled && (inTour || (!dialog && visible.has(hero)))) {
     if (!frameId) {
       lastFrame = performance.now()
       frameId = requestAnimationFrame(draw)
@@ -230,7 +241,7 @@ function syncEffects() {
     cancelAnimationFrame(frameId)
     frameId = null
   }
-  if (enabled && visible.has(timers)) {
+  if (enabled && !dialog && visible.has(timers)) {
     countdown ??= setInterval(tick, 1000)
   } else {
     clearInterval(countdown)
@@ -256,7 +267,8 @@ const visibility = new IntersectionObserver(entries => {
 visibility.observe(hero)
 document.querySelectorAll('.feature-art').forEach(art => visibility.observe(art))
 document.addEventListener('visibilitychange', syncEffects)
-document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('toggle', syncEffects))
+const dialogs = new MutationObserver(syncEffects)
+document.querySelectorAll('dialog').forEach(dialog => dialogs.observe(dialog, { attributeFilter: ['open'] }))
 motionPreference.addEventListener('change', () => {
   if (!motionPreference.matches) paint ??= makeOrbit()
   resize()
