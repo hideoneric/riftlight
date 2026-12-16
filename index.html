@@ -7,9 +7,9 @@
     <meta name="description" content="Import runes and builds in champion select, track objectives in game, and review your matches with Riftlight for Windows and macOS.">
     <meta name="theme-color" content="#0e1015">
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="styles.css?v=5">
+    <link rel="stylesheet" href="styles.css?v=6">
     <script defer src="motion.js?v=4"></script>
-    <script defer src="app.js?v=4"></script>
+    <script defer src="app.js?v=6"></script>
   </head>
   <body id="overview">
     <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -238,29 +238,56 @@
     </dialog>
 
     <dialog id="tour" aria-labelledby="tour-title">
-      <div class="tour-header">
-        <h2 id="tour-title">App tour</h2>
-        <span>Demo data</span>
-        <button class="icon-button zoom" aria-label="Zoom screenshot" aria-pressed="false" title="Zoom screenshot">
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <circle cx="10.5" cy="10.5" r="7.5"/>
-            <path d="m16 16 5 5M7.5 10.5h6"/>
-            <path class="plus" d="M10.5 7.5v6"/>
-          </svg>
-        </button>
-        <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
-      </div>
-      <div class="screen-frame"><img class="screen" alt=""></div>
-      <div class="tour-controls">
-        <button class="icon-button previous" aria-label="Previous screen"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
-        <button class="icon-button playback" aria-label="Play tour"><svg aria-hidden="true"><use href="#play"/></svg></button>
-        <button class="icon-button next" aria-label="Next screen"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
-        <div class="steps" role="group" aria-label="Tour screens"></div>
-        <span class="counter"></span>
-      </div>
-      <div class="caption">
-        <h3></h3>
-        <p></p>
+      <div class="tour-backdrop"></div>
+      <div class="theater">
+        <div class="tour-header">
+          <img src="assets/riftlight.svg" alt="Riftlight">
+          <h2 id="tour-title">App tour</h2>
+          <span class="sample">Demo data</span>
+          <button class="zoom" aria-label="View full screenshot" aria-pressed="false" title="View full screenshot">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>
+              <use href="#chevron"/>
+            </svg>
+            <span>Full view</span>
+          </button>
+          <button class="icon-button close" aria-label="Close tour" title="Close tour (Esc)" autofocus>
+            <svg aria-hidden="true"><use href="#close"/></svg>
+          </button>
+        </div>
+
+        <div class="tour-scene">
+          <div class="caption">
+            <div class="counter" aria-hidden="true"></div>
+            <h3></h3>
+            <div class="points" role="group" aria-label="Explore this screen">
+              <button><strong></strong><span></span></button>
+              <button><strong></strong><span></span></button>
+            </div>
+          </div>
+          <div class="screen-frame" role="button" aria-label="View full screenshot" tabindex="0">
+            <div class="screen-crop">
+              <img class="screen" alt="" draggable="false">
+            </div>
+            <div class="detail" aria-hidden="true"><img alt="" draggable="false"></div>
+          </div>
+          <div class="zoom-hint">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="10.5" cy="10.5" r="7.5"/>
+              <path d="m16 16 5 5M7.5 10.5h6M10.5 7.5v6"/>
+            </svg>
+            Tap the screenshot to zoom in
+          </div>
+        </div>
+
+        <div class="tour-controls">
+          <div class="transport">
+            <button class="icon-button previous" aria-label="Previous screen" title="Previous screen (←)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+            <button class="icon-button playback" aria-label="Play tour"><svg aria-hidden="true"><use href="#play"/></svg></button>
+            <button class="icon-button next" aria-label="Next screen" title="Next screen (→)"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+          </div>
+          <div class="steps" role="group" aria-label="Tour screens"></div>
+        </div>
       </div>
     </dialog>
   </body>
