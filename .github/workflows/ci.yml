@@ -62,15 +62,23 @@ jobs:
 
       # CI never runs the app, so it skips optimization and debug info.
       # Builds take about 40% less time and the cache is smaller.
+      #
+      # rust-cache hashes the workspace's .cargo/config.toml into its cache
+      # key, so a change to these settings saves a new cache. The last line
+      # adds the root Cargo.toml (without its version), which rust-cache
+      # does not hash. After a feature change there, CI kept restoring a
+      # cache that no longer matched and rebuilt 55 crates on every run.
       - name: Use unoptimized builds without debug info
         shell: bash
         run: &fast-profile |
-          cat >> "${CARGO_HOME:-$HOME/.cargo}/config.toml" <<'EOF'
+          mkdir -p .cargo
+          cat >> .cargo/config.toml <<EOF
           [profile.dev]
           opt-level = 0
           debug = false
           [profile.dev.package."*"]
           opt-level = 0
+          # Root Cargo.toml: $(grep -v '^version' Cargo.toml | git hash-object --stdin)
           EOF
 
       - uses: Swatinem/rust-cache@v2
@@ -134,6 +142,10 @@ jobs:
           msrv=$(grep -m1 '^rust-version' Cargo.toml | cut -d'"' -f2)
           rustup toolchain install "$msrv" --profile minimal
           rustup default "$msrv"
+
+      - name: Use unoptimized builds without debug info
+        shell: bash
+        run: *fast-profile
 
       - uses: Swatinem/rust-cache@v2
 

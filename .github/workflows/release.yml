@@ -59,7 +59,21 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
+      # rust-cache does not hash the root Cargo.toml, where the release
+      # profile and the workspace's dependency features live. It does hash
+      # .cargo/config.toml, so a hash of the root Cargo.toml (without its
+      # version) goes there, and a change saves a new cache.
+      - name: Add the root Cargo.toml to the cache key
+        shell: bash
+        run: |
+          mkdir -p .cargo
+          echo "# Root Cargo.toml: $(grep -v '^version' Cargo.toml | git hash-object --stdin)" >> .cargo/config.toml
+
+      # Tag builds restore main's cache. A cache saved for a tag could not
+      # be restored by any later run, so only main saves.
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build
         run: cargo build --release --locked -p riftlight

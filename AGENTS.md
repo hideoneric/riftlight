@@ -72,6 +72,7 @@ vendor/xattr/           patched gpui dependency (see below)
 vendor/gpui/            gpui 0.2.2 with a Windows idle CPU fix, wheel scrolling and a text cache fix (see below)
 docs/                   ARCHITECTURE, UI_REFERENCE, FEATURES, DATA_SOURCES, images/
 installer/riftlight.iss Inno Setup script for the Windows installer
+scripts/ci-timings.sh   median job and wall times of recent Actions runs (needs gh)
 .github/workflows/      ci.yml; release.yml (installer on main, release on v* tags);
                         macos-build.yml (run by hand or by release.yml)
 ```
