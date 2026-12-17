@@ -131,8 +131,8 @@ reads events and player stats through Riot's Live Client Data API on
 
 <img src="docs/images/readme/act-3.svg" width="100%" alt="Act III, after the game. An animation draws an LP history line, lights up ten match results and shows plus 96 LP.">
 
-- Live Game shows the post-game summary when the client sends the results.
-  The Match Details button appears once the game enters your history.
+- Live Game shows the post-game summary when the client sends the results,
+  then the full match details once the game enters your history.
 - Your profile shows ranks, LP history, recent matches and your champion pool.
 - Match Details includes performance analysis, a scoreboard and stats.
   Timeline data powers the graphs and estimated win probability. Arena and

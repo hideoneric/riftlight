@@ -172,8 +172,8 @@ window shows, since nothing can be clicked in a scripted run:
   button.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
-- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens (see
-  `demo/profile.rs`).
+- `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens, and the
+  game `post_game` shows as match details (see `demo/profile.rs`).
 - `RIFTLIGHT_DEMO_PARTS`: `loading`, `error` or `empty` states of the
   champion page (see `demo/champion.rs`).
 

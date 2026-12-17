@@ -74,7 +74,9 @@ const LIST_WIDTH: Pixels = px(328.);
 const SIDE_WIDTH: Pixels = px(220.);
 /// Width and height of a skill grid cell.
 const CELL_W: Pixels = px(20.);
-const CELL_H: Pixels = px(18.);
+const CELL_H: Pixels = px(20.);
+/// Gap between skill grid cells.
+const CELL_GAP: Pixels = px(2.);
 
 /// Click handler that gets an option's index.
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -96,13 +98,16 @@ pub struct BuildExtras {
     pub spells: Vec<([i64; 2], f64, u64)>,
     /// Win rate and games of the skill order.
     pub skill_sample: Option<(f64, u64)>,
-    /// Q, W, E and R icons of the champion, for the skill order.
-    pub ability_icons: Option<[Option<PathBuf>; 4]>,
+    /// Ability and passive icons of the champion, for the skill order.
+    pub ability_icons: Option<AbilityIcons>,
     /// Leave the runes out (ARAM Mayhem): items take the wide column and
     /// the spells the side column.
     pub no_runes: bool,
     /// Win rates of single runes and shards, shown in their tooltips.
     pub rune_stats: Option<RuneStats>,
+    /// Components bought for each completed item (Blitz.gg builds), for
+    /// the full build order. `None` for other sources.
+    pub item_orders: Option<HashMap<i64, Vec<i64>>>,
 }
 
 impl BuildExtras {
@@ -135,6 +140,7 @@ impl BuildExtras {
             skill_sample: (options.skill_order.games > 0)
                 .then(|| (options.skill_order.win_rate(), options.skill_order.games)),
             rune_stats: Some(options.runes.clone()),
+            item_orders: Some(options.item_orders.clone()),
             ..Self::default()
         }
     }
@@ -170,7 +176,13 @@ pub fn build_card_full(
                     .min_w(px(300.))
                     .gap(theme::SPACE_3)
                     .child(title("Items"))
-                    .child(item_groups(id_prefix, build, late_items, state)),
+                    .child(item_groups(
+                        id_prefix,
+                        build,
+                        late_items,
+                        extras.item_orders.as_ref(),
+                        state,
+                    )),
             )
             .child(
                 div()
@@ -217,7 +229,13 @@ pub fn build_card_full(
                     .child(title("Summoner Spells"))
                     .child(spells)
                     .child(title("Items").mt(px(12.)))
-                    .child(item_groups(id_prefix, build, late_items, state)),
+                    .child(item_groups(
+                        id_prefix,
+                        build,
+                        late_items,
+                        extras.item_orders.as_ref(),
+                        state,
+                    )),
             )
     };
     let main = div()
@@ -1004,20 +1022,39 @@ pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> D
         )
 }
 
-/// Item groups: Starting Items, Build Order (core items, then boots),
-/// Completed Items (late items) and Situational Items. Each is a label and
-/// a wrap of 32px icons. Empty groups are left out.
-pub fn item_groups(id_prefix: &str, build: &Build, late_items: &[i64], state: &AppState) -> Div {
-    let order: Vec<i64> = build
+/// Item groups: Starting Items, Build Order, Completed Items and
+/// Situational Items. Each is a label and a wrap of 32px icons. Empty
+/// groups are left out.
+///
+/// With `item_orders` (Blitz.gg builds), Build Order is the full buy order
+/// of the website: the components bought for each core item, then the
+/// item (see [`build_order`]), and Completed Items are the core items,
+/// boots and late items. Without it, Build Order is the core items and
+/// boots and Completed Items the late items.
+pub fn item_groups(
+    id_prefix: &str,
+    build: &Build,
+    late_items: &[i64],
+    item_orders: Option<&HashMap<i64, Vec<i64>>>,
+    state: &AppState,
+) -> Div {
+    let core: Vec<i64> = build
         .core_items
         .iter()
         .copied()
-        .chain(build.boots)
+        .chain(build.boots.filter(|b| !build.core_items.contains(b)))
         .collect();
+    let (order, completed) = match item_orders {
+        Some(orders) => (
+            build_order(&core, orders, state),
+            core.iter().chain(late_items).copied().collect(),
+        ),
+        None => (core, late_items.to_vec()),
+    };
     let groups: [(&str, &str, &[i64]); 4] = [
         ("start", "Starting Items", &build.starting_items),
         ("core", "Build Order", &order),
-        ("late", "Completed Items", late_items),
+        ("late", "Completed Items", &completed),
         ("situational", "Situational Items", &build.situational_items),
     ];
     if groups.iter().all(|(_, _, ids)| ids.is_empty()) {
@@ -1031,6 +1068,25 @@ pub fn item_groups(id_prefix: &str, build: &Build, late_items: &[i64], state: &A
                 item_group(&format!("{id_prefix}-{part}"), label, ids, state)
             }),
     )
+}
+
+/// Each of `items` after the components bought for it: the most played
+/// order from `orders`, else the item's Data Dragon recipe.
+pub fn build_order(items: &[i64], orders: &HashMap<i64, Vec<i64>>, state: &AppState) -> Vec<i64> {
+    let data = state.static_data.as_deref();
+    let mut order = Vec::new();
+    for &item in items {
+        match orders.get(&item) {
+            Some(parts) => order.extend(parts),
+            None => {
+                if let Some(recipe) = data.and_then(|d| d.item(item)) {
+                    order.extend(&recipe.from);
+                }
+            }
+        }
+        order.push(item);
+    }
+    order
 }
 
 fn item_group(id_prefix: &str, label: &'static str, ids: &[i64], state: &AppState) -> Div {
@@ -1107,6 +1163,13 @@ fn skill_key(skill: Skill, size: Pixels) -> Div {
         .child(skill.as_char().to_string())
 }
 
+/// Icons of a champion's abilities: Q, W, E, R and the passive, in that
+/// order. Each is `None` until its file is on disk.
+pub type AbilityIcons = [Option<PathBuf>; 5];
+
+/// Index of the passive in [`AbilityIcons`].
+const PASSIVE: usize = 4;
+
 /// The footer: the "Ability Max Order" block (three 36px keys joined by
 /// chevrons) and, when the build has one, the level grid for levels 1 to
 /// 18 16px to its right. The build cards center it under the runes and
@@ -1116,24 +1179,23 @@ pub fn skill_order(build: &Build) -> Div {
 }
 
 /// [`skill_order`] with the order's win rate and games under the title, and
-/// the champion's ability icons (Q, W, E, R) instead of letter keys.
+/// the champion's ability icons instead of letter keys: framed in the key
+/// color with the letter in the corner for the max order, plain in the
+/// grid, like the reference.
 pub fn skill_order_with(
     build: &Build,
     sample: Option<(f64, u64)>,
-    icons: Option<&[Option<PathBuf>; 4]>,
+    icons: Option<&AbilityIcons>,
 ) -> Div {
-    let key = |skill: Skill, size: Pixels| -> AnyElement {
-        match icons {
-            Some(paths) => ability_key(skill, paths[skill_index(skill)].clone(), size),
-            None => skill_key(skill, size).into_any_element(),
-        }
-    };
     let mut max = div().flex().items_center().gap(theme::SPACE_2);
     for (i, &skill) in build.skill_max.iter().enumerate() {
         if i > 0 {
             max = max.child(icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_HINT));
         }
-        max = max.child(key(skill, px(36.)));
+        max = max.child(match icons {
+            Some(paths) => max_key(skill, paths[skill_index(skill)].clone(), px(36.)),
+            None => skill_key(skill, px(36.)).into_any_element(),
+        });
     }
     let max = div()
         .flex()
@@ -1147,7 +1209,7 @@ pub fn skill_order_with(
                     .flex()
                     .items_center()
                     .gap(theme::SPACE_2)
-                    .child(wr_chip(chip_percent(win_rate), wr_color(win_rate)))
+                    .child(list_wr_chip(win_rate))
                     .child(count_label(games)),
             )
         })
@@ -1156,11 +1218,11 @@ pub fn skill_order_with(
         .flex()
         .flex_wrap()
         .items_end()
-        .gap_x(theme::SPACE_4)
+        .gap_x(theme::SPACE_6)
         .gap_y(px(40.))
         .child(max)
         .when(!build.skill_order.is_empty(), |d| {
-            d.child(skill_grid_with(&build.skill_order, &key))
+            d.child(skill_grid(&build.skill_order, icons))
         })
 }
 
@@ -1201,19 +1263,61 @@ pub fn ability_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyEle
         .into_any_element()
 }
 
-/// The level grid alone: rows Q, W, E, R; one 20x18 cell per level with
-/// a 2px gap; the taken ability's cell shows its letter. Each row starts
-/// with the champion's ability icon, or a letter key without `icons`.
-pub fn skill_grid(order: &[Skill], icons: Option<&[Option<PathBuf>; 4]>) -> Div {
-    skill_grid_with(order, &|skill, size| match icons {
-        Some(paths) => ability_key(skill, paths[skill_index(skill)].clone(), size),
-        None => skill_key(skill, size).h(CELL_H).into_any_element(),
-    })
+/// A max order key: the ability icon in a 2px frame of its key color
+/// (dimmed) with the letter in a dark corner tab, like the reference.
+fn max_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyElement {
+    let color = key_color(skill);
+    let inner = size - px(4.);
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .p(px(2.))
+        .rounded(px(8.))
+        .bg(theme::mix(theme::SHADE10, color, 0.6))
+        .child(
+            div()
+                .size(inner)
+                .rounded(px(6.))
+                .overflow_hidden()
+                .child(item_icon(image, inner)),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(-1.))
+                .right(px(-1.))
+                .w(px(16.))
+                .h(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_tl(px(6.))
+                .rounded_br(px(8.))
+                .bg(theme::SHADE9)
+                .text_size(theme::META)
+                .font_weight(theme::BOLD)
+                .text_color(color)
+                .child(skill.as_char().to_string()),
+        )
+        .into_any_element()
 }
 
-/// [`skill_grid`] with `key` drawing each row's leading key.
-fn skill_grid_with(order: &[Skill], key: &dyn Fn(Skill, Pixels) -> AnyElement) -> Div {
+/// The level grid alone: a header row with the passive and levels 1 to 18,
+/// then rows Q, W, E and R; one 20x20 cell per level with a 2px gap, and
+/// the taken ability's cell shows its letter in the key color. Each row
+/// starts with the champion's ability icon, or a letter key without
+/// `icons`.
+pub fn skill_grid(order: &[Skill], icons: Option<&AbilityIcons>) -> Div {
     let levels = order.len().min(18);
+    let lead = |image: Option<PathBuf>| {
+        div()
+            .size(CELL_H)
+            .flex_none()
+            .rounded(px(3.))
+            .overflow_hidden()
+            .child(item_icon(image, CELL_H))
+    };
     let cell = |content: Option<(char, Rgba)>| {
         let base = div()
             .w(CELL_W)
@@ -1222,9 +1326,9 @@ fn skill_grid_with(order: &[Skill], key: &dyn Fn(Skill, Pixels) -> AnyElement) -
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(2.))
-            .bg(theme::RAISED)
-            .text_size(theme::CAPTION)
+            .rounded(px(3.))
+            .bg(theme::SHADE9)
+            .text_size(theme::META)
             .font_weight(theme::BOLD);
         match content {
             Some((letter, color)) => base.text_color(color).child(letter.to_string()),
@@ -1233,14 +1337,18 @@ fn skill_grid_with(order: &[Skill], key: &dyn Fn(Skill, Pixels) -> AnyElement) -
     };
     let header = div()
         .flex()
-        .gap(px(2.))
-        .child(div().w(CELL_W).flex_none())
+        .items_center()
+        .gap(CELL_GAP)
+        .child(match icons {
+            Some(paths) => lead(paths[PASSIVE].clone()),
+            None => div().w(CELL_W).flex_none(),
+        })
         .children((1..=levels).map(|level| {
             div()
                 .w(CELL_W)
                 .flex_none()
                 .text_center()
-                .text_size(theme::CAPTION)
+                .text_size(theme::META)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(level.to_string())
         }));
@@ -1248,19 +1356,16 @@ fn skill_grid_with(order: &[Skill], key: &dyn Fn(Skill, Pixels) -> AnyElement) -
         .flex()
         .flex_col()
         .flex_none()
-        .gap(px(2.))
+        .gap(CELL_GAP)
         .child(header)
         .children([Skill::Q, Skill::W, Skill::E, Skill::R].map(|skill| {
             div()
                 .flex()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .w(CELL_W)
-                        .h(CELL_H)
-                        .flex_none()
-                        .child(key(skill, CELL_H)),
-                )
+                .gap(CELL_GAP)
+                .child(match icons {
+                    Some(paths) => lead(paths[skill_index(skill)].clone()),
+                    None => skill_key(skill, CELL_H).w(CELL_W),
+                })
                 .children(order[..levels].iter().map(|&taken| {
                     cell((taken == skill).then(|| (skill.as_char(), key_color(skill))))
                 }))

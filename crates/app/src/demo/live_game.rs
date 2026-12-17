@@ -348,7 +348,19 @@ fn aram_players() -> Vec<RosterPlayer> {
     let team = |list: [(usize, i64, Option<RankView>, u8); 5], team: i64| {
         list.into_iter()
             .map(|(name, c, rank, party)| {
-                player(name, c, team, None, party, rank, 0, [c, 103, 222], None)
+                // Mastery levels spread from 1 to 37.
+                let mastery = (c * 7 + name as i64 * 3) % 37 + 1;
+                player(
+                    name,
+                    c,
+                    team,
+                    None,
+                    party,
+                    rank,
+                    mastery,
+                    [c, 103, 222],
+                    None,
+                )
             })
             .collect::<Vec<_>>()
     };
@@ -521,7 +533,10 @@ pub fn post_game() -> bool {
     std::env::var("RIFTLIGHT_PAGE").is_ok_and(|p| p == "post_game")
 }
 
-/// End of game stats of the demo game: the player's team won.
+/// End of game stats of the demo game: the player's team won. With
+/// `RIFTLIGHT_DEMO_MATCH`, the game is that match of the demo history, so
+/// the page shows its match details; without it, the game is not in the
+/// history and the page shows the client's summary.
 pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
     use rl_engine::lcu::models::{EogPlayer, EogStatsBlock, EogTeam};
     let team = |team_id: i64, won: bool, list: &[(i64, rl_engine::stats::Role, usize)]| EogTeam {
@@ -565,7 +580,7 @@ pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
             })
             .collect(),
     };
-    EogStatsBlock {
+    let eog = EogStatsBlock {
         game_id: 7_100_000_001,
         game_length: 1_847,
         game_mode: "CLASSIC".to_owned(),
@@ -573,5 +588,15 @@ pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
         ranked: true,
         teams: vec![team(100, true, &MY_TEAM), team(200, false, &THEIR_TEAM)],
         ..EogStatsBlock::default()
+    };
+    if std::env::var("RIFTLIGHT_DEMO_MATCH").is_err() {
+        return eog;
+    }
+    let game = super::profile::start_match();
+    EogStatsBlock {
+        game_id: game.game_id,
+        game_length: game.duration_secs,
+        game_mode: game.game_mode.clone(),
+        ..eog
     }
 }

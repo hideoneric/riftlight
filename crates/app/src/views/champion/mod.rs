@@ -231,7 +231,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Icons of Q, W, E and R from Data Dragon, when the detail is loaded.
-    fn ability_icons(&self) -> Option<[Option<std::path::PathBuf>; 4]> {
+    fn ability_icons(&self) -> Option<crate::views::build_widget::AbilityIcons> {
         let detail = self.detail?;
         let icon = |i: usize| {
             detail
@@ -239,7 +239,10 @@ impl<'a> Ctx<'a> {
                 .get(i)
                 .and_then(|s| self.state.image(ImageKind::Spell, &s.image.full))
         };
-        Some([icon(0), icon(1), icon(2), icon(3)])
+        let passive = self
+            .state
+            .image(ImageKind::Passive, &detail.passive.image.full);
+        Some([icon(0), icon(1), icon(2), icon(3), passive])
     }
 
     /// The rank filter label ("Emerald+") of the statistics.

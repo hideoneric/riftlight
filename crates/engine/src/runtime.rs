@@ -2482,22 +2482,31 @@ impl Actor {
         }
     }
 
-    /// Fetches recent games (LCU match history) and, with a Riot API key,
-    /// champion masteries of every visible player once per champ select.
+    /// Fetches recent games (LCU match history) and champion masteries
+    /// (LCU collections, else the Riot API with a key) of every visible
+    /// player once per champ select.
     fn request_insights(&mut self) {
         let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
             return;
         };
-        let puuids: Vec<String> = visible_puuids(session)
+        let players: Vec<(String, u64)> = visible_puuids(session)
             .filter(|p| !self.insight_requested.contains(*p))
-            .map(str::to_owned)
+            .map(|puuid| {
+                let summoner_id = session
+                    .my_team
+                    .iter()
+                    .chain(&session.their_team)
+                    .find(|p| p.puuid == puuid)
+                    .map_or(0, |p| p.summoner_id);
+                (puuid.to_owned(), summoner_id)
+            })
             .collect();
-        if puuids.is_empty() {
+        if players.is_empty() {
             return;
         }
         let client = client.clone();
         let riot = self.riot_api().ok();
-        for puuid in puuids {
+        for (puuid, summoner_id) in players {
             self.insight_requested.insert(puuid.clone());
             let client = client.clone();
             let riot = riot.clone();
@@ -2510,8 +2519,26 @@ impl Actor {
                         Vec::new()
                     }
                 };
-                let masteries = match &riot {
-                    Some(api) => match api.top_masteries_by_puuid(&puuid, 200).await {
+                let from_client = if summoner_id == 0 {
+                    None
+                } else {
+                    match client.champion_masteries(summoner_id).await {
+                        // An empty list falls back to the Riot API.
+                        Ok(list) if !list.is_empty() => Some(
+                            list.into_iter()
+                                .map(|m| (m.champion_id, m.champion_level))
+                                .collect(),
+                        ),
+                        Ok(_) => None,
+                        Err(e) => {
+                            tracing::debug!(error = %e, "champ select LCU masteries failed");
+                            None
+                        }
+                    }
+                };
+                let masteries = match (from_client, &riot) {
+                    (Some(masteries), _) => masteries,
+                    (None, Some(api)) => match api.top_masteries_by_puuid(&puuid, 200).await {
                         Ok(list) => list
                             .into_iter()
                             .map(|m| (m.champion_id, i64::from(m.champion_level)))
@@ -2521,7 +2548,7 @@ impl Actor {
                             Default::default()
                         }
                     },
-                    None => Default::default(),
+                    (None, None) => Default::default(),
                 };
                 let insight = Box::new(PlayerInsight { recent, masteries });
                 Self::send_internal(&tx, Internal::Insight { puuid, insight });

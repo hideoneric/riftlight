@@ -290,10 +290,13 @@ fn pro_rows(part: &ChampionPart, shards_from: Option<&RunePage>) -> Vec<Row> {
         .collect()
 }
 
-/// The groups after the pick's own builds: builds against the matchup,
-/// one-trick builds and pro builds. Only in draft queues with Blitz.gg as
-/// the build source, for the pick's champion and role and the build pool
-/// of the settings.
+/// The groups after the pick's own builds: builds against the matchup
+/// (draft queues only), one-trick builds and pro builds. Only in draft
+/// queues and ARAM with Blitz.gg as the build source, for the pick's
+/// champion and role and the build pool of the settings. ARAM has no
+/// roles, so its one-trick builds are those of the champion's most played
+/// role and its pro builds come from every role, like the reference. They
+/// are Summoner's Rift builds: the import skips spells the mode lacks.
 fn extra_sections(
     page: &ChampSelectPage,
     view: &ChampSelectView,
@@ -303,7 +306,8 @@ fn extra_sections(
     let Some(pick) = &view.my_pick else {
         return Vec::new();
     };
-    if view.mode != SelectMode::Classic || state.settings.build_source != BuildSource::Blitz {
+    let draft = view.mode == SelectMode::Classic;
+    if !(draft || view.mode.is_aram()) || state.settings.build_source != BuildSource::Blitz {
         return Vec::new();
     }
     let request = |key| PartRequest {
@@ -319,7 +323,7 @@ fn extra_sections(
         })
     };
     let mut sections = Vec::new();
-    if let Some(opponent) = page.matchup(view) {
+    if let Some(opponent) = page.matchup(view).filter(|_| draft) {
         let name = name_of(state, opponent);
         let group = Group::Matchup(opponent);
         let body = part_body(
@@ -548,7 +552,10 @@ fn variant_list(
     };
     let origin = defaults.first().map(|r| r.sourced.origin);
     let ranked_blitz = origin == Some(BuildOrigin::Blitz) && !view.mode.is_aram();
+    // ARAM builds get the reference's plain gray label, without wings.
+    let aram_blitz = origin == Some(BuildOrigin::Blitz) && view.mode.is_aram();
     let group_color = match origin {
+        _ if aram_blitz => theme::TEXT_LABEL,
         Some(BuildOrigin::Blitz) => theme::rank_colors(pool).text,
         _ => theme::ONLINE,
     };
@@ -591,11 +598,12 @@ fn variant_list(
         } else {
             ""
         };
+        // ARAM Mayhem builds show no runes, so their rows skip the keystone.
         let element = build_list_row(
             ("cs-build-row", i),
             r.name.clone(),
             &r.sourced.build,
-            true,
+            view.mode != SelectMode::AramMayhem,
             is_selected,
             state,
         )
@@ -639,7 +647,11 @@ fn variant_list(
         .flex()
         .flex_col()
         .pb(theme::SPACE_2)
-        .child(group_label(Some(wings), group, group_color));
+        .child(group_label(
+            (!aram_blitz).then_some(wings),
+            group,
+            group_color,
+        ));
     for r in defaults {
         list = list.child(row(r));
     }
@@ -883,7 +895,13 @@ fn build_columns(
                     .flex_1()
                     .gap(theme::SPACE_3)
                     .child(items)
-                    .child(item_groups(PREFIX, build, &sourced.late_items, state)),
+                    .child(item_groups(
+                        PREFIX,
+                        build,
+                        &sourced.late_items,
+                        extras.item_orders.as_ref(),
+                        state,
+                    )),
             )
             .child(
                 div()
@@ -941,7 +959,14 @@ fn build_columns(
                     .child(div().mt(theme::SPACE_3).child(spell_list()))
                     .child(items.mt(theme::SPACE_3 + theme::SPACE_2))
                     .child(
-                        item_groups(PREFIX, build, &sourced.late_items, state).mt(theme::SPACE_3),
+                        item_groups(
+                            PREFIX,
+                            build,
+                            &sourced.late_items,
+                            extras.item_orders.as_ref(),
+                            state,
+                        )
+                        .mt(theme::SPACE_3),
                     ),
             )
     };

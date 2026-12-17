@@ -14,8 +14,9 @@
 //! art behind the card, mastery level, the player's win rate, KDA and
 //! average K / D / A on the champion in recent games, and the champion's
 //! damage split (physical, magic, true). Premade groups get a DUO or TRIO
-//! badge. ARAM cards leave out mastery and the record; Arena cards are
-//! smaller (172x330, 6 per row).
+//! badge. ARAM cards leave out the record; Arena cards are smaller
+//! (172x330, 6 per row). On the Howling Abyss the build panel shows ARAM
+//! builds, and ARAM Mayhem leaves out the rune page, like the reference.
 //!
 //! Data: `state.live_roster` (rl_engine::live_game) and, for the build
 //! panel, `state.live_build` through `AppState::load_live_build`.
@@ -30,11 +31,15 @@ use gpui::{
     Rgba, SharedString, Stateful, Subscription, Window, anchored, div, linear_color_stop,
     linear_gradient, point, prelude::*, px,
 };
-use rl_engine::blitz::DamageShare;
+use rl_engine::blitz::{BuildFilter, DamageShare, Queue, RankFilter};
 use rl_engine::content::AugmentMode;
+use rl_engine::profile::queue;
 use rl_engine::settings::BuildSource;
 use rl_engine::stats::{Role, Skill};
-use rl_engine::{ArenaBuild, AugmentTier, LiveMode, LiveRoster, RosterPlayer, TieredItem};
+use rl_engine::{
+    ArenaBuild, AugmentTier, ChampionPart, LiveMode, LiveRoster, PartKey, PartRequest,
+    RosterPlayer, SourcedBuild, TieredItem,
+};
 
 use crate::assets::icons;
 use crate::components::{
@@ -42,12 +47,13 @@ use crate::components::{
     rank_crest, role_icon, role_name, skeleton, skeleton_rounded, tabular, tooltip, truncate_chars,
 };
 use crate::sized_image::sized_img;
-use crate::state::AppState;
+use crate::state::{AppState, PartState};
 use crate::theme;
 use crate::views::build_widget::{
     BuildExtras, build_list_row, item_groups, key_color, rune_page, skill_order_with,
 };
 use crate::views::champ_select::{open_champion_on_click, player_name};
+use crate::views::match_detail::MatchDetailPage;
 use crate::views::match_detail::hero::{augment_icon, augments_of};
 
 /// Card size on Summoner's Rift and ARAM.
@@ -93,6 +99,18 @@ type MenuOption = (
 
 const SORTS: [&str; 3] = ["Best", "Win Rate", "Common"];
 
+/// The build variants of the panel, or why there are none.
+enum Variants {
+    /// The request is on its way.
+    Loading,
+    /// No build: the reason.
+    Missing(String),
+    /// The ARAM build request failed: the reason and the request to retry.
+    Failed(String, PartRequest),
+    /// The variants, best first, and the patch of the data.
+    Ready(Vec<SourcedBuild>, Option<String>),
+}
+
 /// Which dropdown of the build panel is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -118,15 +136,20 @@ pub struct LiveGamePage {
     menu: Option<Menu>,
     /// Game id the selection belongs to; a new game resets it.
     game_id: u64,
+    /// The match details of the game that just ended, once it is in the
+    /// match history.
+    post_game: Entity<MatchDetailPage>,
 }
 
 impl LiveGamePage {
     /// Creates the page.
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
+        let post_game = cx.new(|cx| MatchDetailPage::embedded(state.clone(), cx));
         Self {
             state,
             _observe,
+            post_game,
             sort: 0,
             variant: 0,
             champion: None,
@@ -157,6 +180,26 @@ impl Render for LiveGamePage {
                 return loading(LiveMode::Classic).into_any_element();
             }
             None if state.end_of_game.is_some() => {
+                // Once the game is in the match history, show its match
+                // details, like the reference; until then the client's end
+                // of game stats.
+                if let Some((game, puuid)) = super::post_game::listed_game(state) {
+                    let shown = state
+                        .selected_match
+                        .game
+                        .as_ref()
+                        .is_some_and(|g| g.game_id == game.game_id)
+                        && state.selected_match.puuid == puuid;
+                    // A hidden copy (preload, page switch) must not change
+                    // the match the Match Details page shows.
+                    if !shown && !crate::components::drawing_hidden() {
+                        let entity = self.state.clone();
+                        cx.defer(move |cx| {
+                            entity.update(cx, |s, cx| s.show_match(&game, &puuid, cx));
+                        });
+                    }
+                    return page().child(self.post_game.clone()).into_any_element();
+                }
                 let eog = state.end_of_game.as_deref().cloned();
                 return page()
                     .children(eog.map(|eog| super::post_game::summary(&eog, state, &self.state)))
@@ -190,7 +233,9 @@ impl Render for LiveGamePage {
         let me = roster.me().cloned();
         let champion = self.champion.or(me.as_ref().map(|p| p.champion_id));
         let role = self.role.or(me.as_ref().and_then(|p| p.position));
-        if let Some(champion) = champion {
+        let aram_blitz =
+            roster.mode == LiveMode::Aram && state.settings.build_source == BuildSource::Blitz;
+        if let Some(champion) = champion.filter(|_| !aram_blitz) {
             let wanted = (champion, role);
             if state.live_build.selected != Some(wanted) {
                 let entity = self.state.clone();
@@ -547,7 +592,7 @@ fn player_card(
     } else {
         theme::SHADE6
     };
-    // Arena cards are smaller; ARAM cards leave out mastery and the record.
+    // Arena cards are smaller; ARAM cards leave out the record.
     let compact = w < px(180.);
     let portrait_size = if compact { px(32.) } else { PORTRAIT };
     let classic = roster.mode != LiveMode::Aram;
@@ -654,8 +699,15 @@ fn player_card(
                 )),
         ));
 
-    let stats = classic.then(|| {
-        let gray = theme::hex(0x999CA3);
+    let gray = theme::hex(0x999CA3);
+    // An unknown level leaves the line empty at its height.
+    let mastery = div()
+        .h(if compact { px(13.) } else { px(15.) })
+        .text_size(if compact { theme::MICRO } else { theme::META })
+        .font_weight(theme::SEMIBOLD)
+        .text_color(gray)
+        .children(p.mastery_level.map(|level| format!("Mastery {level}")));
+    let stats = if classic {
         let record = p.record.filter(|r| r.games > 0);
         let wr = record.and_then(|r| r.win_rate());
         let wr_color = match wr {
@@ -682,13 +734,7 @@ fn player_card(
             .flex_col()
             .items_center()
             .gap(if compact { px(2.) } else { px(6.) })
-            .child(
-                div()
-                    .text_size(if compact { theme::MICRO } else { theme::META })
-                    .font_weight(theme::SEMIBOLD)
-                    .text_color(gray)
-                    .child(format!("Mastery {}", p.mastery_level.unwrap_or(0))),
-            )
+            .child(mastery)
             .child(
                 div()
                     .flex()
@@ -727,7 +773,10 @@ fn player_card(
                             )),
                     ),
             )
-    });
+    } else {
+        // ARAM cards show only the mastery, like the reference.
+        div().flex().flex_col().items_center().child(mastery)
+    };
 
     let top_icons = div()
         .absolute()
@@ -815,13 +864,11 @@ fn player_card(
                 .child(header)
                 .child(name)
                 .child(portrait)
-                .when_some(stats, |d, stats| {
-                    d.child(
-                        div()
-                            .mt(if compact { px(22.) } else { px(44.) })
-                            .child(stats),
-                    )
-                }),
+                .child(
+                    div()
+                        .mt(if compact { px(22.) } else { px(44.) })
+                        .child(stats),
+                ),
         )
         .child(top_icons)
         .children(crest)
@@ -1058,6 +1105,65 @@ impl LiveGamePage {
             .child(controls)
     }
 
+    /// The build variants of the panel's champion: ARAM builds from
+    /// Blitz.gg on the Howling Abyss, else the champion's builds for the
+    /// role (`state.live_build`), with the patch of the data.
+    fn variants(
+        roster: &LiveRoster,
+        champion: Option<i64>,
+        role: Option<Role>,
+        state: &AppState,
+    ) -> Variants {
+        let Some(champion_id) = champion else {
+            return Variants::Missing("No champion to show a build for.".into());
+        };
+        if roster.mode == LiveMode::Aram && state.settings.build_source == BuildSource::Blitz {
+            let request = PartRequest {
+                champion_id,
+                role: None,
+                key: PartKey::Builds {
+                    queue: Queue::Aram,
+                    filter: BuildFilter::default(),
+                },
+                rank: RankFilter::default(),
+            };
+            return match state.champion_part(request) {
+                PartState::Loading => Variants::Loading,
+                PartState::Failed(e) => {
+                    Variants::Failed(format!("Could not load the build. {e}"), request)
+                }
+                PartState::Ready(part, _) => match &*part {
+                    ChampionPart::Builds(list) if !list.is_empty() => {
+                        let variants: Vec<SourcedBuild> =
+                            list.iter().map(SourcedBuild::from_page).collect();
+                        let patch = variants.iter().find_map(|v| v.patch.clone());
+                        Variants::Ready(variants, patch)
+                    }
+                    _ => Variants::Missing("Blitz.gg has no ARAM build for this champion.".into()),
+                },
+            };
+        }
+        let view = state.live_build.build.as_ref().filter(|v| {
+            v.champion_id == champion_id && state.live_build.selected == Some((champion_id, role))
+        });
+        match view {
+            None => Variants::Loading,
+            Some(view) if view.variants.is_empty() && view.build.is_none() => Variants::Missing(
+                view.blitz_error
+                    .clone()
+                    .unwrap_or_else(|| "No build for this champion.".into()),
+            ),
+            Some(view) => {
+                let variants = if view.variants.is_empty() {
+                    view.build.iter().cloned().collect()
+                } else {
+                    view.variants.clone()
+                };
+                Variants::Ready(variants, view.patch.clone())
+            }
+        }
+    }
+
     fn build_panel(
         &self,
         roster: &LiveRoster,
@@ -1067,39 +1173,32 @@ impl LiveGamePage {
         cx: &Context<Self>,
     ) -> Div {
         let controls = self.controls(roster, champion, role, state, cx);
-        let view = state.live_build.build.as_ref().filter(|v| {
-            Some(v.champion_id) == champion
-                && state.live_build.selected == Some((v.champion_id, role))
-        });
-        let patch = view.and_then(|v| v.patch.clone()).or_else(|| state.patch());
         let header = self.panel_header(controls);
-        let patch = patch.map(|patch| {
-            div()
-                .flex()
-                .justify_end()
-                .text_size(theme::CAPTION)
-                .line_height(px(14.))
-                .text_color(theme::SHADE4)
-                .child(format!("Patch: {}", crate::format::display_patch(&patch)))
-        });
-        let body = match view {
-            None if champion.is_none() => empty_state("No champion to show a build for."),
-            None => div()
+        // ARAM Mayhem builds have no rune page on the reference.
+        let runes = roster.queue_id != queue::ARAM_MAYHEM;
+        let body = match Self::variants(roster, champion, role, state) {
+            Variants::Missing(text) => empty_state(text),
+            Variants::Failed(text, request) => {
+                let entity = self.state.clone();
+                error_state("live-build-retry", text, move |_, _, cx| {
+                    entity.update(cx, |s, cx| s.retry_champion_part(request, cx));
+                })
+            }
+            Variants::Loading => div()
                 .flex()
                 .gap(theme::SPACE_6)
                 .child(skeleton(LIST_W, px(300.)))
                 .child(skeleton(px(600.), px(300.))),
-            Some(view) if view.variants.is_empty() && view.build.is_none() => empty_state(
-                view.blitz_error
-                    .clone()
-                    .unwrap_or_else(|| "No build for this champion.".into()),
-            ),
-            Some(view) => {
-                let mut variants: Vec<_> = if view.variants.is_empty() {
-                    view.build.iter().cloned().collect()
-                } else {
-                    view.variants.clone()
-                };
+            Variants::Ready(mut variants, patch) => {
+                let patch = patch.or_else(|| state.patch()).map(|patch| {
+                    div()
+                        .flex()
+                        .justify_end()
+                        .text_size(theme::CAPTION)
+                        .line_height(px(14.))
+                        .text_color(theme::SHADE4)
+                        .child(format!("Patch: {}", crate::format::display_patch(&patch)))
+                });
                 match self.sort {
                     1 => variants.sort_by(|a, b| b.build.win_rate.total_cmp(&a.build.win_rate)),
                     2 => variants.sort_by_key(|a| std::cmp::Reverse(a.build.games)),
@@ -1207,8 +1306,37 @@ impl LiveGamePage {
                             }),
                     )
                     .children(rows);
-                let shown = &variants[selected];
+                let Some(shown) = variants.get(selected) else {
+                    return panel().child(header);
+                };
                 let build = &shown.build;
+                let extras = BuildExtras::from_options(shown.options.as_deref());
+                let builds = div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::SPACE_3)
+                    .children(patch.map(|p| p.mb(-theme::SPACE_1)))
+                    .when(runes, |d| {
+                        d.child(section_title("Runes").mb(px(-7.))).child(rune_page(
+                            "live-runes",
+                            &build.runes,
+                            extras.rune_stats.as_ref(),
+                            state,
+                        ))
+                    })
+                    .child(section_title("Items").mb(px(-7.)))
+                    // The reference spaces the groups 20px wider than the
+                    // shared card.
+                    .child(
+                        item_groups(
+                            "live-items",
+                            build,
+                            &shown.late_items,
+                            extras.item_orders.as_ref(),
+                            state,
+                        )
+                        .gap(px(30.)),
+                    );
                 div()
                     .flex()
                     .gap(theme::SPACE_4)
@@ -1220,34 +1348,11 @@ impl LiveGamePage {
                             .flex_1()
                             .min_w(px(0.))
                             .gap(theme::SPACE_6)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(theme::SPACE_3)
-                                    .children(patch.map(|p| p.mb(-theme::SPACE_1)))
-                                    .child(section_title("Runes").mb(px(-7.)))
-                                    .child(rune_page(
-                                        "live-runes",
-                                        &build.runes,
-                                        BuildExtras::from_options(shown.options.as_deref())
-                                            .rune_stats
-                                            .as_ref(),
-                                        state,
-                                    ))
-                                    .child(section_title("Items").mb(px(-7.)))
-                                    // The reference spaces the groups 20px
-                                    // wider than the shared card.
-                                    .child(
-                                        item_groups("live-items", build, &shown.late_items, state)
-                                            .gap(px(30.)),
-                                    ),
-                            )
+                            .child(builds)
                             .child(
                                 skill_order_with(
                                     build,
-                                    BuildExtras::from_options(shown.options.as_deref())
-                                        .skill_sample,
+                                    extras.skill_sample,
                                     champion.and_then(|c| state.ability_icons(c)).as_ref(),
                                 )
                                 .justify_center(),

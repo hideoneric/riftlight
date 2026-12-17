@@ -64,6 +64,9 @@ pub struct RawBuild {
     pub situational_items: Vec<RawItem>,
     #[serde(rename = "skillOrders", deserialize_with = "flex::lenient")]
     pub skill_orders: Vec<RawSkillOrder>,
+    /// Completed item id -> the orders its components were bought in.
+    #[serde(rename = "itemOrders", deserialize_with = "flex::lenient")]
+    pub item_orders: HashMap<String, Vec<RawItemOrder>>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -147,6 +150,16 @@ pub struct RawItem {
     /// Average position in the buy order, 0-based.
     #[serde(rename = "averageIndex", deserialize_with = "flex::opt_num")]
     pub average_index: Option<f64>,
+}
+
+/// The components of one completed item, in the order they were bought.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct RawItemOrder {
+    #[serde(deserialize_with = "flex::ids")]
+    pub items_order: Vec<i64>,
+    #[serde(deserialize_with = "flex::num")]
+    pub games: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

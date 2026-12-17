@@ -29,7 +29,7 @@ the Windows demo checks and remaining live tests.
 | Build panel | Built | Blitz.gg by default, local stats or overrides | Hovering a champion opens Builds except during your ban turn. Runes, items and spells have separate import switches. Skill order is a recommendation. |
 | Build variants, keystones and spell pairs | Built | Blitz.gg | Click a variant, keystone or spell pair to update the displayed build and import it. The import uses the enabled parts, or all three if none are enabled. The clicked build stays the pick's import on lock-in. |
 | Teammate names and ranks | Built | LCU summoner and ranked endpoints | Cards distinguish loading, unranked and ranked players. Hidden players and failed lookups have no rank label. |
-| Player cards: mastery, recent record, most played | Built | LCU match history per player, Riot API masteries (needs a key) | Mastery shows "0" without masteries for the champion |
+| Player cards: mastery, recent record, most played | Built | LCU match history and masteries per player, Riot API masteries as a fallback | Mastery shows "0" without masteries for the champion. ARAM and ARAM Mayhem cards show mastery only. |
 | Bans and picks tier lists with champion popups | Built | Role tier list and Blitz.gg win rate changes | Clicking a ban suggestion, tier list row or favorite during your turn hovers the ban; the header's "Ban X" button confirms it. Turn off "1-Click Champion Picks" to hover a pick before locking it in. |
 | Ban and pick suggestions with weights | Built | Tier list, Blitz.gg counters and damage, your masteries and recent games | Seven presets, locks, counter balance, mastery floor |
 | Favorite bans and picks | Built | Recorded from completed actions while Riftlight runs | Right click removes one |
@@ -78,7 +78,7 @@ the Windows demo checks and remaining live tests.
 | --- | --- | --- | --- |
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
-| Post-game summary | Built | LCU end-of-game stats | Live Game shows the summary. Match Details opens once the game appears in history. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
+| Post-game summary | Built | LCU end-of-game stats | Live Game shows the summary, then the full match details (summary card, scoreboard and tabs) once the game appears in history. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
 | Summoner search by Riot ID | Partial | Riot API with your key | Requests ranks and up to 20 matches on the selected platform. Only the latest search updates the profile. Rank and match errors appear alongside the available data. Search does not request masteries. |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |

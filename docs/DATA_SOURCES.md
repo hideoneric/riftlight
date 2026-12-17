@@ -64,7 +64,7 @@ REST calls the engine makes:
 | `GET /lol-summoner/v1/current-summoner` | Item set import when the summoner id is not known yet | Import reports "Could not read the summoner for item sets" |
 | `GET /lol-summoner/v2/summoners/puuid/{puuid}` | Live game, once per player without a Riot ID. Never in champ select, where an empty name means the game hides the player | Name stays unknown (logged at debug) |
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Live game, once per player per game | Riot API league entries, else no rank |
-| `GET /lol-collections/v1/inventories/{summonerId}/champion-mastery` | Live game, once per player per game | Riot API top masteries, else no mastery |
+| `GET /lol-collections/v1/inventories/{summonerId}/champion-mastery` | Live game, once per player per game; champ select, once per visible player | Riot API top masteries, else no mastery |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Live game, once per player per game, for the record on the current champion | Card shows "--" |
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per visible player (one with a name and a PUUID); Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
@@ -176,7 +176,7 @@ match-v5; account-v1 uses the regional host, with `sea` mapped to `asia`.
 | `GET /lol/match/v5/matches/{matchId}` | Summoner search (up to 20), Match Details of a looked-up player, crawler |
 | `GET /lol/match/v5/matches/{matchId}/timeline` | Match Details of a looked-up player, crawler (current patch only) |
 | `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=50` | Live game fallback when the LCU has no mastery |
-| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select, once per visible player, when a key is set (mastery level on the card, comfort score) |
+| `GET /lol/champion-mastery/v4/champion-masteries/by-puuid/{puuid}/top?count=200` | Champ select fallback when the LCU has no mastery and a key is set (mastery level on the card, comfort score) |
 | `GET /lol/spectator/v5/active-games/by-summoner/{puuid}` | Live game player list when the LCU session has none (spectating) |
 | `GET /lol/league/v4/{challenger,grandmaster,master}leagues/by-queue/RANKED_SOLO_5x5` | Crawler seeds |
 
@@ -236,7 +236,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 
 | Request | Parameters | Used for |
 | --- | --- | --- |
-| `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select and the Champions page |
+| `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select, Live Game and the Champions page. `itemOrders` gives the most played component order of each core item, shown as the build order |
 | `GET {base}/champion_builds_tags` with `is_otp=true` or `match_up_champion_id` | as above | One-trick builds (rows carry the players) and builds against one opponent, on the champion page and in champ select (draft, with the pick's role and the build pool of the settings) |
 | `GET {base}/champion_postmatch_stats` | `queue_id`, `tier=EMERALD+` (ranked only), `region=WORLD`, `columns=...`; the champion page adds `champion_id` and the columns `lane_win_rate`, `postmatch_damage` and `previous_patch_stats` | Tier list, champion stats, most popular role, strong and weak matchups, build ranking prior; champion page stat strip and damage breakdown. A second query per queue with the columns `postmatch_damage` and `previous_patch_stats` gives the champ select damage bars and the win rate change |
 | same, `columns=champion_id,individual_position,games,postmatch_stats` | `tier` from `overlays.benchmarking.division` | Benchmark targets: sums of CS, gold, XP, kills, deaths, assists, kill participation and time played, divided by games |

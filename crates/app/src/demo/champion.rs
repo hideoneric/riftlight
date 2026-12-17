@@ -288,6 +288,8 @@ pub(super) fn options(role: Role, games: u64) -> BuildOptions {
             })
             .collect(),
         runes: rune_stats(&page.perks, games),
+        // The build order falls back to Data Dragon recipes.
+        item_orders: Default::default(),
     }
 }
 

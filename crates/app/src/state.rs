@@ -876,6 +876,13 @@ impl AppState {
     /// Opens the match details page for `game`, about the player `puuid`,
     /// and loads the details.
     pub fn open_match(&mut self, game: &MatchView, puuid: &str, cx: &mut Context<Self>) {
+        self.show_match(game, puuid, cx);
+        self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
+    }
+
+    /// Selects a match for the match details view and loads its details,
+    /// without leaving the page (the post-game page shows it in place).
+    pub fn show_match(&mut self, game: &MatchView, puuid: &str, cx: &mut Context<Self>) {
         let same = self
             .selected_match
             .game
@@ -895,7 +902,6 @@ impl AppState {
                 puuid: puuid.to_owned(),
             });
         }
-        self.navigate(Page::MatchDetail(crate::views::MatchTab::Overview), cx);
         cx.notify();
     }
 
@@ -1266,9 +1272,13 @@ impl AppState {
         self.image(ImageKind::ChampionSplash, &format!("{id}_0.jpg"))
     }
 
-    /// Q, W, E and R icons of a champion, by key. Requests the champion's
-    /// Data Dragon detail the first time; `None` until it arrives.
-    pub fn ability_icons(&self, champion_id: i64) -> Option<[Option<PathBuf>; 4]> {
+    /// Q, W, E, R and passive icons of a champion, by key. Requests the
+    /// champion's Data Dragon detail the first time; `None` until it
+    /// arrives.
+    pub fn ability_icons(
+        &self,
+        champion_id: i64,
+    ) -> Option<crate::views::build_widget::AbilityIcons> {
         let Some(detail) = self.champion_details.get(&champion_id) else {
             if self.static_data.is_some() && self.requested_details.borrow_mut().insert(champion_id)
             {
@@ -1283,7 +1293,8 @@ impl AppState {
                 .get(i)
                 .and_then(|s| self.image(ImageKind::Spell, &s.image.full))
         };
-        Some([icon(0), icon(1), icon(2), icon(3)])
+        let passive = self.image(ImageKind::Passive, &detail.passive.image.full);
+        Some([icon(0), icon(1), icon(2), icon(3), passive])
     }
 
     /// Item icon by item id.

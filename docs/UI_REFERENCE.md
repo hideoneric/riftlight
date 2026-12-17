@@ -581,18 +581,20 @@ uses a negative margin to keep neighbors in place. The badge circle is
 
 **Ability Max Order and skill grid (bottom).**
 
-- The two blocks sit 16px apart, centered under the runes and items.
+- The two blocks sit 24px apart, centered under the runes and items.
 - Left block: "Ability Max Order" (`section`), a WR chip and "10,229 GAMES"
-  `micro`, then three 36px ability icons with the key letter in the corner,
-  joined by small chevrons. The icon border takes the letter's color.
-  Champion select and the live game show letter keys instead: they do not
-  load the champion's Data Dragon detail.
-- Right block: a grid with 19 columns. Column 0 is a 20px ability icon per
-  row; header row shows levels 1 to 18 in `caption` secondary. Rows: Q, W, E,
-  R. Cells 20x18 with a 2px gap (22px pitch), raised fill. The cell for the
-  ability taken at that level shows the letter in `caption` bold in that
-  ability's color (Q orange, W cyan, E blue, R yellow on Blitz; Riftlight
-  colors in the styling section). Grid width is about 420px.
+  `micro`, then three 36px ability icons joined by small chevrons. Each
+  icon sits in a 2px frame of its key color (mixed 60% into `shade10`)
+  with the key letter in a dark tab in the bottom right corner. Without
+  the champion's Data Dragon detail, letter keys stand in.
+- Right block: a grid with 19 columns. The header row starts with the
+  champion's passive icon and shows levels 1 to 18 in `meta` secondary.
+  Rows: Q, W, E, R, each led by the plain 20px ability icon (no letter).
+  Cells 20x20 with a 2px gap (22px pitch), `shade9` fill. The cell for the
+  ability taken at that level shows the letter in `meta` bold in that
+  ability's color: Q orange `#FF5F00`, W cyan `#00F0E5`, E blue `#00B0FF`,
+  R yellow `#FCD600`, sampled from the reference. Grid width is about
+  420px.
 
 ### Interaction flow
 
@@ -956,7 +958,15 @@ damage bars 23px tall at the bottom with 14px insets. The loading art fills the
 card at 22% opacity under a gradient to the card fill; a 2px border in a mix
 of the rank color sits outside a 2px dark ring. The top three mastery
 champions are 18px circles in the top right corner and a DUO or TRIO badge
-marks premades in the top left. ARAM cards drop the mastery and stats block.
+marks premades in the top left. ARAM cards keep "Mastery N" and drop the
+stats block.
+
+In ARAM the build panel loads Blitz.gg ARAM builds (no role). ARAM Mayhem
+hides the runes, as in the reference.
+
+After the game the page shows the end-of-game summary until the game is in
+the match history, then the match details (summary card, Overview, tabs) in
+place.
 
 Damage bars: physical (AD red) and magic (AP blue) share the width by their
 shares, true damage is a fixed box on the right. Each bar has a dark tint of
@@ -1290,9 +1300,9 @@ is for rank labels.
 | Sorcery | `rune_sorcery` | `#7F89F7` |
 | Resolve | `rune_resolve` | `#A1D486` |
 | Inspiration | `rune_inspiration` | `#49ABBA` |
-| Q | `key_q` | `#F4AF25` |
+| Q | `key_q` | `#FF5F00` |
 | W | `key_w` | `#00F0E5` |
-| E | `key_e` | `#7E88F7` |
+| E | `key_e` | `#00B0FF` |
 | R | `key_r` | `#FCD600` |
 
 ### League Classic card

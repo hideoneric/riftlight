@@ -286,7 +286,7 @@ every caller and this document.
   `match_ids_by_puuid(puuid, MatchQuery { queue, start, count, start_time, .. })`,
   `match_by_id`, `timeline_by_id`, `active_game_by_puuid`,
   `top_masteries_by_puuid(puuid, count)`. Champion select and Live Game
-  request masteries. Summoner search requests ranks and matches.
+  request masteries when the LCU has none. Summoner search requests ranks and matches.
   `account_by_puuid` and `league_entries` have no caller yet.
 - `dto` module: match-v5 `MatchDto`, `InfoDto`, `ParticipantDto` (including
   `perks`, `item0..6`, `summoner1Id/2Id`, `teamPosition`), `TimelineDto` with
@@ -407,6 +407,7 @@ every caller and this document.
   `page_builds(BuildKey, BuildFilter { otp, vs }, refs) -> Vec<PageBuild>`
   (each variant with `BuildOptions`: keystone options with their own rune
   pages, spell pairs, skill order sample, core paths, items after the core,
+  `item_orders` (the most played component order per core item),
   and `RuneStats` (games and wins per primary rune, secondary rune and
   shard, and the variant's `total_games` for pick rates), plus the one-trick players for `otp`).
 - `BuildTier::for_rank(RankFilter)`: the build pool for a rank filter.
@@ -789,7 +790,8 @@ every caller and this document.
   `home`, `search`, `champ_select`, `live_game`, `champion_build_ranked`,
   `tier_list_arena`, `match_detail_graphs`, `settings_league`, `overlays`
   and `overlay_scene_<widget>`); `RIFTLIGHT_DEMO_MATCH` (demo game for the
-  `match_detail*` pages: `victory`, `defeat`, `arena`, `aram_mayhem`);
+  `match_detail*` pages and the `post_game` page: `victory`, `defeat`,
+  `arena`, `aram_mayhem`);
   `RIFTLIGHT_DEMO_STATE` (demo only, comma-separated view states for
   screenshots: open nav menus `menu-<entry>` and `profiles` in
   `app_view.rs`, `combat`, `rank-menu`, `graph-gold` and others in
