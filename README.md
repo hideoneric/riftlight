@@ -1,393 +1,253 @@
-<div align="center">
+<h1 align="center">
+  <img src="docs/images/readme/hero.svg" width="100%" alt="Riftlight, a League of Legends companion">
+</h1>
 
-<img src="docs/images/readme/hero.svg" width="100%" alt="Riftlight. A native League of Legends companion. Builds, tier lists, profiles and live games, written in Rust.">
-
-<br>
-
-<a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.95%2B%20%C2%B7%202024-D5A038?style=flat-square&logo=rust&logoColor=white&labelColor=16181D" alt="Rust 1.95 or newer, edition 2024"></a>
-<a href="https://gpui.rs"><img src="https://img.shields.io/badge/UI-gpui%200.2.2-F5003D?style=flat-square&labelColor=16181D" alt="gpui 0.2.2"></a>
-<img src="https://img.shields.io/badge/platform-Windows%20%C2%B7%20macOS-30D9D3?style=flat-square&labelColor=16181D" alt="Windows and macOS">
-<a href="#license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-7E88F7?style=flat-square&labelColor=16181D" alt="MIT or Apache-2.0"></a>
-
-<p>
-<a href="#a-quick-tour"><b>Tour</b></a> ·
-<a href="#act-i-champion-select"><b>Champion select</b></a> ·
-<a href="#act-ii-in-game"><b>In game</b></a> ·
-<a href="#act-iii-after-the-game"><b>After the game</b></a> ·
-<a href="#act-iv-under-the-hood"><b>Under the hood</b></a> ·
-<a href="#get-started"><b>Get started</b></a>
+<p align="center">
+  Import runes, items and spells at lock-in. Track objectives in game and review each match.
 </p>
 
-</div>
+<p align="center">
+  <a href="https://github.com/hideoneric/riftlight/releases/latest"><strong>Download for Windows and macOS</strong></a> &emsp;
+  <a href="#get-started">Setup</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#features">Features</a>&nbsp;&nbsp;·&nbsp;&nbsp;<a href="#build-from-source">Build&nbsp;from&nbsp;source</a>
+</p>
 
-Riftlight is a desktop companion for League of Legends, written in Rust with
-the [gpui](https://gpui.rs) UI framework. It imports runes, items and
-summoner spells in champion select. It shows builds, tier lists, your
-profile and match history, live player cards and objective timers.
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="docs/images/readme/tour.webp">
+    <img src="docs/images/readme/champ_select.webp" width="100%" alt="Riftlight in demo mode with build choices, runes, items and skill order in champion select">
+  </picture>
+</p>
 
-Riftlight is an independent project, not affiliated with or endorsed by
-Blitz.gg or Riot Games. Its name, logo and icons are its own. Riot's
-position, rank, mode and objective art loads at runtime from CommunityDragon.
-
-> [!WARNING]
-> Riftlight is in early development. The fixes from the first live test
-> still need a full draft and game on Windows or macOS. The screenshots
-> below use demo players and statistics. See the
-> [verification notes](HANDOFF.md#what-is-verified-and-what-is-not).
-
-## A quick tour
-
-<div align="center">
-<img src="docs/images/readme/tour.webp" width="100%" alt="Animated tour of ten Riftlight pages: profile, match details, champion select, champion builds, counters, tier lists, champion stats, live game, Arena augments and overlays">
-<br>
-<sub>Ten pages in 26 seconds. Demo mode supplies the players and statistics. Champion, item, rune and spell art comes from Riot's Data Dragon.</sub>
-</div>
-
-<br>
-
-## Act I: Champion select
-
-<img src="docs/images/readme/act-1.svg" width="100%" alt="Act I, champion select. An animation shows the rune page, item set and summoner spells importing one after another after lock-in.">
-
-Choose whether Riftlight imports your rune page, item set and summoner
-spells when you lock in. "Import now" requests all three through the League
-client's local API, even when you're hovering a champion.
-
-- Click a build variant, keystone or spell pair to import your selection.
-  These clicks use the enabled import switches. If all three are off, a
-  click requests all three parts. The build you click stays your import
-  when you lock in.
-- In draft with Blitz.gg builds, also pick from builds against your lane
-  opponent, one-trick builds and pro builds.
-- Review win rates, items and skill order. Choose D or F for Flash.
-- See team ranks, draft synergies and ban and pick suggestions.
-  Clicking a ban suggestion during your turn only hovers the champion;
-  click "Ban" in the header to confirm. Turn off "1-Click Champion Picks"
-  to preview picks before locking in.
-- Ready check auto-accept is off by default. You can set a delay of 0 to
-  8 seconds.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/readme/champ_select.webp" alt="Champion select with build variants, rune page, items and ability order"></td>
-<td width="50%"><img src="docs/images/readme/champion_detail.webp" alt="Champion build page for Ahri mid"></td>
-</tr>
-<tr>
-<td align="center"><sub>Champion select: variants, runes, items and skill order</sub></td>
-<td align="center"><sub>Champion page: the full build per role and mode</sub></td>
-</tr>
-</table>
-
-Before you queue, the research pages answer the usual questions: who is
-strong this patch, what beats your pick, and which augments to take.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/readme/tier_list.webp" alt="Ranked tier list with S, A and B rows"></td>
-<td width="50%"><img src="docs/images/readme/champion_counters.webp" alt="Counters for Ahri mid"></td>
-</tr>
-<tr>
-<td align="center"><sub>Tier lists for every role and mode</sub></td>
-<td align="center"><sub>Counters: who you beat and who beats you</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/images/readme/champion_stats.webp" alt="Sortable champion stats table"></td>
-<td width="50%"><img src="docs/images/readme/augments_arena.webp" alt="Arena augment tier list"></td>
-</tr>
-<tr>
-<td align="center"><sub>Champion stats you can sort by any column</sub></td>
-<td align="center"><sub>Augment tier lists for Arena and ARAM Mayhem</sub></td>
-</tr>
-</table>
-
-## Act II: In game
-
-<img src="docs/images/readme/act-2.svg" width="100%" alt="Act II, in game. An animation shows dragon, baron and voidgrub timers counting down and a gold lead bar moving.">
-
-The League client supplies the roster. Once the game loads, Riftlight
-reads events and player stats through Riot's Live Client Data API on
-`localhost:2999`. It never reads game memory.
-
-- Player cards show rank, mastery and recent results on each champion.
-  The team damage bars use historical champion statistics.
-- "Return to game" takes you back to Live Game from other pages.
-- Timers cover dragon, baron, herald, voidgrubs, Atakhan and inhibitors.
-  Click to start a jungle camp timer. Both sides share one timer per camp type.
-- Overlays show objective alerts, performance benchmarks, skill order and
-  item value differences. Augment and Arena item offers use demo data only.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/readme/live_game.webp" alt="Live game player cards for both teams"></td>
-<td width="50%"><img src="docs/images/readme/overlays.webp" alt="Overlay settings with timer, benchmark and jungle pathing overlays"></td>
-</tr>
-<tr>
-<td align="center"><sub>Live game: both teams and their damage split</sub></td>
-<td align="center"><sub>Overlays you can switch on one by one</sub></td>
-</tr>
-</table>
-
-## Act III: After the game
-
-<img src="docs/images/readme/act-3.svg" width="100%" alt="Act III, after the game. An animation draws an LP history line, lights up ten match results and shows plus 96 LP.">
-
-- Live Game shows the post-game summary when the client sends the results,
-  then the full match details once the game enters your history.
-- Your profile shows ranks, LP history, recent matches and your champion pool.
-- Match Details includes performance analysis, a scoreboard and stats.
-  Timeline data powers the graphs and estimated win probability. Arena and
-  ARAM Mayhem have Overview and Stats only, with details for known augments.
-- Search by Riot ID on your selected platform with your own Riot API key.
-
-<table>
-<tr>
-<td width="50%"><img src="docs/images/readme/home.webp" alt="Profile with ranked card, LP history, champion performance and match cards"></td>
-<td width="50%"><img src="docs/images/readme/match_detail.webp" alt="Match detail with a farming analysis chart and the scoreboard"></td>
-</tr>
-<tr>
-<td align="center"><sub>Profile: ranks, LP history and recent matches</sub></td>
-<td align="center"><sub>Match details: analysis against your rank</sub></td>
-</tr>
-</table>
-
-## Act IV: Under the hood
-
-<img src="docs/images/readme/act-4.svg" width="100%" alt="Act IV, under the hood. An animated terminal runs cargo test, cargo clippy and the demo.">
-
-<img src="docs/images/readme/architecture.svg" width="100%" alt="Architecture: League client, Live Client Data, Data Dragon, Riot Web API and Blitz.gg feed five leaf crates. They feed the rl-engine actor on a tokio thread. The engine and the gpui app talk over a Command channel and an EngineEvent channel.">
-
-The engine runs a tokio runtime on its own thread. One actor owns all engine
-state, and helper tasks send their results back to it as messages. The gpui
-app owns the main thread and never does I/O. The two sides talk over two
-`async_channel`s: `Command` goes from the UI to the engine, `EngineEvent` comes
-back.
-
-| Crate | What it does |
-| --- | --- |
-| `rl-lcu` | Finds the League client, talks to its REST API and WebSocket |
-| `rl-live-client` | Live Client Data API and objective timers |
-| `rl-ddragon` | Data Dragon static data and the image cache |
-| `rl-riot-api` | Riot Web API with a rate limiter and regional routing |
-| `rl-blitz` | blitz.gg data API client and build decoder |
-| `rl-stats` | SQLite store, aggregation, tier lists and the match crawler |
-| `rl-engine` | Settings, build sources, the import planner and the actor |
-| `rl-bench` | Measures client discovery time, app CPU use and memory |
-| `riftlight` | The gpui app, its pages, the overlay and demo mode |
-
-No library crate depends on gpui, so game, network and data logic is tested
-without a window. `cargo test --workspace` needs no network and no League
-client. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the full contracts.
-
-## Features
-
-| Feature | Status |
-| --- | --- |
-| Lock-in imports and optional ready check auto-accept | Implemented. A full client retest is pending. |
-| Champion select | Builds, ban and pick suggestions, ally synergies, player cards and ARAM trades. Arena suggestions and builds have demo data only. |
-| Builds | Blitz.gg, local statistics or overrides. Matchup, one-trick and pro builds are on the champion page only. |
-| Champion pages, stats and tier lists | Includes counters, synergies, Arena item and augment statistics, and ARAM Mayhem augment tiers. |
-| League Classic and articles | Mastery and rune calculators work. Articles use Riot's news feed. Guides appear only in demo mode. |
-| Profile and match history | Ranks, LP history, champion pool, post-game summary and match details. |
-| Summoner search | Requires a Riot API key. The profile shows rank and match errors alongside the data that loaded. |
-| Live Game | Player cards, team damage and builds. Arena item tiers appear only in demo mode. |
-| Overlays | Use Borderless or Windowed mode. Lane win rates and jungle routes are missing. Offer overlays are demo only. |
-| Enemy spell cooldowns, ultimate cooldowns and automatic camp detection | Out of scope. Riftlight does not read game memory. |
-
-[docs/FEATURES.md](docs/FEATURES.md) has the full list, with the data source
-for each feature and the reasons for what is out of scope.
+<p align="center">
+  <sub>The <a href="docs/images/readme/tour.webp">26-second tour</a> and screenshots use demo players and statistics. <a href="#demo-mode">Try demo mode without League</a>.</sub>
+</p>
 
 ## Get started
 
-### Install on Windows
+Riftlight is a native desktop app that runs alongside the League client.
+You can use builds, imports, timers and your own match history
+**without a Riot API key**.
 
-Download `Riftlight-<version>-setup.exe` from the
-[latest release](https://github.com/hideoneric/riftlight/releases/latest)
-and run it. The installer needs no admin rights: it installs for your user
-only, into `%LOCALAPPDATA%\Programs\Riftlight`, and adds a Start menu entry.
-The installer is not code signed yet, so Windows SmartScreen may warn
-before it starts; click "More info", then "Run anyway".
+> [!WARNING]
+> Riftlight is in early development. The fixes from the first live test
+> still need a full draft and game on Windows or macOS.
+> [See what we tested](HANDOFF.md#what-is-verified-and-what-is-not).
 
-On the first start a short setup dialog asks for your region and which
-imports and overlays to turn on. Every step can be skipped and changed later
-in Settings. When a newer release is out, an "Update to <version>" button
-appears in the title bar (turn this off in Settings, App, "Check for
-updates"). It opens the release page, and running the new installer updates
-Riftlight in place. Uninstall from Windows Settings, Apps;
-your settings and cache stay in `%APPDATA%\riftlight` and
-`%LOCALAPPDATA%\riftlight`.
+Choose your file on the [latest release page](https://github.com/hideoneric/riftlight/releases/latest).
 
-### Run from source
+- **Windows 10 or later, x64.** Run `Riftlight-<version>-setup.exe`.
+  It adds a Start menu shortcut and installs for your account without
+  admin rights. SmartScreen may warn because the installer is unsigned.
+- **Intel Mac, macOS 10.15 or later.** Unzip `Riftlight-macos-intel.zip`
+  and move `Riftlight.app` to Applications. The app has an ad hoc signature.
+  If macOS blocks it, verify the download came from this repository before
+  choosing **Open Anyway** in **System Settings**, **Privacy & Security**.
+  If that button does not appear, run
+  `xattr -dr com.apple.quarantine /Applications/Riftlight.app` once.
 
-You can try demo mode without League installed. Clone the repository first.
+Open Riftlight and sign in to League. Choose your region in the setup
+dialog. By default, Riftlight imports runes, items and summoner spells
+at lock-in. Ready check auto-accept and overlays are off. You can skip
+setup and change these choices later in Settings.
 
-```sh
-git clone https://github.com/hideoneric/riftlight
-cd riftlight
-```
+<details>
+<summary>Updates and uninstalling</summary>
 
-In PowerShell, start a separate process to keep demo mode local to this run.
+Riftlight checks GitHub at startup. When a new version is available,
+the update button in the title bar opens the release page. To disable
+the check, turn off **Check for updates** in **App Settings**.
+
+On Windows, run the new installer to update in place. The default install
+folder is `%LOCALAPPDATA%\Programs\Riftlight`. Removing Riftlight in
+Windows Settings under **Apps** leaves your settings and cache on disk.
+
+On macOS, replace the app in Applications. A new build has a new signature,
+so Keychain may ask again before sharing your Riot API key.
+
+</details>
+
+### Demo mode
+
+Run the installed app with `RIFTLIGHT_DEMO=1` to explore it without a
+League client or an API key. Demo mode uses invented matches and discards
+settings changes when you exit. It still downloads game data and art from
+Data Dragon, CommunityDragon and the Blitz.gg CDN.
+
+<details>
+<summary>Start the demo on Windows or macOS</summary>
+
+On Windows, run this in PowerShell with the default install location.
 
 ```powershell
-powershell -NoProfile -Command '$env:RIFTLIGHT_DEMO = 1; cargo run --release'
+powershell.exe -NoProfile -Command '$env:RIFTLIGHT_DEMO = 1; & $env:LOCALAPPDATA\Programs\Riftlight\riftlight.exe'
 ```
 
-In a POSIX shell, set the variable for just this command.
+On macOS, run this in Terminal after moving the app to Applications.
 
 ```sh
-RIFTLIGHT_DEMO=1 cargo run --release
+RIFTLIGHT_DEMO=1 /Applications/Riftlight.app/Contents/MacOS/riftlight
 ```
 
+Both commands set demo mode for one launch. Open Riftlight normally to
+reconnect to League.
+
+</details>
+
+## Features
+
+Before you queue, filter the ranked tier list by role, rank and region.
+Open a champion page to compare builds, lane counters and ally synergies.
+Arena and ARAM Mayhem also have augment tier lists.
+
+### Champion select
+
+![Lock-in imports your enabled runes, items and summoner spells](docs/images/readme/act-1.svg)
+
+Hover a champion to compare keystones, spell pairs and skill orders.
+In draft, the Blitz.gg source also lets you choose a build for your
+lane matchup or see what one-tricks and pros played.
+
+- **Lock in** to import the parts you enabled. The first item block lists
+  the skill order when available. Choose D or F for Flash in Riftlight's
+  League settings.
+- **Click a build, keystone or spell pair** to import it now and keep it for
+  lock-in. If all three import switches are off, a click requests all three
+  parts. Otherwise it uses the enabled parts.
+- **Import now** requests all three parts, even while you hover a champion.
+
 <details>
-<summary><b>Requirements</b></summary>
+<summary>Draft suggestions, trades and rune page safety</summary>
 
-<br>
+Check team ranks, ally synergies and ban suggestions. Clicking a ban
+suggestion during your turn hovers the champion. Confirm with **Ban** in
+the header. Turn off **1-Click Champion Picks** to preview a pick before
+locking in. In ARAM you can swap with the bench or request a trade.
 
-- Rust 1.95 or newer (edition 2024). Install it with
-  [rustup](https://rustup.rs).
-- Windows: the MSVC toolchain (Visual Studio Build Tools with the "Desktop
-  development with C++" workload) and the Windows 10 or 11 SDK. Release
-  builds of gpui compile their shaders with the SDK's `fxc.exe`; set
-  `GPUI_FXC_PATH` if gpui cannot find it.
-- macOS: Xcode or the Xcode command line tools.
-- Linux (development): a C compiler, a Vulkan driver, the Wayland and X11
-  client libraries, xkbcommon and fontconfig. On Arch Linux:
+Riftlight reuses its own rune page or creates one in a free slot. If
+neither is possible, it skips runes unless you turn on **Replace a
+page when full**. That setting lets it overwrite the selected editable
+page. Riftlight never deletes rune pages.
 
-  ```sh
-  sudo pacman -S --needed base-devel vulkan-icd-loader vulkan-radeon \
-      wayland libxkbcommon libxkbcommon-x11 libxcb fontconfig freetype2
-  ```
-
-- Riftlight embeds the Inter font, so it does not need to be installed.
-
-Riftlight runs on Windows and macOS. Linux is only for debugging and rough
-testing: League does not run there, so on Linux Riftlight is useful in demo
-mode and for the parts that need no client (builds, tier lists, search).
-
-CI builds and tests Riftlight on Ubuntu and Windows. From Linux, the
-Windows build is checked with the `x86_64-pc-windows-gnu` target, and the
-tests pass as Windows binaries under Wine (see "Developing on Linux"). The app itself
-does not start under Wine, because Wine's DirectWrite lacks functions gpui
-needs.
+In League settings you can also turn on **Auto accept** and set a ready
+check delay of 0 to 8 seconds.
 
 </details>
 
 <details>
-<summary><b>Build, run and test</b></summary>
+<summary>Draft and champion screenshots</summary>
 
-<br>
-
-```sh
-cargo build --release
-cargo run --release            # the app is the default workspace member
-cargo run -p riftlight         # debug build
-```
-
-Development checks. All of them pass without network or a League client:
-
-```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo fmt --all --check
-```
-
-Tests that hit the real blitz.gg data API and Data Dragon are ignored by
-default. Run them by hand with
-`cargo test -p rl-blitz -- --ignored --nocapture`.
-
-Logging uses `tracing`. Set `RUST_LOG`, for example
-`RUST_LOG=debug,naga=warn,blade_graphics=warn cargo run -p riftlight`.
-Release builds on Windows open no console, so send their logs to a file. In
-`cmd`, from the install folder:
-`set RUST_LOG=debug&& riftlight.exe > riftlight.log 2>&1`.
-
-</details>
-
-<details>
-<summary><b>Demo mode</b></summary>
-
-<br>
-
-Demo mode uses synthetic players, matches and statistics. It needs no
-League client, game or Riot API key. It still downloads game data and art
-from Data Dragon and CommunityDragon, plus League Classic data from the
-Blitz.gg CDN. Settings changes last only for the session.
-
-```sh
-RIFTLIGHT_DEMO=1 cargo run -p riftlight
-RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=live_game cargo run -p riftlight
-RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=post_game cargo run -p riftlight
-```
-
-| Variable | Effect |
+| Champion select | Champion build |
 | --- | --- |
-| `RIFTLIGHT_DEMO=1` | Demo mode |
-| `RIFTLIGHT_PAGE=<page>` | Start page, such as `home`, `match_detail`, `champ_select`, `live_game`, `post_game`, `overlays` or `settings`. [The demo module](crates/app/src/demo/mod.rs) lists all names in `StartPage::parse`. |
-| `RIFTLIGHT_DEMO_STATE=in-game` | Show the return banner on another page, such as `home`. |
-| `RIFTLIGHT_PAGE=onboarding` | The first-run setup dialog. `RIFTLIGHT_DEMO_STATE=setup-champ-select`, `setup-in-game` or `setup-search` opens it on a later step. |
-| `RIFTLIGHT_DEMO_STATE=update` | Show the "Update to" button in the title bar. |
-| `RIFTLIGHT_WINDOW_TITLE=<title>` | Sets the main window title. Each overlay window uses `<title> Overlay <Widget>`. |
+| ![Build variants and team cards during draft](docs/images/readme/champ_select.webp) | ![Ahri mid with items and runes](docs/images/readme/champion_detail.webp) |
+| **Ranked tier list** | **Lane matchups** |
+| ![Champions grouped by tier and role](docs/images/readme/tier_list.webp) | ![Strong and weak matchups for Ahri](docs/images/readme/champion_counters.webp) |
+| **Champion stats** | **Arena augments** |
+| ![Sortable win, pick and ban rates](docs/images/readme/champion_stats.webp) | ![Arena augments grouped by tier](docs/images/readme/augments_arena.webp) |
 
-`RIFTLIGHT_PAGE` and `RIFTLIGHT_WINDOW_TITLE` also work outside demo mode.
+</details>
+
+### In game
+
+![Example timers for Dragon, Baron and an inhibitor](docs/images/readme/act-2.svg)
+
+**Live Game** shows both teams, player ranks, mastery and recent results on
+each champion. Team damage estimates use historical champion statistics.
+Choose **Return to game** on another page to get back to the roster.
+
+- Riot's Live Client Data API supplies the game clock and events for
+  objective timers. Click a jungle camp when it dies to start its timer.
+  Both sides of the map share one timer per camp type.
+- For overlays, set League to **Borderless** or **Windowed**. Turn on
+  **Enable overlays** in **App Settings**, then open **Overlays** under
+  **League of Legends**. Choose objective alerts, skill reminders or
+  performance benchmarks. Each widget intercepts clicks inside its window.
+- In Arena, Blitz.gg supplies item and augment tiers for your champion.
+  Arena builds are for reference only. The game API does not expose
+  the offers on screen, so offer overlays only work in demo mode.
+
+<details>
+<summary>Live Game and overlay screenshots</summary>
+
+| Live Game | Overlay settings |
+| --- | --- |
+| ![Player cards and team damage estimates](docs/images/readme/live_game.webp) | ![Individual switches for timers, benchmarks and item comparisons](docs/images/readme/overlays.webp) |
+
+</details>
+
+### After the game
+
+![Example LP history with eight wins, two losses and a gain of 96 LP](docs/images/readme/act-3.svg)
+
+**Live Game** shows the summary when the client sends the results.
+Once the match appears in your history, the same page shows its full
+match details, so you can compare your farming, combat and deaths with
+players at your rank.
+
+Your profile shows your champion pool and LP history. Riftlight starts
+recording LP when it first sees your rank. It uses the match timeline to
+plot graphs and estimate win probability. Arena and ARAM Mayhem have
+**Overview** and **Stats** only.
+
+<details>
+<summary>Profile and match analysis screenshots</summary>
+
+| Profile | Match Details |
+| --- | --- |
+| ![Ranks, LP history and recent matches](docs/images/readme/home.webp) | ![Farming compared with the rank average and the scoreboard](docs/images/readme/match_detail.webp) |
+
+</details>
+
+See the [full feature list](docs/FEATURES.md) for mode support, data
+sources and known limitations.
+
+## Settings
+
+<details>
+<summary>Search for other players with a Riot API key</summary>
+
+1. Sign in to the [Riot Developer Portal](https://developer.riotgames.com)
+   and copy your development key. It expires after 24 hours. You can apply
+   for a personal key for longer use.
+2. Open **App Settings**, find **Riot API**, select your region and paste
+   the key.
+3. Search for a Riot ID such as `Name#TAG`. Riftlight requests the player's
+   profile, ranks and up to 20 recent games.
+
+The same key enables the local match crawler and backup requests for
+champion select mastery, live rosters, ranks and masteries.
+Riftlight starts at 20 requests per second and 100 per two minutes,
+then follows the limits in Riot's response headers.
+
+Riftlight stores keys in Windows Credential Manager under
+`riftlight://riot-api-key` or in macOS Keychain. It moves keys from older
+settings files at startup. If the keychain is unavailable, Riftlight keeps
+the key in `settings.toml` and shows a warning. A key set through the
+`RIOT_API_KEY` environment variable takes priority and Riftlight never
+writes it to disk.
 
 </details>
 
 <details>
-<summary><b>Riot API key</b></summary>
-
-<br>
-
-Summoner search and the local statistics crawler require your Riot API
-key. A key also enables mastery lookups in champion select and backup
-requests for the live roster, ranks and masteries. You can use imports,
-your own profile and match history, timers and Blitz.gg builds without one.
-
-To get a key:
-
-1. Sign in at <https://developer.riotgames.com> with your Riot account.
-2. Copy the development key from the dashboard. It expires every 24 hours.
-3. For a key that does not expire, apply for a personal API key on the same
-   site. Riot reviews each application.
-
-Open **App Settings**, find **Riot API**, paste the key and choose your
-region. Riftlight uses Credential Manager on Windows under
-`riftlight://riot-api-key` and Keychain on macOS.
-A key found in the settings file from an older version moves there at the
-next start. When no keychain is available, the key stays in the settings
-file in your user profile, and Settings says so. You can also set
-`RIOT_API_KEY` in the environment. It wins over the saved key and is never
-written to disk.
-
-Riftlight starts with limits of 20 requests per second and 100 per two
-minutes, then follows Riot's rate limit headers. A search requests the
-account, profile, ranks and match list, then up to 20 individual matches.
-
-</details>
-
-<details>
-<summary><b>Where builds come from</b></summary>
-
-<br>
+<summary>Choose a build source or save your own build</summary>
 
 Under **League of Legends**, open **Settings** and find **Build Source**.
-A champion's override file takes priority for imports.
 
-- Blitz.gg (default). Riftlight reads the same public JSON endpoints the
-  blitz.gg champion pages load (`data.v2.iesdev.com`). This is not an official
-  or documented API, and it may change at any time. If a build request
-  fails in champion select, Riftlight can use local statistics. The main
-  stats and tier list tables require Blitz.gg data. Riftlight caches build
-  responses in memory for two hours and sends `Riftlight/<version>` as its
-  user agent. You can change the base URL in Settings.
-- Local statistics. The crawler downloads ranked solo matches of Master,
-  Grandmaster and Challenger players on your platform with your API key and
-  aggregates them in a local SQLite database. In **App Settings**, find
-  **Riot API** and turn on **Crawl ranked matches** or click **Start Now**.
-- Overrides only.
+- **Blitz.gg** is the default. Riftlight reads the public, undocumented
+  endpoints that supply the Blitz.gg champion pages. They can change without
+  notice. Riftlight caches responses in memory for two hours. If a build
+  request fails in champion select, Riftlight can use local stats. The
+  main stats and tier list pages still need Blitz.gg.
+- **Local Stats** uses ranked solo matches from Master, Grandmaster and
+  Challenger players on your platform. With a Riot API key, go to **App
+  Settings**, find **Riot API** and click **Start Now**. Turn on **Crawl
+  ranked matches** to run the crawler at startup.
+- **Overrides** uses only your saved builds. A saved build takes priority
+  over both other sources for imports.
 
-A build override is a JSON file named after the Data Dragon champion id, in
-the `builds` folder next to the settings file (see "Files on disk"), for
-example `Ahri.json` or `MonkeyKing.json`. Every
-field is optional. Riftlight checks the rune page before importing it.
+Choose **Open Build Folder** under **Saved builds**. Save one JSON file
+per champion using the Data Dragon ID as the filename, such as `Ahri.json`
+or `MonkeyKing.json`. Top-level fields are optional. Riftlight validates
+runes before it writes a page.
 
 ```json
 {
@@ -401,6 +261,7 @@ field is optional. Riftlight checks the rune page before importing it.
   "coreItems": [6655, 4645, 3089],
   "boots": 3020,
   "situationalItems": [3135, 3157, 3102],
+  "skillOrder": ["Q", "W", "E"],
   "skillMax": ["Q", "E", "W"]
 }
 ```
@@ -408,9 +269,7 @@ field is optional. Riftlight checks the rune page before importing it.
 </details>
 
 <details>
-<summary><b>Files on disk</b></summary>
-
-<br>
+<summary>Find settings, saved builds and cached data</summary>
 
 | Contents | Windows path |
 | --- | --- |
@@ -420,93 +279,106 @@ field is optional. Riftlight checks the rune page before importing it.
 | Local statistics | `%APPDATA%\riftlight\Riftlight\data\stats.sqlite` |
 | Game data and images | `%LOCALAPPDATA%\riftlight\Riftlight\cache\` |
 
-On macOS the same files are in
-`~/Library/Application Support/gg.riftlight.Riftlight/` and
-`~/Library/Caches/gg.riftlight.Riftlight/`. On Linux they are in
+On macOS, look in `~/Library/Application Support/gg.riftlight.Riftlight/`
+and `~/Library/Caches/gg.riftlight.Riftlight/`. On Linux, look in
 `~/.config/riftlight`, `~/.local/share/riftlight` and `~/.cache/riftlight`.
 
 </details>
 
-<details>
-<summary><b>Overlay</b></summary>
+## Build from source
 
-<br>
+![Run the app with cargo run --release](docs/images/readme/act-4.svg)
 
-Set League to Borderless or Windowed and turn on **Enable overlays** in
-**App Settings**. Under **League of Legends**, open **Overlays** to choose
-widgets. Each widget has its own window and intercepts clicks inside it.
+Install [Rust 1.95 or newer](https://rustup.rs) and Git. The workspace uses
+Rust 2024 and [gpui](https://gpui.rs) 0.2.2. Riftlight embeds Inter.
 
-On Windows, Riftlight requests that widgets stay above the game without
-taking keyboard focus. On macOS, widgets use the pop-up window level.
-The Windows fix still needs verification over a running game.
+- **Windows** requires the MSVC toolchain, the Visual Studio **Desktop
+  development with C++** workload and a Windows 10 or 11 SDK. If gpui
+  cannot find the shader compiler, set `GPUI_FXC_PATH` to the SDK's `fxc.exe`.
+- **macOS** requires Xcode or the Xcode Command Line Tools.
+- **Linux** is for development and demo mode. League does not run there.
+  See **Developing on Linux** below for packages and Windows checks.
 
-</details>
-
-<details>
-<summary><b>macOS build</b></summary>
-
-<br>
-
-`.github/workflows/macos-build.yml` builds `Riftlight.app` for Intel Macs
-(macOS 10.15 or newer) on GitHub. Open Actions, select "macOS build" and
-click "Run workflow", then download the zip under the run's Artifacts. A
-release tag also builds it and attaches the zip to the release (see
-"Releases").
-
-The app has only an ad-hoc signature, not an Apple Developer ID. On the
-first start macOS refuses to open it. Open System Settings, Privacy &
-Security, and click "Open Anyway", or run
-`xattr -dr com.apple.quarantine /Applications/Riftlight.app` once. Each new
-build has a new signature, so macOS may ask again before Riftlight reads the
-API key from the Keychain.
-
-</details>
-
-<details>
-<summary><b>Releases</b></summary>
-
-<br>
-
-`.github/workflows/release.yml` builds the Windows installer from
-[`installer/riftlight.iss`](installer/riftlight.iss) with Inno Setup.
-
-- Every push to `main` (a merged pull request) builds the installer and
-  keeps it as the "Riftlight-windows" artifact of the run, to test before a
-  release. Nothing is published.
-- To publish a release, raise `version` under `[workspace.package]` in
-  `Cargo.toml`, merge that to `main`, then push a matching tag:
-
-  ```sh
-  git tag v0.2.0
-  git push origin v0.2.0
-  ```
-
-  The workflow checks that the tag equals the Cargo.toml version, builds the
-  Windows installer and the macOS zip, and creates a GitHub release with
-  both files and notes generated from the merged pull requests. Running
-  apps see the new version at their next start.
-
-To build the installer locally on Windows, install Inno Setup 6
-(`winget install JRSoftware.InnoSetup`), then run:
-
-```powershell
-cargo build --release -p riftlight
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.1.0 installer\riftlight.iss
+```sh
+git clone https://github.com/hideoneric/riftlight
+cd riftlight
+cargo run --release
 ```
 
-The setup file lands in `dist\`. A machine-wide Inno Setup install lives in
-`${env:ProgramFiles(x86)}\Inno Setup 6` instead.
+<details>
+<summary>Run demo mode from source and choose a start page</summary>
+
+After cloning the repository, run this in PowerShell.
+
+```powershell
+powershell.exe -NoProfile -Command '$env:RIFTLIGHT_DEMO = 1; cargo run --release'
+```
+
+In a POSIX shell, set the variables for one command.
+
+```sh
+RIFTLIGHT_DEMO=1 cargo run --release
+RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=live_game cargo run --release
+RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=post_game cargo run --release
+```
+
+| Variable | Effect |
+| --- | --- |
+| `RIFTLIGHT_PAGE` | Start on `home`, `match_detail`, `champ_select`, `live_game`, `post_game`, `overlays`, `settings` or `onboarding`. [StartPage::parse](crates/app/src/demo/mod.rs) lists all options. |
+| `RIFTLIGHT_DEMO_STATE` | Use `in-game` for the return banner or `update` for the update button. On `onboarding`, try `setup-champ-select`, `setup-in-game` or `setup-search`. |
+| `RIFTLIGHT_WINDOW_TITLE` | Set the main window title. Each overlay window adds `Overlay` and its widget name. |
+
+`RIFTLIGHT_PAGE` and `RIFTLIGHT_WINDOW_TITLE` also work outside demo mode.
+The [contributor guide](AGENTS.md#demo-mode-and-screenshots) lists more
+demo states.
 
 </details>
 
 <details>
-<summary><b>Developing on Linux</b></summary>
+<summary>Build, test and collect logs</summary>
 
-<br>
+```sh
+cargo build --workspace
+cargo run -p riftlight
+```
 
-The app runs on Linux in demo mode (`RIFTLIGHT_DEMO=1`). To check that the
-workspace still builds and passes its tests on Windows, add the GNU Windows
-target and the MinGW compiler, then run the tests under Wine:
+[CI](.github/workflows/ci.yml) builds and tests the workspace on Windows
+and Linux. The default tests need no network or League client.
+
+```sh
+cargo fmt --all --check
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+To run the optional live checks against Blitz.gg and Data Dragon, use
+`cargo test -p rl-blitz -- --ignored --nocapture`.
+
+Riftlight uses `tracing`. In a POSIX shell, try
+`RUST_LOG=debug,naga=warn,blade_graphics=warn cargo run -p riftlight`.
+Windows release builds open no console. To save logs, open Command Prompt
+in the install folder and run the following command.
+
+```bat
+set RUST_LOG=debug&& riftlight.exe > riftlight.log 2>&1
+```
+
+</details>
+
+<details>
+<summary>Developing on Linux</summary>
+
+Install a C compiler, a Vulkan driver, Wayland and X11 client libraries,
+xkbcommon and fontconfig. On Arch Linux with an AMD GPU, run the following
+command. For a different GPU, substitute its Vulkan driver.
+
+```sh
+sudo pacman -S --needed base-devel vulkan-icd-loader vulkan-radeon \
+    wayland libxkbcommon libxkbcommon-x11 libxcb fontconfig freetype2
+```
+
+Use demo mode for the app. To check the Windows build from Arch Linux,
+install MinGW and run the Windows tests under Wine.
 
 ```sh
 rustup target add x86_64-pc-windows-gnu
@@ -516,46 +388,96 @@ CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine \
   cargo test --workspace --target x86_64-pc-windows-gnu
 ```
 
-Wine needs its prefix in a folder you own; set `WINEPREFIX` if the default
-does not work. Only tests run under Wine, not the app.
+Set `WINEPREFIX` to a folder you own if the default prefix fails.
+Wine can run the tests. Its DirectWrite implementation lacks functions
+gpui needs to start the Windows app.
+
+</details>
+
+<details>
+<summary>Package Windows and macOS releases</summary>
+
+Each push to `main` runs the [release workflow](.github/workflows/release.yml).
+It saves the Windows installer as the `Riftlight-windows` artifact.
+For a separate Intel Mac build, run [macOS build](.github/workflows/macos-build.yml)
+in GitHub Actions and download the zip from the run's artifacts.
+
+To publish a release, update `version` under `[workspace.package]` in
+[Cargo.toml](Cargo.toml), merge to `main` and push a matching tag.
+For example, for version `0.2.0` run these commands on the release commit.
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The workflow checks the version, builds both packages and publishes them
+with release notes on GitHub.
+
+To build the [Windows installer](installer/riftlight.iss) locally, install
+Inno Setup 6 and run the build in PowerShell.
+
+```powershell
+winget install JRSoftware.InnoSetup
+cargo build --release --locked -p riftlight
+$version = (cargo pkgid -p riftlight) -replace '^.*[#@]', ''
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" installer\riftlight.iss
+```
+
+The installer lands in `dist\`. A machine-wide Inno Setup installation
+uses `${env:ProgramFiles(x86)}\Inno Setup 6`.
+
+</details>
+
+## Architecture
+
+The [gpui app](crates/app) runs on the main thread. It sends a `Command`
+to the [engine](crates/engine) over one channel and receives `EngineEvent`
+messages over another. A single Tokio actor owns the engine state. Helper
+tasks handle network requests, file access and local storage.
+
+![The League client, live game, Data Dragon, Riot Web API, Blitz.gg and local stats supply the engine. The app sends commands and receives events.](docs/images/readme/architecture.svg)
+
+<details>
+<summary>Explore the Rust workspace</summary>
+
+| Crate | Responsibility |
+| --- | --- |
+| [`rl-lcu`](crates/lcu) | League client discovery, REST requests and WebSocket events |
+| [`rl-live-client`](crates/live-client) | Live Client Data API and objective timers |
+| [`rl-ddragon`](crates/ddragon) | Static game data and image cache |
+| [`rl-riot-api`](crates/riot-api) | Riot Web API, rate limits and regional routing |
+| [`rl-blitz`](crates/blitz) | Public Blitz.gg endpoints and build decoding |
+| [`rl-stats`](crates/stats) | SQLite storage, match crawler, build statistics and tier lists |
+| [`rl-engine`](crates/engine) | Settings, build sources, imports and background tasks |
+| [`riftlight`](crates/app) | Desktop app, overlays and demo mode |
+| [`rl-bench`](crates/bench) | Client discovery, CPU and memory benchmarks |
 
 </details>
 
 ## Project docs
 
-| Document | Contents |
-| --- | --- |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Crates, contracts, threading, settings, palette |
-| [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Every endpoint, auth, rate limits, caching, failure behavior |
-| [docs/FEATURES.md](docs/FEATURES.md) | Each feature and its status |
-| [docs/UI_REFERENCE.md](docs/UI_REFERENCE.md) | Layout spec for the views |
-| [AGENTS.md](AGENTS.md) | Guide for coding agents and contributors |
-| [HANDOFF.md](HANDOFF.md) | Current state, known bugs, next steps |
+- [Feature status](docs/FEATURES.md) and [live test results](HANDOFF.md#what-is-verified-and-what-is-not)
+- [Data sources](docs/DATA_SOURCES.md), including permissions, caching and rate limits
+- [Architecture](docs/ARCHITECTURE.md) and [UI reference](docs/UI_REFERENCE.md)
+- [Contributor guide](AGENTS.md) and [known issues](HANDOFF.md#known-bugs-and-limitations)
 
 ## Legal
+
+Riftlight is an independent project. It uses its own name, logo and icons.
+It has no affiliation with Blitz.gg and includes no Blitz code, assets or
+data. Riftlight never reads game memory, injects into the game or automates
+gameplay.
 
 Riftlight isn't endorsed by Riot Games and doesn't reflect the views or
 opinions of Riot Games or anyone officially involved in producing or managing
 Riot Games properties. Riot Games, and all associated properties are
 trademarks or registered trademarks of Riot Games, Inc.
 
-Blitz.gg and its name belong to their owners. Riftlight does not use
-Blitz's name in its branding, and it does not include any Blitz code, assets
-or data.
-
-Riftlight does not read game memory, inject into the game or automate
-gameplay. It uses the League client's local API, the Live Client Data API,
-Data Dragon, CommunityDragon, Riot's news pages, the Riot API with your
-own key and public Blitz.gg endpoints.
-
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
+You can use Riftlight under either the [MIT license](LICENSE-MIT) or the
+[Apache License, Version 2.0](LICENSE-APACHE).
 
 Unless you explicitly state otherwise, any contribution intentionally
 submitted for inclusion in the work by you, as defined in the Apache-2.0
