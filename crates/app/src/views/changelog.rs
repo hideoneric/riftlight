@@ -96,6 +96,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.8",
+        date: Some((2026, 12, 17)),
+        sections: &[Section {
+            title: "League of Legends",
+            icon: icons::GAME_LEAGUE,
+            color: theme::ACCENT,
+            notes: &[Note {
+                heading: "ARAM Mayhem champion cards",
+                body: "Pick a Champion in ARAM Mayhem champ select now shows the champions \
+                       the client offers you, in the client's order, and the cards fit \
+                       inside the panel. Plain ARAM goes straight to builds.",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.7",
         date: Some((2026, 12, 17)),
         sections: &[Section {
