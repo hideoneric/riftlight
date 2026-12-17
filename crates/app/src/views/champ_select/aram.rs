@@ -182,7 +182,7 @@ pub(super) fn pick_panel(
 ) -> Div {
     let state = page.state.read(cx);
     let focus = state.settings.champ_select.focus_window;
-    let cards = view.pickable.iter().take(4).enumerate().map(|(i, &id)| {
+    let cards = view.pickable.iter().enumerate().map(|(i, &id)| {
         pick_card(
             state,
             i,
@@ -213,7 +213,14 @@ pub(super) fn pick_panel(
                 .text_color(theme::TEXT)
                 .child("Pick a Champion"),
         )
-        .child(div().flex().gap(theme::SPACE_3).children(cards))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .gap(theme::SPACE_3)
+                .children(cards),
+        )
         .child(focus_toggle(
             &page.state,
             focus,
@@ -247,14 +254,20 @@ fn pick_card(
         None => div()
             .absolute()
             .top(px(100.))
-            .left(px(103.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
             .child(champion_icon(state.champion_image(id), &name, px(64.)))
             .into_any_element(),
     };
+    // Up to 270px wide; narrower when more cards than fit share the row.
     div()
         .id(("cs-aram-pick", index))
         .relative()
-        .w(px(270.))
+        .flex_1()
+        .min_w_0()
+        .max_w(px(270.))
         .h(px(325.))
         .overflow_hidden()
         .rounded(theme::RADIUS_CARD)

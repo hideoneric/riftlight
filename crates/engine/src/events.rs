@@ -295,7 +295,8 @@ pub struct ChampSelectView {
     pub my_action: Option<MyAction>,
     /// ARAM bench champions.
     pub bench: Vec<i64>,
-    /// Champions the local player can pick right now (ARAM choices).
+    /// The local player's champion cards to pick from (ARAM Mayhem), in
+    /// the client's order. Empty in queues without cards.
     pub pickable: Vec<i64>,
     /// ARAM rerolls left.
     pub rerolls_remaining: u64,

@@ -217,12 +217,6 @@ impl LcuClient {
             .await
     }
 
-    /// Champions the local player may pick right now (in ARAM, the rolled
-    /// choices).
-    pub async fn pickable_champion_ids(&self) -> Result<Vec<i64>> {
-        self.get("/lol-champ-select/v1/pickable-champion-ids").await
-    }
-
     /// Puts `champion_id` into a champ select action of the local player
     /// (a ban or pick). With `completed` false the client only shows it as
     /// the player's hover or intent; with `completed` true the same request

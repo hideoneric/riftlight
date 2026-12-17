@@ -1,0 +1,22 @@
+{
+  "gameId": 7212300002,
+  "queueId": 2400,
+  "localPlayerCellId": 0,
+  "benchEnabled": true,
+  "benchChampionIds": [],
+  "allowRerolling": true,
+  "allowSubsetChampionPicks": true,
+  "rerollsRemaining": 1,
+  "trades": [],
+  "timer": {"phase": "BAN_PICK", "adjustedTimeLeftInPhase": 21000, "totalTimeInPhase": 30000},
+  "myTeam": [
+    {"cellId": 0, "championId": 0, "puuid": "mayhem-puuid-0", "gameName": "Paper Lantern", "tagLine": "DEMO", "team": 1},
+    {"cellId": 1, "championId": 0, "puuid": "mayhem-puuid-1", "team": 1}
+  ],
+  "theirTeam": [],
+  "actions": [[
+    {"id": 1, "actorCellId": 0, "championId": 0, "type": "pick", "completed": false, "isInProgress": true, "isAllyAction": true},
+    {"id": 2, "actorCellId": 1, "championId": 0, "type": "pick", "completed": false, "isInProgress": true, "isAllyAction": true}
+  ]],
+  "bans": {"myTeamBans": [], "theirTeamBans": [], "numBans": 0}
+}

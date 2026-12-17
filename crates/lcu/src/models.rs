@@ -176,6 +176,10 @@ pub struct ChampSelectSession {
     pub allow_rerolling: bool,
     pub rerolls_remaining: u64,
     pub bench_enabled: bool,
+    /// True when each player first picks one of a few offered champions
+    /// (ARAM Mayhem's champion cards). The cards are the resource at
+    /// `/lol-lobby-team-builder/champ-select/v1/subset-champion-list`.
+    pub allow_subset_champion_picks: bool,
     /// ARAM bench (older clients).
     pub bench_champions: Vec<BenchChampion>,
     /// ARAM bench champion ids (current clients).
