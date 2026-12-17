@@ -96,6 +96,44 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.7",
+        date: Some((2026, 12, 17)),
+        sections: &[Section {
+            title: "League of Legends",
+            icon: icons::GAME_LEAGUE,
+            color: theme::ACCENT,
+            notes: &[
+                Note {
+                    heading: "ARAM and ARAM Mayhem builds in Live Game",
+                    body: "The Live Game build panel now loads ARAM builds on the Howling \
+                           Abyss instead of ranked ones. ARAM Mayhem hides the rune page, and \
+                           player cards show each player's mastery.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Skill order and build order",
+                    body: "The skill order uses new colors for Q, W, E and R and shows the \
+                           passive. Build Order lists the most played order of each core \
+                           item, not just the core items.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Champ select in ARAM",
+                    body: "Mastery now comes from the League client, so it shows without a \
+                           Riot API key. ARAM champ select also lists one-trick and pro \
+                           builds.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Post game",
+                    body: "ARAM Mayhem games are no longer named KIWI. Once the game is in \
+                           your match history, Live Game shows its match details.",
+                    bullets: &[],
+                },
+            ],
+        }],
+    },
+    Release {
         version: "v0.1.6",
         date: Some((2026, 12, 15)),
         sections: &[Section {
