@@ -1,154 +1,187 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-label="Riftlight. A native League of Legends companion app written in Rust.">
-  <title>Riftlight</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-labelledby="title description">
+  <title id="title">Riftlight</title>
+  <desc id="description">A League of Legends companion. A red crystal floats above a mountain pass at sunset.</desc>
   <style>
-  text { font-family: 'Inter','Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif; }
-  .mono { font-family: 'JetBrains Mono','SFMono-Regular',Menlo,Consolas,monospace; }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; }
-  }
-
-    .glow { transform-box: fill-box; transform-origin: center; animation: pulse 3.2s ease-in-out 1.4s infinite; }
-    @keyframes pulse { 0%,100% { opacity: .55; transform: scale(1); } 50% { opacity: 1; transform: scale(1.12); } }
-    .spin { transform-box: fill-box; transform-origin: center; animation: spin 40s linear infinite; }
-    .spin-r { transform-box: fill-box; transform-origin: center; animation: spin 60s linear infinite reverse; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .rise { animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
-    @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
-    .word { animation-delay: 1.2s; }
-    .tag { animation-delay: 1.6s; }
-    .chip { animation: rise .7s cubic-bezier(.2,.8,.2,1) both; }
-    .seam { animation: seam 1.6s ease-out .4s both; transform-box: fill-box; transform-origin: center; }
-    @keyframes seam { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+    @media (prefers-reduced-motion: no-preference) {
+      .glint { animation: glint 3s ease-in-out; }
+      @keyframes glint {
+        0%, 100% { opacity: 0; }
+        50% { opacity: 1; }
+        from { transform: translate(-82px, 23px); }
+        to { transform: translate(82px, -23px); }
+      }
+    }
   </style>
   <defs>
-    <clipPath id="frame"><rect width="1200" height="440" rx="18"/></clipPath>
-    <linearGradient id="bowl" x1="25%" y1="0%" x2="65%" y2="100%">
-      <stop offset="0%" stop-color="#FF5559"/>
-      <stop offset="50%" stop-color="#FF123E"/>
-      <stop offset="100%" stop-color="#EC0034"/>
-    </linearGradient>
-    <linearGradient id="legs" x1="25%" y1="0%" x2="65%" y2="100%">
-      <stop offset="0%" stop-color="#FF2140"/>
-      <stop offset="50%" stop-color="#E60035"/>
-      <stop offset="100%" stop-color="#AE002B"/>
-    </linearGradient>
-    <linearGradient id="orbit" x1="25%" y1="0%" x2="65%" y2="100%">
-      <stop offset="0%" stop-color="#FF8771"/>
-      <stop offset="50%" stop-color="#FF384C"/>
-      <stop offset="100%" stop-color="#FF0033"/>
-    </linearGradient>
-    <mask id="lettering">
-      <g fill="#fff" transform="translate(377 215) scale(1.8) skewX(-10)">
-        <path transform="translate(6 0)" d="M0 0H22L28 6V16L22 21 30 32H20L10 15H19V7.5H8.5V32H0Z"/>
-        <path transform="translate(38 0)" d="M0 0H9V32H0Z"/>
-        <path transform="translate(51 0)" d="M0 0H26V8H9V13H23L21 20H9V32H0Z"/>
-        <path transform="translate(80 0)" d="M0 0H28V8H18.5V32H9.5V8H0Z"/>
-        <path transform="translate(111.5 0)" d="M0 0H9V24H24L22 32H0Z"/>
-        <path transform="translate(139 0)" d="M0 0H9V32H0Z"/>
-        <path transform="translate(152 0)" d="M29 0 27 8H9V24.5H20.5V20H15V13H29V32H6L0 26V6L6 0Z"/>
-        <path transform="translate(185 0)" d="M0 0H9V12H21V0H30V32H21V20H9V32H0Z"/>
-        <path transform="translate(218.5 0)" d="M0 0H28L26 8H18.5V32H9.5V8H0Z"/>
-      </g>
-    </mask>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#0E1015"/><stop offset="1" stop-color="#07090E"/>
-    </linearGradient>
-    <radialGradient id="halo" cx=".5" cy=".5" r=".5">
-      <stop offset="0" stop-color="#F5003D" stop-opacity=".55"/>
-      <stop offset=".45" stop-color="#F5003D" stop-opacity=".12"/>
-      <stop offset="1" stop-color="#F5003D" stop-opacity="0"/>
+    <clipPath id="frame"><rect width="1200" height="360" rx="18"/></clipPath>
+    <radialGradient id="sky" gradientUnits="userSpaceOnUse" cx="918" cy="251" r="510"
+                    gradientTransform="translate(0 75) scale(1 .7)">
+      <stop stop-color="#ffbf81"/>
+      <stop offset=".23" stop-color="#ff675c"/>
+      <stop offset=".44" stop-color="#d02d56"/>
+      <stop offset=".65" stop-color="#60203f"/>
+      <stop offset=".86" stop-color="#211932"/>
+      <stop offset="1" stop-color="#0e1020"/>
     </radialGradient>
-    <radialGradient id="gold-haze" cx=".5" cy="1" r=".7">
-      <stop offset="0" stop-color="#D5A038" stop-opacity=".16"/>
-      <stop offset="1" stop-color="#D5A038" stop-opacity="0"/>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fff5c9"/>
+      <stop offset=".64" stop-color="#ffac78"/>
+      <stop offset="1" stop-color="#ff6866"/>
+    </linearGradient>
+    <linearGradient id="dusk">
+      <stop stop-color="#090a15" stop-opacity=".65"/>
+      <stop offset=".23" stop-color="#090a15" stop-opacity=".94"/>
+      <stop offset=".5" stop-color="#0e0e1e" stop-opacity=".92"/>
+      <stop offset=".66" stop-color="#141327" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cliff" x1="0" y1="0" x2=".3" y2="1">
+      <stop stop-color="#481c37"/>
+      <stop offset=".5" stop-color="#1b142b"/>
+      <stop offset="1" stop-color="#0a0b17"/>
+    </linearGradient>
+    <linearGradient id="shard" x1="0" y1="0" x2=".5" y2="1">
+      <stop stop-color="#ffbbc1"/>
+      <stop offset=".4" stop-color="#ff385c"/>
+      <stop offset="1" stop-color="#ae002b"/>
+    </linearGradient>
+    <radialGradient id="fire">
+      <stop stop-color="#ff123e" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#ff123e" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="seam" x1="0" x2="1">
-      <stop offset="0" stop-color="#F5003D" stop-opacity="0"/>
-      <stop offset=".5" stop-color="#F5003D"/>
-      <stop offset="1" stop-color="#F5003D" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9CDD4"/>
-    </linearGradient>
-    <linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="-300" y1="0" x2="-60" y2="0">
-      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
-      <stop offset=".5" stop-color="#fff" stop-opacity=".95"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-      <animateTransform attributeName="gradientTransform" type="translate" values="0 0;1600 0;1600 0" keyTimes="0;.45;1" dur="6s" begin="2.2s" repeatCount="indefinite"/>
-    </linearGradient>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#fff" stroke-opacity=".035"/>
-    </pattern>
-    <radialGradient id="grid-fade" cx=".5" cy=".45" r=".6">
-      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
-    <mask id="grid-mask"><rect width="1200" height="440" fill="url(#grid-fade)"/></mask>
-    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <path id="pine" d="M0-100-5-76-2-77-10-60-6-61-14-42-9-44-21-19-14-22-25-3-3-8-2 0H2L3-8 22-4 14-18 20-16 9-40 15-37 6-60 10-57 3-76 6-74Z"/>
+    <g id="grove">
+      <use xlink:href="#pine" transform="scale(.6)"/>
+      <use xlink:href="#pine" transform="translate(16 4) scale(.43)"/>
+      <use xlink:href="#pine" transform="translate(30 3) scale(.89)"/>
+      <use xlink:href="#pine" transform="translate(51 4) scale(.55)"/>
+      <use xlink:href="#pine" transform="translate(64 6) scale(.7)"/>
+    </g>
+    <path id="star" d="M0-10 1.6-2 8 0 1.6 1.8 0 10-1.6 1.8-8 0-1.6-2Z"/>
   </defs>
+
   <g clip-path="url(#frame)">
-    <rect width="1200" height="440" fill="url(#bg)"/>
-    <rect width="1200" height="440" fill="url(#grid)" mask="url(#grid-mask)"/>
-    <rect y="180" width="1200" height="260" fill="url(#gold-haze)"/>
-    <circle cx="395.6" cy="446.0" r="1.2" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -8.1 -378.7" dur="9.76s" begin="-0.47s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="9.76s" begin="-0.47s" repeatCount="indefinite"/></circle>
-    <circle cx="87.3" cy="446.0" r="2.4" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -24.6 -290.0" dur="8.50s" begin="-0.73s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.50s" begin="-0.73s" repeatCount="indefinite"/></circle>
-    <circle cx="512.4" cy="446.0" r="2.4" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 4.6 -336.0" dur="7.87s" begin="-1.76s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.87s" begin="-1.76s" repeatCount="indefinite"/></circle>
-    <circle cx="480.1" cy="446.0" r="1.2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 2.4 -261.7" dur="7.33s" begin="-6.29s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.33s" begin="-6.29s" repeatCount="indefinite"/></circle>
-    <circle cx="682.3" cy="446.0" r="2.4" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -7.7 -326.0" dur="12.71s" begin="-2.30s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="12.71s" begin="-2.30s" repeatCount="indefinite"/></circle>
-    <circle cx="655.4" cy="446.0" r="1" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 16.6 -307.2" dur="10.95s" begin="-6.78s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="10.95s" begin="-6.78s" repeatCount="indefinite"/></circle>
-    <circle cx="560.1" cy="446.0" r="2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -25.1 -237.5" dur="9.53s" begin="-2.37s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="9.53s" begin="-2.37s" repeatCount="indefinite"/></circle>
-    <circle cx="368.3" cy="446.0" r="2" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -22.9 -261.3" dur="13.13s" begin="-9.57s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="13.13s" begin="-9.57s" repeatCount="indefinite"/></circle>
-    <circle cx="505.0" cy="446.0" r="1.5" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 15.9 -206.6" dur="8.06s" begin="-3.94s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.06s" begin="-3.94s" repeatCount="indefinite"/></circle>
-    <circle cx="684.7" cy="446.0" r="1.5" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -25.9 -307.3" dur="9.38s" begin="-3.28s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="9.38s" begin="-3.28s" repeatCount="indefinite"/></circle>
-    <circle cx="128.6" cy="446.0" r="1.5" fill="#00F0E5" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 8.8 -211.3" dur="10.32s" begin="-6.85s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="10.32s" begin="-6.85s" repeatCount="indefinite"/></circle>
-    <circle cx="1172.0" cy="446.0" r="2" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 26.4 -345.1" dur="8.99s" begin="-3.47s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.99s" begin="-3.47s" repeatCount="indefinite"/></circle>
-    <circle cx="432.3" cy="446.0" r="2.4" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 14.3 -367.0" dur="7.82s" begin="-0.46s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.82s" begin="-0.46s" repeatCount="indefinite"/></circle>
-    <circle cx="481.6" cy="446.0" r="2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 19.2 -318.9" dur="7.56s" begin="-3.40s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.56s" begin="-3.40s" repeatCount="indefinite"/></circle>
-    <circle cx="1022.2" cy="446.0" r="1.5" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 27.5 -348.2" dur="11.94s" begin="-11.78s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="11.94s" begin="-11.78s" repeatCount="indefinite"/></circle>
-    <circle cx="195.1" cy="446.0" r="1.2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -14.2 -200.7" dur="8.06s" begin="-5.31s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.06s" begin="-5.31s" repeatCount="indefinite"/></circle>
-    <circle cx="24.7" cy="446.0" r="2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 11.4 -268.1" dur="10.74s" begin="-6.55s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="10.74s" begin="-6.55s" repeatCount="indefinite"/></circle>
-    <circle cx="618.0" cy="446.0" r="2.4" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -6.1 -298.5" dur="11.58s" begin="-8.57s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="11.58s" begin="-8.57s" repeatCount="indefinite"/></circle>
-    <circle cx="477.2" cy="446.0" r="2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -3.6 -212.8" dur="11.44s" begin="-0.71s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="11.44s" begin="-0.71s" repeatCount="indefinite"/></circle>
-    <circle cx="147.5" cy="446.0" r="2.4" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 26.9 -231.3" dur="7.37s" begin="-0.00s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.37s" begin="-0.00s" repeatCount="indefinite"/></circle>
-    <circle cx="731.9" cy="446.0" r="1" fill="#00F0E5" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 27.3 -230.7" dur="13.12s" begin="-8.06s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="13.12s" begin="-8.06s" repeatCount="indefinite"/></circle>
-    <circle cx="718.6" cy="446.0" r="2" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -1.2 -416.5" dur="7.86s" begin="-6.67s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.86s" begin="-6.67s" repeatCount="indefinite"/></circle>
-    <circle cx="381.7" cy="446.0" r="1.2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 1.0 -256.2" dur="7.72s" begin="-2.64s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.72s" begin="-2.64s" repeatCount="indefinite"/></circle>
-    <circle cx="258.0" cy="446.0" r="2.4" fill="#00F0E5" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 28.7 -399.1" dur="9.53s" begin="-6.58s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="9.53s" begin="-6.58s" repeatCount="indefinite"/></circle>
-    <circle cx="1021.5" cy="446.0" r="1.5" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 2.0 -276.3" dur="10.63s" begin="-9.65s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="10.63s" begin="-9.65s" repeatCount="indefinite"/></circle>
-    <circle cx="923.7" cy="446.0" r="1.5" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 18.4 -371.4" dur="11.46s" begin="-7.02s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="11.46s" begin="-7.02s" repeatCount="indefinite"/></circle>
-    <circle cx="969.3" cy="446.0" r="1.2" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 17.4 -358.8" dur="8.40s" begin="-4.14s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.40s" begin="-4.14s" repeatCount="indefinite"/></circle>
-    <circle cx="567.8" cy="446.0" r="1.2" fill="#00F0E5" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 27.3 -296.4" dur="11.85s" begin="-11.33s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="11.85s" begin="-11.33s" repeatCount="indefinite"/></circle>
-    <circle cx="443.0" cy="446.0" r="1.2" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 7.4 -272.3" dur="7.72s" begin="-3.63s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="7.72s" begin="-3.63s" repeatCount="indefinite"/></circle>
-    <circle cx="1064.4" cy="446.0" r="1" fill="#F5003D" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 20.1 -373.9" dur="10.36s" begin="-6.76s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="10.36s" begin="-6.76s" repeatCount="indefinite"/></circle>
-    <circle cx="159.1" cy="446.0" r="2" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -4.0 -303.2" dur="12.48s" begin="-9.36s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="12.48s" begin="-9.36s" repeatCount="indefinite"/></circle>
-    <circle cx="757.6" cy="446.0" r="1" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 14.6 -285.1" dur="12.61s" begin="-12.25s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="12.61s" begin="-12.25s" repeatCount="indefinite"/></circle>
-    <circle cx="118.5" cy="446.0" r="1.2" fill="#ffffff" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; 18.4 -231.3" dur="8.19s" begin="-1.04s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="8.19s" begin="-1.04s" repeatCount="indefinite"/></circle>
-    <circle cx="189.6" cy="446.0" r="2.4" fill="#D5A038" opacity="0"><animateTransform attributeName="transform" type="translate" values="0 0; -28.7 -275.1" dur="13.86s" begin="-9.11s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.9;.6;0" keyTimes="0;.15;.7;1" dur="13.86s" begin="-9.11s" repeatCount="indefinite"/></circle>
-    <circle class="glow" cx="600" cy="118" r="120" fill="url(#halo)"/>
-    <g class="spin"><circle cx="600" cy="118" r="76" fill="none" stroke="#D5A038" stroke-opacity=".55" stroke-width="1.5" stroke-dasharray="2 9"/></g>
-    <g class="spin-r"><circle cx="600" cy="118" r="90" fill="none" stroke="#F5003D" stroke-opacity=".28" stroke-width="1" stroke-dasharray="40 14 4 14"/></g>
-    <g class="rise">
-      <g transform="translate(545 65) scale(1.1)">
-        <path fill="url(#bowl)" d="M15 49 25 9H62Q79 9 82 22 77 28 70 32 59 31 58 15 50 28 29 34 46 34 47 45 26 53 15 49Z"/>
-        <path fill="url(#legs)" d="M11 69Q25 72 43 66L35 90H5Z M51 63Q70 56 82 46 79 54 72 60L90 90H62Z"/>
-        <path fill="url(#orbit)" d="M20 24C-28 91 117 32 84 6 132 28 20 85 5 59 0 52 5 38 20 24Z"/>
+    <rect width="1200" height="360" fill="url(#sky)"/>
+    <g fill="#ffd6bc">
+      <path d="M42 70h2v2h-2zM192 42h3v3h-3zM265 99h2v2h-2zM391 69h2v2h-2zM485 34h2v2h-2zM580 95h3v3h-3zM665 34h2v2h-2zM717 93h3v3h-3zM795 24h2v2h-2zM978 29h2v2h-2zM1065 49h3v3h-3zM1133 22h2v2h-2zM1092 101h2v2h-2z"/>
+      <use xlink:href="#star" transform="translate(95 93) scale(.5)"/>
+      <use xlink:href="#star" transform="translate(542 54) scale(.6)"/>
+      <use xlink:href="#star" transform="translate(757 67) scale(.82)"/>
+      <use xlink:href="#star" transform="translate(1031 78) scale(.46)"/>
+      <use xlink:href="#star" transform="translate(1165 43) scale(.74)"/>
+    </g>
+
+    <!-- The orbit echoes the Halo mark. The far side passes behind the sun. -->
+    <g fill="none" stroke="#ffba91">
+      <circle cx="908" cy="164" r="123" opacity=".48"/>
+      <circle cx="908" cy="164" r="129" stroke-dasharray="1 9" opacity=".55"/>
+      <ellipse cx="908" cy="164" rx="306" ry="33" transform="rotate(-16 908 164)" opacity=".42"/>
+    </g>
+    <circle cx="908" cy="164" r="101" fill="url(#sun)"/>
+    <path d="M613 248C625 283 1216 115 1202 78 1218 122 621 287 613 248Z" fill="#ffe2af"/>
+    <g transform="translate(1043 157)" fill="#fff5c9">
+      <use xlink:href="#star" class="glint" opacity="0"/>
+    </g>
+    <path fill="#ffb38d" opacity=".48" d="m641 149 92-8 18 2 17-2 65 6-119 1ZM990 109l62-7 12 3 39-2 39 5ZM757 191l55-11 84 7-108 4Z"/>
+    <path fill="#ff815f" opacity=".6" d="m855 203 93-15 25 4 25-2 126 8ZM685 170l88-11 22 3 24-1 48 6Z"/>
+    <path fill="#461933" d="M784 122q7-1 13 3 4-7 16-9-11 6-15 13-7-5-14-7Zm-18 8q6-1 10 1 4-4 9-5l-9 8Zm57-27 9 2 8-5-8 8Z"/>
+
+    <!-- Distant peaks, valley mist and the broken ridges around the pass. -->
+    <path fill="#bc4257" d="M438 307 593 175 634 158 665 137 717 185 764 153 791 192 818 202 845 231 880 209 907 229 1022 132 1050 160 1107 100 1200 161V360H438Z"/>
+    <path fill="#ff896e" d="M665 137 717 185 700 177 694 179 677 152 682 167ZM764 153 791 192 818 202 833 220 775 188 780 186ZM1022 132 1006 165 1004 155 972 182Z"/>
+    <path fill="#74274b" d="M0 260 137 284 243 269 449 252 552 216 599 164 667 214 715 182 748 224 769 215 807 246 869 263 895 244 929 263 981 196 1011 211 1076 143 1092 164 1160 91 1200 112V360H0Z"/>
+    <path fill="#e45461" d="M715 182 748 224 727 212 731 220 719 212ZM1076 143 1051 193 1051 181 1009 231 1011 211ZM1160 91 1149 124 1136 133 1134 155 1092 164Z"/>
+    <path fill="#ee6c77" opacity=".38" d="m694 245 156 8 117-37 75 29-134 18-96 6ZM752 278l120-5 116-17-62 28Z"/>
+    <path fill="#361a38" d="M0 249 89 268 178 296 264 275 362 289 451 254 480 271 518 248 563 258 620 201 681 251 722 243 804 283 859 295 912 271 1004 258 1044 214 1074 210 1130 175 1200 139V360H0Z"/>
+    <g fill="#361a38">
+      <use xlink:href="#grove" transform="translate(666 256) scale(.32)"/>
+      <use xlink:href="#grove" transform="translate(705 252) scale(.4)"/>
+      <use xlink:href="#grove" transform="translate(746 270) scale(.26)"/>
+      <use xlink:href="#grove" transform="translate(786 288) scale(.2)"/>
+      <use xlink:href="#grove" transform="translate(1045 222) scale(.5)"/>
+      <use xlink:href="#grove" transform="translate(1100 202) scale(.53)"/>
+    </g>
+    <path fill="#803254" d="M678 299 745 271 815 292 860 297 908 282 883 316 733 339Z"/>
+    <path fill="#f97377" d="M813 293 867 296 818 307 848 310 801 340 763 350 822 314 791 309 853 297Z"/>
+
+    <!-- A floating shard and its stone cradle. -->
+    <g transform="translate(955 0)">
+      <path fill="#220f27" d="M-39 254-23 222-27 210-22 205-32 192-45 125-24 151-18 181 0 197 18 181 24 151 45 125 32 192 22 205 27 210 23 222 39 254Z"/>
+      <path fill="#75304d" d="M-45 125-32 192-22 205 0 215-26 187ZM-23 222 0 231-32 241ZM45 125 24 151 18 181 0 197 25 184Z"/>
+      <path fill="#ff926e" d="M-45 125-26 187-30 170ZM45 125 24 151 18 181 28 152ZM-27 210 0 221 27 210 0 224Z"/>
+      <ellipse cx="0" cy="146" rx="64" ry="79" fill="url(#fire)"/>
+      <path fill="url(#shard)" stroke="#ffddd1" stroke-width="1.5" d="M0 78 21 128 0 179-21 128Z"/>
+      <path fill="#fff4cc" d="M0 78 3 120-21 128Z"/>
+      <path fill="#ff7466" d="M0 78 21 128 3 120Z"/>
+      <path fill="#ff123e" d="M-21 128 3 120 0 179Z"/>
+      <path fill="#ffc48e" d="M-30 106-26 117-29 129-33 118ZM28 99 32 107 29 118 26 109Z"/>
+      <path fill="#ff4d5c" d="M-7 200 0 194 7 200 0 211Z"/>
+      <use xlink:href="#star" transform="translate(0 78)" fill="#fff6d8"/>
+    </g>
+    <path fill="url(#cliff)" d="M1200 180 1143 224 1091 218 1056 250 1021 249 1013 238 943 232 902 245 898 257 867 268 880 281 874 307 854 320 832 360H1200Z"/>
+    <path fill="#812544" d="M867 268 898 257 902 245 943 232 1013 238 934 238 911 251 935 248 893 265 885 279 880 281ZM922 270 905 304 904 284 892 315 897 281ZM969 244 1002 241 983 250Z"/>
+    <path fill="#ff806c" d="m867 268 31-11 4-12 41-13 30 3-31-1-37 13-4 11Z"/>
+    <path fill="#141023" d="M0 206 57 229 104 267 130 280 234 297 367 268 455 297 512 249 560 262 594 239 637 277 697 288 759 338 785 352 805 360H0Z"/>
+    <g fill="#141023">
+      <use xlink:href="#grove" transform="translate(595 274) scale(.5)"/>
+      <use xlink:href="#grove" transform="translate(614 293) scale(.64)"/>
+      <use xlink:href="#grove" transform="translate(671 303) scale(.5)"/>
+      <use xlink:href="#grove" transform="translate(713 329) scale(.43)"/>
+      <use xlink:href="#grove" transform="translate(1012 266) scale(.64)"/>
+      <use xlink:href="#grove" transform="translate(1084 270) scale(1.3)"/>
+      <use xlink:href="#pine" transform="translate(1180 253) scale(1.78)"/>
+    </g>
+    <rect width="1200" height="360" fill="url(#dusk)"/>
+    <g fill="#080914">
+      <path d="M0 234 167 323 295 339 380 333 465 355 561 316 642 302 697 338 785 360H0ZM886 360 970 322 1073 301 1130 246 1200 209V360Z"/>
+      <use xlink:href="#grove" transform="translate(-65 300) scale(1.45)"/>
+      <use xlink:href="#grove" transform="translate(56 309) scale(.8)"/>
+      <use xlink:href="#grove" transform="translate(563 332) scale(.69)"/>
+      <use xlink:href="#grove" transform="translate(624 330) scale(.72)"/>
+      <use xlink:href="#grove" transform="translate(945 344) scale(.74)"/>
+      <use xlink:href="#grove" transform="translate(1016 335) scale(1.16)"/>
+      <use xlink:href="#grove" transform="translate(1095 323) scale(1.76)"/>
+    </g>
+
+    <!-- Riftlight's Halo lockup, kept inline for GitHub's image renderer. -->
+    <g transform="translate(75 98) scale(1.68)">
+      <g transform="scale(.64)">
+        <defs>
+          <linearGradient id="bowl" x1="25%" y1="0%" x2="65%" y2="100%">
+            <stop offset="0%" stop-color="#FF5559"/>
+            <stop offset="50%" stop-color="#FF123E"/>
+            <stop offset="100%" stop-color="#EC0034"/>
+          </linearGradient>
+          <linearGradient id="legs" x1="25%" y1="0%" x2="65%" y2="100%">
+            <stop offset="0%" stop-color="#FF2140"/>
+            <stop offset="50%" stop-color="#E60035"/>
+            <stop offset="100%" stop-color="#AE002B"/>
+          </linearGradient>
+          <linearGradient id="orbit" x1="25%" y1="0%" x2="65%" y2="100%">
+            <stop offset="0%" stop-color="#FF8771"/>
+            <stop offset="50%" stop-color="#FF384C"/>
+            <stop offset="100%" stop-color="#FF0033"/>
+          </linearGradient>
+        </defs>
+        <path fill="url(#bowl)" fill-rule="evenodd" d="M15 49 25 9H62Q79 9 82 22 77 28 70 32 59 31 58 15 50 28 29 34 46 34 47 45 26 53 15 49Z"/>
+        <path fill="url(#legs)" fill-rule="evenodd" d="M11 69Q25 72 43 66L35 90H5Z M51 63Q70 56 82 46 79 54 72 60L90 90H62Z"/>
+        <path fill="url(#orbit)" fill-rule="evenodd" d="M20 24C-28 91 117 32 84 6 132 28 20 85 5 59 0 52 5 38 20 24Z"/>
+      </g>
+      <g transform="translate(75 16)">
+        <g fill="#F3F4F6" transform="skewX(-10)">
+          <path transform="translate(6 0)" d="M0 0H22L28 6V16L22 21 30 32H20L10 15H19V7.5H8.5V32H0Z"/>
+          <path transform="translate(38 0)" d="M0 0H9V32H0Z"/>
+          <path transform="translate(51 0)" d="M0 0H26V8H9V13H23L21 20H9V32H0Z"/>
+          <path transform="translate(80 0)" d="M0 0H28V8H18.5V32H9.5V8H0Z"/>
+          <path transform="translate(111.5 0)" d="M0 0H9V24H24L22 32H0Z"/>
+          <path transform="translate(139 0)" d="M0 0H9V32H0Z"/>
+          <path transform="translate(152 0)" d="M29 0 27 8H9V24.5H20.5V20H15V13H29V32H6L0 26V6L6 0Z"/>
+          <path transform="translate(185 0)" d="M0 0H9V12H21V0H30V32H21V20H9V32H0Z"/>
+          <path transform="translate(218.5 0)" d="M0 0H28L26 8H18.5V32H9.5V8H0Z"/>
+        </g>
       </g>
     </g>
-    <g class="rise word">
-      <g mask="url(#lettering)">
-        <rect x="375" y="215" width="450" height="58" fill="url(#word)"/>
-        <rect x="375" y="215" width="450" height="58" fill="url(#shine)" opacity=".55"/>
-      </g>
-    </g>
-    <text class="rise tag" x="600" y="314" text-anchor="middle" font-size="20" fill="#AFB1B6">A native League of Legends companion. Builds, tier lists, profiles and live games, written in Rust.</text>
-    <g class="chip" style="animation-delay:1.90s"><rect x="271.7" y="338" width="111.4" height="32" rx="16" fill="#16181D" stroke="#2E3138"/><circle cx="287.7" cy="354" r="3.5" fill="#F5003D"/><text x="297.7" y="359" font-size="14" font-weight="600" fill="#AFB1B6">Rust 2024</text></g><g class="chip" style="animation-delay:2.02s"><rect x="395.1" y="338" width="68.4" height="32" rx="16" fill="#16181D" stroke="#2E3138"/><circle cx="411.1" cy="354" r="3.5" fill="#D5A038"/><text x="421.1" y="359" font-size="14" font-weight="600" fill="#AFB1B6">gpui</text></g><g class="chip" style="animation-delay:2.14s"><rect x="475.5" y="338" width="163.0" height="32" rx="16" fill="#16181D" stroke="#2E3138"/><circle cx="491.5" cy="354" r="3.5" fill="#30D9D3"/><text x="501.5" y="359" font-size="14" font-weight="600" fill="#AFB1B6">Native on Linux</text></g><g class="chip" style="animation-delay:2.26s"><rect x="650.5" y="338" width="111.4" height="32" rx="16" fill="#16181D" stroke="#2E3138"/><circle cx="666.5" cy="354" r="3.5" fill="#7E88F7"/><text x="676.5" y="359" font-size="14" font-weight="600" fill="#AFB1B6">Demo mode</text></g><g class="chip" style="animation-delay:2.38s"><rect x="773.9" y="338" width="154.4" height="32" rx="16" fill="#16181D" stroke="#2E3138"/><circle cx="789.9" cy="354" r="3.5" fill="#00F0E5"/><text x="799.9" y="359" font-size="14" font-weight="600" fill="#AFB1B6">No game memory</text></g>
-    <g class="seam">
-      <rect x="150" y="414" width="900" height="2" fill="url(#seam)"/>
-      <rect x="150" y="410" width="900" height="10" fill="url(#seam)" opacity=".35" filter="url(#blur)"/>
-    </g>
-    <circle r="3" cy="415" fill="#fff">
-      <animate attributeName="cx" values="150;1050" dur="4.5s" begin="2s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;.1;.85;1" dur="4.5s" begin="2s" repeatCount="indefinite"/>
-    </circle>
+    <text x="347" y="249" fill="#d4d4e5" text-anchor="middle" font-size="33" font-weight="500"
+          font-family="Inter, 'Segoe UI', system-ui, sans-serif">A League of Legends companion</text>
   </g>
-  <rect x=".5" y=".5" width="1199" height="439" rx="18" fill="none" stroke="#fff" stroke-opacity=".08"/>
 </svg>

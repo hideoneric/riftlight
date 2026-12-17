@@ -3,7 +3,7 @@
 # Runs by hand (Actions, "macOS build", "Run workflow") and from the
 # release workflow on version tags, which attaches the zip to the release.
 # The app is not signed with an Apple Developer ID, so macOS asks before
-# the first start (see README, "macOS build").
+# the first start (see README, "Get started").
 name: macOS build
 
 on:
