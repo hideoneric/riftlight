@@ -95,12 +95,16 @@ pub mod uri {
     pub const SUMMONER: &str = "/lol-summoner/v1/current-summoner";
     /// Ranked stats of the logged-in summoner.
     pub const RANKED: &str = "/lol-ranked/v1/current-ranked-stats";
+    /// The local player's champion cards in ARAM Mayhem (champion ids).
+    pub const SUBSET_CHAMPIONS: &str =
+        "/lol-lobby-team-builder/champ-select/v1/subset-champion-list";
 
     /// Every resource above.
-    pub const WATCHED: [&str; 7] = [
+    pub const WATCHED: [&str; 8] = [
         PHASE,
         GAMEFLOW_SESSION,
         CHAMP_SELECT,
+        SUBSET_CHAMPIONS,
         READY_CHECK,
         EOG,
         SUMMONER,
@@ -1328,7 +1332,6 @@ enum Internal {
     /// A champion's Arena page from the Blitz.gg URL; `None` when Blitz.gg
     /// had none or failed.
     ArenaPage(String, i64, Option<Arc<ArenaPage>>),
-    Pickable(Vec<i64>),
     Live(Option<Box<AllGameData>>),
     /// Roster of the game with this id.
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
@@ -1378,9 +1381,9 @@ struct Actor {
     /// Blitz.gg Arena pages requested this champ select by champion key:
     /// `None` while loading, `Some(None)` when Blitz.gg had none or failed.
     arena_pages: HashMap<i64, Option<Option<Arc<ArenaPage>>>>,
-    /// ARAM choices and the session state they were fetched for.
+    /// The local player's champion cards (ARAM Mayhem), as the client
+    /// last sent them.
     pickable: Vec<i64>,
-    pickable_key: Option<(i64, u64, usize)>,
     /// Local actions already recorded as favorites.
     recorded_actions: HashSet<i64>,
     build: Option<ResolvedBuild>,
@@ -1463,7 +1466,6 @@ impl Actor {
             arena_tables_pending: false,
             arena_pages: HashMap::new(),
             pickable: Vec::new(),
-            pickable_key: None,
             recorded_actions: HashSet::new(),
             build: None,
             build_pending: None,
@@ -1613,6 +1615,7 @@ impl Actor {
                     uri::PHASE,
                     uri::GAMEFLOW_SESSION,
                     uri::CHAMP_SELECT,
+                    uri::SUBSET_CHAMPIONS,
                 ]);
                 self.refresh_history();
                 self.load_overrides();
@@ -1808,6 +1811,7 @@ impl Actor {
                     uri::PHASE,
                     uri::GAMEFLOW_SESSION,
                     uri::CHAMP_SELECT,
+                    uri::SUBSET_CHAMPIONS,
                     uri::READY_CHECK,
                 ]);
             }
@@ -1912,6 +1916,21 @@ impl Actor {
                         Ok(s) => self.on_champ_select(Some(s)),
                         Err(e) => tracing::debug!(error = %e, "bad champ select session"),
                     }
+                }
+            }
+            uri::SUBSET_CHAMPIONS => {
+                // A body that is not a list (such as null) means no cards.
+                let ids = if deleted {
+                    Vec::new()
+                } else {
+                    event.data_as::<Vec<i64>>().unwrap_or_else(|e| {
+                        tracing::debug!(error = %e, "bad champion cards");
+                        Vec::new()
+                    })
+                };
+                if ids != self.pickable {
+                    self.pickable = ids;
+                    self.emit_champ_select();
                 }
             }
             uri::READY_CHECK => {
@@ -2117,7 +2136,11 @@ impl Actor {
             self.events.send(EngineEvent::LiveRoster(None));
         }
         match phase {
-            GameflowPhase::ChampSelect => self.replay(&[uri::GAMEFLOW_SESSION, uri::CHAMP_SELECT]),
+            GameflowPhase::ChampSelect => self.replay(&[
+                uri::GAMEFLOW_SESSION,
+                uri::CHAMP_SELECT,
+                uri::SUBSET_CHAMPIONS,
+            ]),
             GameflowPhase::GameStart | GameflowPhase::InProgress | GameflowPhase::Reconnect => {
                 self.replay(&[uri::GAMEFLOW_SESSION])
             }
@@ -2209,7 +2232,6 @@ impl Actor {
                     self.arena_tables = None;
                     self.arena_pages.clear();
                     self.pickable.clear();
-                    self.pickable_key = None;
                     self.recorded_actions.clear();
                     self.sent_champ_select = None;
                     self.events.send(EngineEvent::ChampSelect(None));
@@ -2227,7 +2249,6 @@ impl Actor {
                 self.request_player_info();
                 self.request_insights();
                 self.ensure_meta();
-                self.refresh_pickable();
                 self.record_favorites();
                 self.ensure_build();
                 self.ensure_synergies();
@@ -2276,7 +2297,9 @@ impl Actor {
                 })
                 .collect();
         }
-        view.pickable = self.pickable.clone();
+        if session.allow_subset_champion_picks {
+            view.pickable = self.pickable.clone();
+        }
         view.arena = self.arena_view(session);
         if let Some((_, meta)) = &self.select_meta {
             view.meta = Arc::clone(meta);
@@ -2583,35 +2606,6 @@ impl Actor {
                 }
             };
             Self::send_internal(&tx, Internal::Meta(queue, Arc::new(meta)));
-        });
-    }
-
-    /// In ARAM, asks the client which champions the local player can pick
-    /// whenever their champion, rerolls or the bench change.
-    fn refresh_pickable(&mut self) {
-        let (Some(session), Some(client)) = (&self.session, &self.lcu) else {
-            return;
-        };
-        if !SelectMode::from_queue(session.queue_id, session.bench_enabled).is_aram() {
-            return;
-        }
-        let champion = session.local_player().map_or(0, |p| p.champion_id);
-        let bench = session
-            .bench_champion_ids
-            .len()
-            .max(session.bench_champions.len());
-        let key = (champion, session.rerolls_remaining, bench);
-        if self.pickable_key == Some(key) {
-            return;
-        }
-        self.pickable_key = Some(key);
-        let client = client.clone();
-        let tx = self.internal.clone();
-        tokio::spawn(async move {
-            match client.pickable_champion_ids().await {
-                Ok(ids) => Self::send_internal(&tx, Internal::Pickable(ids)),
-                Err(e) => tracing::debug!(error = %e, "pickable champions failed"),
-            }
         });
     }
 
@@ -3194,12 +3188,6 @@ impl Actor {
                     self.emit_champ_select();
                 }
             }
-            Internal::Pickable(ids) => {
-                if ids != self.pickable {
-                    self.pickable = ids;
-                    self.emit_champ_select();
-                }
-            }
             Internal::Live(Some(data)) => {
                 // A paused game returns the same data every second.
                 if self.live.as_deref() == Some(&*data) {
@@ -3707,6 +3695,10 @@ mod tests {
     fn watched_uris() {
         assert!(is_watched("/lol-champ-select/v1/session"));
         assert!(is_watched("/lol-gameflow/v1/gameflow-phase"));
+        assert!(is_watched(
+            "/lol-lobby-team-builder/champ-select/v1/subset-champion-list"
+        ));
+        assert!(!is_watched("/lol-champ-select/v1/pickable-champion-ids"));
         assert!(!is_watched("/lol-champ-select/v1/session/timer"));
         assert!(!is_watched("/lol-chat/v1/me"));
     }

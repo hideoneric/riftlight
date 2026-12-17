@@ -52,6 +52,7 @@ an event (404 counts as a delete).
 | `/lol-gameflow/v1/gameflow-phase` | Phase changes, page auto-navigation, live polling mode |
 | `/lol-gameflow/v1/session` | Map id and game mode for imports; the players of the current game for the Live Game page |
 | `/lol-champ-select/v1/session` | Champ select view and auto-import |
+| `/lol-lobby-team-builder/champ-select/v1/subset-champion-list` | The local player's ARAM Mayhem champion cards ("Pick a Champion"), an array of champion ids. Shown only while the session's `allowSubsetChampionPicks` is true |
 | `/lol-matchmaking/v1/ready-check` | Auto-accept |
 | `/lol-end-of-game/v1/eog-stats-block` | End of game summary on Home |
 | `/lol-summoner/v1/current-summoner` | Logged-in player |
@@ -69,7 +70,6 @@ REST calls the engine makes:
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per visible player (one with a name and a PUUID); Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per visible player (recent record per champion) | Stats stay "--" (logged at debug) |
-| `GET /lol-champ-select/v1/pickable-champion-ids` | ARAM champ select, when the bench or rerolls change | No "Pick a Champion" cards |
 | `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite (a ban click only hovers), or the Ban or Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
 | `POST /lol-champ-select/v1/session/trades/{id}/request` | User clicks a teammate whose trade is `AVAILABLE` | Warning toast |

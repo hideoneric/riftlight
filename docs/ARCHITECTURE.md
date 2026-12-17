@@ -212,7 +212,7 @@ every caller and this document.
   `game(game_id)` (one game with every player),
   `game_timeline(game_id)` (frames and events), `eog_stats_block`,
   `lobby`, `champion_masteries(summoner_id)`. Champ select actions, each sent only after
-  a user click: `pickable_champion_ids`,
+  a user click:
   `set_champ_select_action(action_id, champion_id, completed)`,
   `bench_swap(champion_id)`,
   `request_trade(trade_id)`, `chat_conversations`,
@@ -559,9 +559,10 @@ every caller and this document.
 - LCU handling: the connector looks for the client every 2 s
   (`RETRY_INTERVAL`), then subscribes to the WebSocket and forwards only
   the resources in `uri::WATCHED` (gameflow phase and session, champ select
-  session, ready check, end of game stats, current summoner, current ranked
-  stats). After connecting, and on `Command::Refresh`, the engine fetches
-  each of them once and handles the result like an event.
+  session and ARAM Mayhem champion cards, ready check, end of game stats,
+  current summoner, current ranked stats). After connecting, and on
+  `Command::Refresh`, the engine fetches each of them once and handles the
+  result like an event.
 - Live polling: every second while the gameflow says a game runs or the last
   poll returned data, every 5 s while no League Client is connected (to
   notice a game after a client crash), and not at all otherwise.

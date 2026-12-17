@@ -36,7 +36,7 @@ the Windows demo checks and remaining live tests.
 | Team damage bars, send to lobby chat | Built | Blitz.gg damage split per champion, LCU chat | Message is sent only on click |
 | Ban and Lock in buttons | Built | LCU champ select actions | The header shows the action for a hovered champion during your turn, whether you hovered it in the client or in Riftlight. Riftlight sends it only on click. |
 | Focus Riftlight on champ select | Built | Gameflow phase | Off by default |
-| ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, pickable champions, Blitz.gg win rates | Swaps and trades only on click |
+| ARAM and ARAM Mayhem bench, trades, champion choice | Built | LCU session, ARAM Mayhem champion cards, Blitz.gg win rates | Swaps and trades only on click |
 | Synergy lists | Built | Blitz.gg `champion_synergies_stats_unlimited` | With Blitz.gg as the build source, draft suggestions show a list for each eligible ally with a champion and role outside your ban turn. |
 | Arena suggestions and build | Built | Blitz.gg `arena_champions`, `arena_trios` and `arena_champion`; saved favorites | Needs Blitz.gg as the build source. Crowd favorites, best champions, best 3v3 teams, the teammate's best duo partners and the pick's items and skill order. These are general tiers, not offers. |
 | Matchup, one-trick and pro builds in champ select | Built | Blitz.gg `champion_builds_tags` (`match_up_champion_id`, `is_otp`), `pro_match_ids` | In draft with Blitz.gg as the build source, the Builds tab lists builds against the matchup from the header dropdown, one-trick builds and pro builds under the pick's own variants. Pro imports take the stat shards from the recommended build. |

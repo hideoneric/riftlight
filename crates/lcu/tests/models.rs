@@ -266,6 +266,16 @@ fn aram_session_bench_and_trades() {
 }
 
 #[test]
+fn mayhem_session_offers_champion_cards() {
+    let s: ChampSelectSession = parse("champ_select_mayhem_cards.json");
+    assert_eq!(s.queue_id, Some(2400));
+    assert!(s.allow_subset_champion_picks);
+    // Plain ARAM has no cards.
+    let aram: ChampSelectSession = parse("champ_select_aram.json");
+    assert!(!aram.allow_subset_champion_picks);
+}
+
+#[test]
 fn chat_conversations() {
     let list: Vec<ChatConversation> = parse("chat_conversations.json");
     assert_eq!(list.len(), 2);
