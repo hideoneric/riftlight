@@ -169,8 +169,8 @@ window shows, since nothing can be clicked in a scripted run:
   on any start page, which shows the "Live Game" banner; without it only
   the live game and overlay pages (or no `RIFTLIGHT_PAGE`) are in game.
   `setup-champ-select`, `setup-in-game` and `setup-search` open the setup
-  dialog on a later step, and `update` shows the title bar's update
-  button.
+  dialog on a later step, `update` shows the title bar's update
+  button, and `update-downloading` shows it mid-download.
 - `RIFTLIGHT_DEMO_SCROLL=<px>`: shows a page or the settings dialog as if
   scrolled down by that many pixels.
 - `RIFTLIGHT_DEMO_MATCH`: the game a `match_detail*` page opens, and the

@@ -875,14 +875,27 @@ const SEARCHED: usize = 6;
 /// game, so their screenshots and benchmarks have no banner.
 ///
 /// `RIFTLIGHT_DEMO_STATE=update` adds a newer release, which shows the
-/// title bar's "Update" button.
+/// title bar's "Update" button; `update-downloading` shows it while the
+/// release downloads.
 pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
+    use rl_engine::update::{Download, RELEASES_PAGE, Release, UpdateProgress};
+
     let mut events = startup_events(settings, start);
-    if std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "update") {
-        events.push(EngineEvent::UpdateAvailable(rl_engine::update::Release {
+    let demo_state = std::env::var("RIFTLIGHT_DEMO_STATE").unwrap_or_default();
+    if matches!(demo_state.trim(), "update" | "update-downloading") {
+        events.push(EngineEvent::UpdateAvailable(Release {
             version: "9.9.0".to_owned(),
-            url: rl_engine::update::RELEASES_PAGE.to_owned(),
+            url: RELEASES_PAGE.to_owned(),
+            download: Some(Download {
+                name: "Riftlight-9.9.0-setup.exe".to_owned(),
+                url: RELEASES_PAGE.to_owned(),
+                size: 1,
+                sha256: [0; 32],
+            }),
         }));
+    }
+    if demo_state.trim() == "update-downloading" {
+        events.push(EngineEvent::UpdateProgress(UpdateProgress::Downloading(37)));
     }
     events
 }
@@ -1194,6 +1207,13 @@ async fn backend(
                             build.variant_name().unwrap_or_else(|| build.label.clone()),
                             champion(champion_id).1
                         )))
+                    }
+                    Command::InstallUpdate(_) => {
+                        send(EngineEvent::UpdateProgress(
+                            rl_engine::update::UpdateProgress::Failed(
+                                "Demo mode does not install updates.".to_owned(),
+                            ),
+                        ));
                     }
                     Command::Refresh | Command::StartCrawler | Command::StopCrawler => {
                         send(EngineEvent::info("Demo mode: nothing to do."));

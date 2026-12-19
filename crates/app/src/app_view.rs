@@ -43,7 +43,7 @@ use rl_engine::lcu::GameflowPhase;
 
 use crate::assets::icons;
 use crate::components::{
-    TextInput, TextInputEvent, avatar, icon, scroll_container, toast_stack, tooltip,
+    TextInput, TextInputEvent, avatar, icon, scroll_container, tabular, toast_stack, tooltip,
 };
 use crate::overlay;
 use crate::state::{AppState, LiveUpdated};
@@ -404,7 +404,11 @@ impl AppView {
         let update = state
             .update
             .clone()
-            .filter(|_| state.settings.check_for_updates);
+            // A running download keeps its button, so the app never quits
+            // to install without the user seeing why.
+            .filter(|_| state.settings.check_for_updates || state.update_download.is_some());
+        let update_download = state.update_download;
+        let update_state = self.state.clone();
 
         let drag_area = move || {
             div()
@@ -590,7 +594,9 @@ impl AppView {
                             }),
                         ),
                     )
-                    .when_some(update, |bar, release| bar.child(update_button(release)))
+                    .when_some(update, |bar, release| {
+                        bar.child(update_button(release, update_download, update_state))
+                    })
                     .child(drag_area())
                     .when(own_controls, |bar| {
                         bar.child(window_control(
@@ -1062,10 +1068,29 @@ fn game_switcher(state: &Entity<AppState>, cx: &mut Context<AppView>) -> impl In
     .with_priority(2)
 }
 
-/// The title bar's "Update" button, shown when a newer release exists. It
-/// opens the release page in the browser; Riftlight downloads nothing.
-fn update_button(release: rl_engine::update::Release) -> impl IntoElement {
-    let url = release.url.clone();
+/// The title bar's "Update" button, shown when a newer release exists. A
+/// click downloads and installs the release (Riftlight quits while the
+/// installer runs), or opens the release page when there is no file for
+/// this platform. While the file downloads, the button shows the percent.
+fn update_button(
+    release: rl_engine::update::Release,
+    downloading: Option<u8>,
+    state: Entity<AppState>,
+) -> impl IntoElement {
+    let (label, hint) = match (downloading, &release.download) {
+        (Some(percent), _) => (
+            format!("Downloading {percent}%"),
+            format!("Riftlight restarts when {} is installed", release.version),
+        ),
+        (None, Some(_)) => (
+            format!("Update to {}", release.version),
+            format!("Download and install Riftlight {}", release.version),
+        ),
+        (None, None) => (
+            format!("Update to {}", release.version),
+            format!("Open the download page for Riftlight {}", release.version),
+        ),
+    };
     div()
         .id("nav-update")
         .ml(px(6.))
@@ -1079,15 +1104,14 @@ fn update_button(release: rl_engine::update::Release) -> impl IntoElement {
         .text_size(theme::META)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::ONLINE)
-        .cursor_pointer()
-        .hover(|s| s.bg(theme::TOGGLE_ON))
-        .tooltip(tooltip(format!(
-            "Open the download page for Riftlight {}",
-            release.version
-        )))
-        .on_click(move |_, _, cx| cx.open_url(&url))
+        .when(downloading.is_none(), |d| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(theme::TOGGLE_ON))
+                .on_click(move |_, _, cx| state.update(cx, |s, cx| s.install_update(cx)))
+        })
+        .tooltip(tooltip(hint))
         .child(icon(icons::CARET_UP, px(14.), theme::ONLINE))
-        .child(format!("Update to {}", release.version))
+        .child(tabular(div().child(label)))
 }
 
 /// A 30px square icon button of the title bar.

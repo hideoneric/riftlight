@@ -205,7 +205,7 @@ impl SettingsPage {
                 "settings-check-updates",
                 "Check for updates",
                 "Ask GitHub for a newer release when Riftlight starts. An Update button then \
-                 appears at the top.",
+                 appears at the top and installs it.",
                 settings.check_for_updates,
                 |s, on| s.check_for_updates = on,
             ),

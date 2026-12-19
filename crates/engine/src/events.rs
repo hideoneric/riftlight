@@ -133,6 +133,11 @@ pub enum Command {
     LoadContent(crate::content::ContentRequest),
     /// Stop the engine.
     Shutdown,
+    /// Download the release's file for this platform, check its checksum
+    /// and start the installer. Answers with
+    /// [`EngineEvent::UpdateProgress`], ending in `Installing` (the app
+    /// should quit) or `Failed`.
+    InstallUpdate(crate::update::Download),
 }
 
 /// League Client connection state.
@@ -596,6 +601,8 @@ pub enum EngineEvent {
     /// [`Settings::check_for_updates`] turns on; the app ignores the event
     /// while the setting is off.
     UpdateAvailable(crate::update::Release),
+    /// How far [`Command::InstallUpdate`] got.
+    UpdateProgress(crate::update::UpdateProgress),
     /// A message for the user.
     Notification(Notification),
 }

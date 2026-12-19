@@ -20,6 +20,7 @@ use rl_engine::lcu::models::{EogStatsBlock, RankedStats, Summoner};
 use rl_engine::profile::{Benchmark, BenchmarkKey, MatchDetailView, MatchView, ProfileView};
 use rl_engine::riot_api::Platform;
 use rl_engine::stats::{CrawlProgress, Role, TierEntry};
+use rl_engine::update::UpdateProgress;
 use rl_engine::{
     ChampSelectView, ChampionBuildView, ChampionPart, Command, ConnectionState, Counters,
     EngineEvent, ImportReport, LiveGameSnapshot, LiveRoster, Notification, NotificationLevel,
@@ -51,8 +52,18 @@ impl Commands {
     /// Sends a command. The channel is unbounded, so this never blocks; it
     /// only fails when the engine has stopped, which is logged.
     pub fn send(&self, command: Command) {
-        if let Err(e) = self.0.try_send(command) {
-            tracing::warn!(command = ?e.into_inner(), "engine is not running, command dropped");
+        self.sent(command);
+    }
+
+    /// Like [`Commands::send`], but returns `false` when the engine is not
+    /// running and the command was dropped.
+    pub fn sent(&self, command: Command) -> bool {
+        match self.0.try_send(command) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(command = ?e.into_inner(), "engine is not running, command dropped");
+                false
+            }
         }
     }
 }
@@ -339,8 +350,11 @@ pub struct AppState {
     pub notifications: VecDeque<Toast>,
     next_toast_id: u64,
     /// A newer Riftlight release, once the engine's update check found one.
-    /// The title bar shows a button that opens its page.
+    /// The title bar shows a button that installs it, or opens its page
+    /// when the release has no file for this platform.
     pub update: Option<rl_engine::update::Release>,
+    /// Percent downloaded while an update downloads, `None` otherwise.
+    pub update_download: Option<u8>,
 
     images: HashMap<ImageKey, PathBuf>,
     // Requests already sent. A `RefCell` so the image helpers work from
@@ -404,6 +418,7 @@ impl AppState {
             notifications: VecDeque::new(),
             next_toast_id: 0,
             update: None,
+            update_download: None,
             images: HashMap::new(),
             requested_images: RefCell::new(HashMap::new()),
             content: Default::default(),
@@ -593,13 +608,23 @@ impl AppState {
                     self.push_toast(
                         NotificationLevel::Info,
                         format!(
-                            "Riftlight {} is out. Click \"Update\" at the top to download it.",
+                            "Riftlight {} is out. Click \"Update\" at the top to install it.",
                             release.version
                         ),
                     );
                     self.update = Some(release);
                 }
             }
+            EngineEvent::UpdateProgress(progress) => match progress {
+                UpdateProgress::Downloading(percent) => self.update_download = Some(percent),
+                // The installer replaces this copy, so it must not be
+                // running.
+                UpdateProgress::Installing => cx.quit(),
+                UpdateProgress::Failed(message) => {
+                    self.update_download = None;
+                    self.push_toast(NotificationLevel::Error, message);
+                }
+            },
             EngineEvent::Notification(note) => self.push_toast(note.level, note.message),
             EngineEvent::Content(response) => self.content.apply(response),
         }
@@ -1099,6 +1124,29 @@ impl AppState {
     pub fn dismiss_toast(&mut self, id: u64, cx: &mut Context<Self>) {
         self.notifications.retain(|t| t.id != id);
         cx.notify();
+    }
+
+    /// Starts installing the update, or opens its page when it has no file
+    /// for this platform. Does nothing while a download runs.
+    pub fn install_update(&mut self, cx: &mut Context<Self>) {
+        let Some(release) = &self.update else { return };
+        if self.update_download.is_some() {
+            return;
+        }
+        match &release.download {
+            Some(file) => {
+                if self.commands.sent(Command::InstallUpdate(file.clone())) {
+                    self.update_download = Some(0);
+                } else {
+                    self.push_toast(
+                        NotificationLevel::Error,
+                        "Could not start the update. Restart Riftlight and try again.".to_owned(),
+                    );
+                }
+                cx.notify();
+            }
+            None => cx.open_url(&release.url),
+        }
     }
 
     fn push_toast(&mut self, level: NotificationLevel, message: String) {

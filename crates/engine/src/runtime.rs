@@ -1670,8 +1670,36 @@ impl Actor {
             } => self.load_match(platform, game_id, puuid),
             Command::LoadBenchmark(key) => self.load_benchmark(key),
             Command::LoadContent(request) => self.load_content(request),
+            Command::InstallUpdate(file) => self.install_update(file),
             Command::Shutdown => {}
         }
+    }
+
+    /// Downloads and starts an update in the background. The app quits
+    /// when it gets `Installing`.
+    fn install_update(&self, file: crate::update::Download) {
+        use crate::update::UpdateProgress;
+
+        let events = self.events.clone();
+        let dir = self.paths.updates_dir();
+        self.spawn(async move {
+            let progress = events.clone();
+            let result = crate::update::download(&file, &dir, |percent| {
+                progress.send(EngineEvent::UpdateProgress(UpdateProgress::Downloading(
+                    percent,
+                )));
+            })
+            .await
+            .and_then(|path| crate::update::install(&path));
+            let state = match result {
+                Ok(()) => UpdateProgress::Installing,
+                Err(e) => {
+                    tracing::warn!(error = %e, "update failed");
+                    UpdateProgress::Failed(e)
+                }
+            };
+            events.send(EngineEvent::UpdateProgress(state));
+        });
     }
 
     fn update_settings(&mut self, new: Settings) {
