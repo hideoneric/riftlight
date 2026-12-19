@@ -248,13 +248,12 @@ const STARTING_GOLD: i64 = 500;
 /// Splits a pro game's purchases into starting items and core items.
 ///
 /// Starting items are the starters and consumables bought before anything
-/// else, duplicates kept (two Health Potions), up to the [`STARTING_GOLD`]
-/// every player starts with, so a Control Ward bought on the first back is
-/// not one. Core items are the completed
-/// items and tier 2+ boots in purchase order, each listed once, so the
-/// potions, wards and components bought later stay out. Without static
-/// data, or when nothing in the path is completed, the core items are the
-/// purchases each listed once.
+/// else, duplicates kept (two Health Potions), up to the 500 gold every
+/// player starts with, so a Control Ward bought on the first back is not
+/// one. Core items are the completed items and tier 2+ boots in purchase
+/// order, each listed once, so the potions, wards and components bought
+/// later stay out. Without static data, or when nothing in the path is
+/// completed, the core items are the purchases each listed once.
 pub fn pro_items(path: &[i64], static_data: Option<&StaticData>) -> (Vec<i64>, Vec<i64>) {
     let unique = |ids: &mut dyn Iterator<Item = i64>| -> Vec<i64> {
         let mut seen = std::collections::HashSet::new();
