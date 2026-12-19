@@ -19,7 +19,7 @@ use rl_blitz::{
     StaticRefs, exclusive_item_groups,
 };
 use rl_ddragon::{STAT_SHARD_ROWS, StaticData};
-use rl_stats::{Build, ChampionStats, Role, RunePage, Skill, TierEntry, TierGrade};
+use rl_stats::{Build, ChampionStats, ItemClassifier, Role, RunePage, Skill, TierEntry, TierGrade};
 
 use crate::settings::BuildSource;
 
@@ -173,21 +173,28 @@ impl SourcedBuild {
         }
     }
 
-    /// The build of one pro game: its runes, spells, items in purchase
-    /// order and skill order. Pro games list only six runes, so `shards`
-    /// fills the three stat shards (zeros leave them empty, which the
-    /// import planner rejects).
-    pub fn from_pro(m: &ProMatch, shards: [i64; 3]) -> SourcedBuild {
+    /// The build of one pro game: its runes, spells, items and skill order.
+    /// Pro games list only six runes, so `shards` fills the three stat
+    /// shards (zeros leave them empty, which the import planner rejects).
+    /// See [`pro_items`] for how the purchases split into starting and
+    /// core items.
+    pub fn from_pro(
+        m: &ProMatch,
+        shards: [i64; 3],
+        static_data: Option<&StaticData>,
+    ) -> SourcedBuild {
         let mut perks = [0i64; 9];
         for (slot, &perk) in perks.iter_mut().zip(m.runes.iter().take(6)) {
             *slot = perk;
         }
         perks[6..].copy_from_slice(&shards);
         let skill_order = skills_from_slots(&m.skill_order);
-        let path = if m.build_path.is_empty() {
-            &m.items
+        // Final items are in inventory order, not purchase order, so they
+        // give no starting items.
+        let (starting_items, core_items) = if m.build_path.is_empty() {
+            (Vec::new(), pro_items(&m.items, static_data).1)
         } else {
-            &m.build_path
+            pro_items(&m.build_path, static_data)
         };
         let build = Build {
             runes: RunePage {
@@ -199,8 +206,8 @@ impl SourcedBuild {
                 m.spells.first().copied().unwrap_or(0),
                 m.spells.get(1).copied().unwrap_or(0),
             ],
-            starting_items: Vec::new(),
-            core_items: path.clone(),
+            starting_items,
+            core_items,
             boots: None,
             situational_items: Vec::new(),
             skill_max: max_order(&skill_order),
@@ -233,6 +240,54 @@ impl SourcedBuild {
     pub fn variant_name(&self) -> Option<String> {
         (!self.name_tags.is_empty()).then(|| self.name_tags.join(" / "))
     }
+}
+
+/// The gold every player starts a Summoner's Rift game with.
+const STARTING_GOLD: i64 = 500;
+
+/// Splits a pro game's purchases into starting items and core items.
+///
+/// Starting items are the starters and consumables bought before anything
+/// else, duplicates kept (two Health Potions), up to the [`STARTING_GOLD`]
+/// every player starts with, so a Control Ward bought on the first back is
+/// not one. Core items are the completed
+/// items and tier 2+ boots in purchase order, each listed once, so the
+/// potions, wards and components bought later stay out. Without static
+/// data, or when nothing in the path is completed, the core items are the
+/// purchases each listed once.
+pub fn pro_items(path: &[i64], static_data: Option<&StaticData>) -> (Vec<i64>, Vec<i64>) {
+    let unique = |ids: &mut dyn Iterator<Item = i64>| -> Vec<i64> {
+        let mut seen = std::collections::HashSet::new();
+        ids.filter(|&id| id > 0 && seen.insert(id)).collect()
+    };
+    let Some(data) = static_data else {
+        return (Vec::new(), unique(&mut path.iter().copied()));
+    };
+    let mut starting = Vec::new();
+    let mut gold = 0;
+    for &id in path {
+        let Some(item) = data.item(id) else {
+            break;
+        };
+        if item.has_tag("Trinket") {
+            continue;
+        }
+        gold += item.gold.total;
+        if !(item.is_starter() || item.has_tag("Consumable")) || gold > STARTING_GOLD {
+            break;
+        }
+        starting.push(id);
+    }
+    let core = unique(
+        &mut path
+            .iter()
+            .copied()
+            .filter(|&id| data.is_completed(id) || data.is_boots(id)),
+    );
+    if core.is_empty() {
+        return (starting, unique(&mut path.iter().copied()));
+    }
+    (starting, core)
 }
 
 /// The stat shards of `page` when each is valid for its row, else the
@@ -577,7 +632,7 @@ mod tests {
     #[test]
     fn pro_build_takes_the_shards_it_is_given() {
         let shards = [5005, 5008, 5001];
-        let b = SourcedBuild::from_pro(&pro_match(), shards);
+        let b = SourcedBuild::from_pro(&pro_match(), shards, None);
         assert_eq!(
             b.build.runes.perks,
             [8112, 8139, 8138, 8135, 8226, 8210, 5005, 5008, 5001]
@@ -596,7 +651,7 @@ mod tests {
         let mut m = pro_match();
         m.build_path.clear();
         assert_eq!(
-            SourcedBuild::from_pro(&m, shards).build.core_items,
+            SourcedBuild::from_pro(&m, shards, None).build.core_items,
             [3020, 6655, 3340]
         );
     }

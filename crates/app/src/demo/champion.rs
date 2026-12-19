@@ -531,7 +531,16 @@ fn pro_matches(id: i64, role: Role) -> Vec<ProMatch> {
                 primary_tree: build.runes.primary_style,
                 secondary_tree: build.runes.sub_style,
                 spells: build.spells.to_vec(),
-                build_path: build.core_items.clone(),
+                // Like a real game: the starting items and a ward come
+                // before the core items.
+                build_path: build
+                    .starting_items
+                    .iter()
+                    .chain(&[3340])
+                    .chain(&build.core_items)
+                    .chain(&build.boots)
+                    .copied()
+                    .collect(),
                 skill_order: vec![1, 3, 2, 1, 1, 4, 1, 3, 1, 3, 4, 3, 3, 2, 2, 4, 2, 2],
             }
         })

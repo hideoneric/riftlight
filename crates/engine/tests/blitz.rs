@@ -5,8 +5,10 @@
 use std::cell::RefCell;
 
 use futures::executor::block_on;
-use rl_engine::blitz::{BlitzBuild, Queue, Role as BlitzRole, RunePage, SampleSizes};
-use rl_engine::builds::{BuildOrigin, SourcedBuild, first_build, source_order, static_refs};
+use rl_engine::blitz::{BlitzBuild, ProMatch, Queue, Role as BlitzRole, RunePage, SampleSizes};
+use rl_engine::builds::{
+    BuildOrigin, SourcedBuild, first_build, pro_items, source_order, static_refs,
+};
 use rl_engine::ddragon::StaticData;
 use rl_engine::lcu::models::ItemSetBlock;
 use rl_engine::planner::{ImportParts, PlanInput, plan_import};
@@ -372,4 +374,53 @@ async fn live_blitz_builds_plan_cleanly() {
             println!("  blocks {names:?}");
         }
     }
+}
+
+/// A pro game's purchase path opens with a starter, Health Potions and a
+/// ward. The row and the import must show the completed items and boots,
+/// not the potions (seen on Rell support, where both row icons were
+/// potions).
+#[test]
+fn pro_build_splits_starting_and_core_items() {
+    let data = static_data();
+    let path = [1055, 2003, 3340, 1001, 1058, 3089, 3006, 2003, 1058, 3157];
+    let (starting, core) = pro_items(&path, Some(&data));
+    assert_eq!(starting, [1055, 2003]);
+    assert_eq!(core, [3089, 3006, 3157]);
+    // Doran's Blade and one potion use the 500 starting gold; a second
+    // potion was bought on a back.
+    let (starting, _) = pro_items(&[1055, 2003, 2003, 1058, 3089], Some(&data));
+    assert_eq!(starting, [1055, 2003]);
+    // Final items are not a purchase order: no starting items from them.
+    let m = ProMatch {
+        player: "Player One".into(),
+        team: String::new(),
+        region: "EUW1".into(),
+        timestamp_ms: 0,
+        duration_secs: 1800,
+        win: true,
+        kills: 1,
+        deaths: 1,
+        assists: 1,
+        champion_id: 103,
+        opponent_id: 7,
+        lane: "MIDDLE".into(),
+        items: vec![1055, 3089, 3157, 3340],
+        runes: Vec::new(),
+        primary_tree: 0,
+        secondary_tree: 0,
+        spells: Vec::new(),
+        build_path: Vec::new(),
+        skill_order: Vec::new(),
+    };
+    let b = SourcedBuild::from_pro(&m, [0; 3], Some(&data)).build;
+    assert!(b.starting_items.is_empty());
+    assert_eq!(b.core_items, [3089, 3157]);
+    // Without static data the purchases are listed once each.
+    let (starting, core) = pro_items(&[2003, 2003, 3089], None);
+    assert!(starting.is_empty());
+    assert_eq!(core, [2003, 3089]);
+    // A path with no completed item keeps its purchases.
+    let (_, core) = pro_items(&[1055, 2003, 1058, 1058], Some(&data));
+    assert_eq!(core, [1055, 2003, 1058]);
 }

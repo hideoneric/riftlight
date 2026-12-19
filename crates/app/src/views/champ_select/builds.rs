@@ -14,6 +14,7 @@ use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*,
 use rl_engine::blitz::{BuildFilter, KeystoneOption, ProMatch, Queue};
 use rl_engine::builds::stat_shards_or_default;
 use rl_engine::champ_select::SelectMode;
+use rl_engine::ddragon::StaticData;
 use rl_engine::stats::{Role, RunePage};
 use rl_engine::{
     BuildOrigin, BuildSource, ChampSelectView, ChampionPart, Command, ImportReport, PartKey,
@@ -272,7 +273,11 @@ fn page_rows(group: Group, part: &ChampionPart) -> Vec<Row> {
 
 /// Rows of recent pro games. Pro games list no stat shards, so the import
 /// takes them from `shards_from` (the pick's recommended build).
-fn pro_rows(part: &ChampionPart, shards_from: Option<&RunePage>) -> Vec<Row> {
+fn pro_rows(
+    part: &ChampionPart,
+    shards_from: Option<&RunePage>,
+    static_data: Option<&StaticData>,
+) -> Vec<Row> {
     let ChampionPart::ProMatches(games) = part else {
         return Vec::new();
     };
@@ -285,7 +290,7 @@ fn pro_rows(part: &ChampionPart, shards_from: Option<&RunePage>) -> Vec<Row> {
             group: Group::Pro,
             key: format!("{} {}", m.player, m.timestamp_ms).into(),
             name: truncate_chars(&m.player, NAME_CHARS).into(),
-            sourced: SourcedBuild::from_pro(m, shards),
+            sourced: SourcedBuild::from_pro(m, shards, static_data),
         })
         .collect()
 }
@@ -373,7 +378,7 @@ fn extra_sections(
     let pros = part_body(
         state,
         request(PartKey::ProMatches),
-        |part| pro_rows(part, shards_from),
+        |part| pro_rows(part, shards_from, state.static_data.as_deref()),
         None,
     );
     if let Some(body) = pros {
