@@ -1,27 +1,21 @@
-//! The after-game summary on the Live Game page: the result, the game
-//! length and one table per team from the client's end of game stats
-//! (`state.end_of_game`). It shows from the end of a game until the game
-//! is in the match history; then the Live Game page shows the game's
-//! match details in its place ([`listed_game`]), like the reference.
-//! Names open the player's profile and champions open the champion page.
+//! The after-game summary on the Live Game page, from the client's end of
+//! game stats (`state.end_of_game`): the result, the mode and length, and
+//! the match details scoreboard (`scoreboard::overview`). It shows from the
+//! end of a game until the game is in the match history; then the Live Game
+//! page shows the game's match details in its place ([`listed_game`]),
+//! like the reference. Names open the player's profile.
 
-use gpui::{Div, Entity, IntoElement, SharedString, div, prelude::*, px};
-use rl_engine::lcu::models::{EogPlayer, EogStatsBlock, EogTeam};
+use gpui::{Div, Entity, div, prelude::*, px};
+use rl_engine::lcu::models::EogStatsBlock;
+use rl_engine::profile::{MatchView, match_from_eog};
 
-use rl_engine::profile::MatchView;
-
-use crate::components::{avatar, card, item_icon, tabular, truncate_chars};
-use crate::format::format_count;
+use crate::components::{card, champion_icon};
 use crate::state::AppState;
 use crate::theme;
-use crate::views::champ_select::{open_champion_on_click, player_name};
-
-/// Width of the player column.
-const NAME_W: f32 = 230.;
-/// Width of a number column.
-const NUMBER_W: f32 = 84.;
-/// Item icon size.
-const ITEM: f32 = 24.;
+use crate::views::champ_select::open_champion_on_click;
+use crate::views::match_detail::scoreboard;
+use crate::views::match_detail::{result_color, result_title};
+use crate::views::match_row::{dot, format_duration};
 
 /// The game that just ended as the match history lists it, and the local
 /// player's PUUID, once both are known.
@@ -54,180 +48,99 @@ fn mode_name(eog: &EogStatsBlock) -> String {
     }
 }
 
-/// The summary of the last game.
-pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>) -> Div {
-    let won = eog
-        .teams
+/// The local player's PUUID in the end of game stats, empty when unknown.
+fn local_puuid(eog: &EogStatsBlock, state: &AppState) -> String {
+    eog.teams
         .iter()
-        .find(|t| t.is_player_team)
-        .map(|t| t.is_winning_team);
-    let (result, color) = match won {
-        Some(true) => ("Victory", theme::WIN),
-        Some(false) => ("Defeat", theme::LOSS),
-        None => ("Game over", theme::TEXT),
-    };
-    let mode = mode_name(eog);
-    let length = format!("{}:{:02}", eog.game_length / 60, eog.game_length % 60);
+        .flat_map(|t| &t.players)
+        .find(|p| p.is_local_player)
+        .or(eog.local_player.as_ref())
+        .map(|p| p.puuid.clone())
+        .filter(|p| !p.is_empty())
+        .or_else(|| state.summoner.as_ref().map(|s| s.puuid.clone()))
+        .unwrap_or_default()
+}
 
+/// The summary of the last game, laid out like its match details.
+pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>) -> Div {
+    let game = match_from_eog(eog);
+    let puuid = local_puuid(eog, state);
+    // Bots have no PUUID either, so an unknown one must not match them.
+    let player = (!puuid.is_empty()).then(|| game.player(&puuid)).flatten();
+    let (title, color) = match player {
+        Some(p) => (result_title(&game, p), result_color(&game, p)),
+        None => ("Game over".to_owned(), theme::TEXT),
+    };
+    let meta = |text: String| {
+        div()
+            .text_size(theme::BODY)
+            .text_color(theme::TEXT_LABEL)
+            .child(text)
+    };
+    let portrait = player.map(|p| {
+        let image = div()
+            .size(px(64.))
+            .flex_none()
+            .rounded(px(8.))
+            .border_2()
+            .border_color(color)
+            .overflow_hidden()
+            .child(champion_icon(
+                state.champion_image(p.champion_id),
+                state.champion_name(p.champion_id).unwrap_or(""),
+                px(60.),
+            ));
+        open_champion_on_click("post-game-champion", entity, p.champion_id, image)
+    });
     let header = div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_4)
-        .child(
-            div()
-                .text_size(theme::TITLE)
-                .font_weight(theme::BOLD)
-                .text_color(color)
-                .child(result),
-        )
+        .gap(px(14.))
+        .children(portrait)
         .child(
             div()
                 .flex_1()
-                .text_size(theme::BODY)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(format!("{mode} · {length}")),
-        );
-
-    // The player's team first.
-    let mut teams: Vec<&EogTeam> = eog.teams.iter().collect();
-    teams.sort_by_key(|t| !t.is_player_team);
-    div()
-        .flex()
-        .flex_col()
-        .gap(theme::SPACE_4)
-        .child(card().child(header))
-        .children(
-            teams
-                .into_iter()
-                .enumerate()
-                .map(|(i, team)| team_table(i, team, state, entity)),
-        )
-}
-
-fn team_table(index: usize, team: &EogTeam, state: &AppState, entity: &Entity<AppState>) -> Div {
-    let (label, color) = if team.is_winning_team {
-        ("Victory", theme::WIN)
-    } else {
-        ("Defeat", theme::LOSS)
-    };
-    let header = div()
-        .flex()
-        .items_center()
-        .h(px(28.))
-        .text_size(theme::META)
-        .font_weight(theme::SEMIBOLD)
-        .text_color(theme::TEXT_HINT)
-        .child(
-            div()
-                .w(px(NAME_W))
-                .text_color(color)
-                .child(if team.is_player_team {
-                    format!("{label} (Your Team)")
-                } else {
-                    label.to_owned()
-                }),
-        )
-        .child(number_cell("KDA"))
-        .child(number_cell("CS"))
-        .child(number_cell("Gold"))
-        .child(number_cell("Damage"))
-        .child(div().pl(theme::SPACE_4).child("Items"));
-    card().gap(px(2.)).child(header).children(
-        team.players
-            .iter()
-            .enumerate()
-            .map(|(i, p)| player_row(index * 10 + i, p, state, entity)),
-    )
-}
-
-fn player_row(index: usize, p: &EogPlayer, state: &AppState, entity: &Entity<AppState>) -> Div {
-    let stat = |key: &str| p.stat(key).unwrap_or(0);
-    let name = if p.riot_id_game_name.is_empty() {
-        p.summoner_name.clone()
-    } else {
-        p.riot_id_game_name.clone()
-    };
-    let riot_id = (!p.riot_id_tag_line.is_empty())
-        .then(|| format!("{}#{}", p.riot_id_game_name, p.riot_id_tag_line));
-    let champion = state
-        .champion_name(p.champion_id)
-        .map_or_else(|| p.champion_name.clone(), str::to_owned);
-    let kda = format!(
-        "{} / {} / {}",
-        stat("CHAMPIONS_KILLED"),
-        stat("NUM_DEATHS"),
-        stat("ASSISTS")
-    );
-    let cs = stat("MINIONS_KILLED") + stat("NEUTRAL_MINIONS_KILLED");
-    div()
-        .flex()
-        .items_center()
-        .h(px(40.))
-        .rounded(theme::RADIUS_SMALL)
-        .when(p.is_local_player, |d| d.bg(theme::RAISED))
-        .child(
-            div()
-                .w(px(NAME_W))
                 .flex()
-                .items_center()
-                .gap(theme::SPACE_2)
-                .px(theme::SPACE_1)
-                .child(open_champion_on_click(
-                    ("post-game-champion", index),
-                    entity,
-                    p.champion_id,
-                    avatar(state.champion_image(p.champion_id), &champion, px(30.)),
-                ))
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(22.))
+                        .font_weight(theme::BOLD)
+                        .text_color(theme::TEXT)
+                        .child(title),
+                )
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .min_w(px(0.))
-                        .child(player_name(
-                            ("post-game-name", index),
-                            entity,
-                            riot_id.as_deref(),
-                            div()
-                                .text_size(theme::BODY)
-                                .font_weight(theme::SEMIBOLD)
-                                .text_color(theme::TEXT)
-                                .whitespace_nowrap()
-                                .child(truncate_chars(&name, 22)),
-                        ))
-                        .child(
-                            div()
-                                .text_size(theme::CAPTION)
-                                .text_color(theme::TEXT_HINT)
-                                .child(SharedString::from(format!(
-                                    "{champion} · Level {}",
-                                    p.level
-                                ))),
-                        ),
+                        .items_center()
+                        .gap(px(8.))
+                        .child(meta(mode_name(eog)))
+                        .child(dot())
+                        .child(meta(format!("{} mins", format_duration(eog.game_length)))),
                 ),
-        )
-        .child(number_cell(kda))
-        .child(number_cell(format_count(cs)))
-        .child(number_cell(format_count(stat("GOLD_EARNED"))))
-        .child(number_cell(format_count(stat(
-            "TOTAL_DAMAGE_DEALT_TO_CHAMPIONS",
-        ))))
+        );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(15.))
+        .child(header)
         .child(
-            div().flex().gap(px(2.)).pl(theme::SPACE_4).children(
-                p.items
-                    .iter()
-                    .filter(|&&item| item > 0)
-                    .map(|&item| item_icon(state.item_image(item), px(ITEM))),
-            ),
+            card()
+                .text_color(theme::TEXT_HINT)
+                .text_size(theme::META)
+                .child("Full match details appear here once the client adds the game to your match history."),
         )
-}
-
-fn number_cell(text: impl Into<SharedString>) -> impl IntoElement {
-    tabular(div())
-        .w(px(NUMBER_W))
-        .flex_none()
-        .text_size(theme::META)
-        .text_color(theme::TEXT)
-        .child(text.into())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .bg(theme::SURFACE)
+                .border_1()
+                .border_color(theme::SHADE6)
+                .rounded(theme::RADIUS_CARD)
+                .child(scoreboard::overview(&game, &puuid, None, state, entity)),
+        )
 }
 
 #[cfg(test)]

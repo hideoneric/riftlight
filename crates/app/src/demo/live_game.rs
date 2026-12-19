@@ -557,6 +557,10 @@ pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
                     ("NEUTRAL_MINIONS_KILLED", if i == 1 { 120 } else { seed }),
                     ("GOLD_EARNED", 9_000 + seed * 650),
                     ("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 11_000 + seed * 2_300),
+                    ("LEVEL", 14 + seed % 5),
+                    ("VISION_SCORE", 12 + seed * 3),
+                    ("PERK0", 8010),
+                    ("PERK_SUB_STYLE", 8400),
                 ]
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), (v as u64).into()))
@@ -571,7 +575,10 @@ pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
                     riot_id_tag_line: "DEMO".to_owned(),
                     champion_id,
                     team_id,
-                    level: 14 + (seed % 5) as i64,
+                    // The summoner level; the champion level is a stat.
+                    level: 60 + (seed * 37) as i64,
+                    spell1_id: 4,
+                    spell2_id: if i == 1 { 11 } else { 14 },
                     items: vec![3020, 6655, 3089, 4645, 0, 0, 3340],
                     is_local_player: won && i == 2,
                     stats,
@@ -581,7 +588,8 @@ pub fn end_of_game() -> rl_engine::lcu::models::EogStatsBlock {
             .collect(),
     };
     let eog = EogStatsBlock {
-        game_id: 7_100_000_001,
+        // Not in the demo history, which starts at 7_100_000_000.
+        game_id: 7_190_000_000,
         game_length: 1_847,
         game_mode: "CLASSIC".to_owned(),
         queue_type: "RANKED_SOLO_5x5".to_owned(),

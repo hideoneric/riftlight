@@ -21,7 +21,7 @@
 
 mod analysis;
 pub(crate) mod hero;
-mod scoreboard;
+pub(crate) mod scoreboard;
 mod stats;
 mod timeline;
 

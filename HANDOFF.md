@@ -75,6 +75,8 @@ The following fixes are on `main` through PR #2.
   Windowed modes.
 - The Live Game page shows a post-game summary when the client sends the
   results, then the match details in place once the game enters history.
+  The summary uses the match details scoreboard, and the engine reloads
+  the history every 10 seconds (up to 12 times) until the game is listed.
 
 ## Checks
 

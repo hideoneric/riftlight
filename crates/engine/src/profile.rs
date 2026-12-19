@@ -11,7 +11,8 @@
 use std::collections::HashMap;
 
 use rl_lcu::models::{
-    GameTimeline, MatchHistoryGame, MatchParticipant, ParticipantIdentity, RankedStats,
+    EogPlayer, EogStatsBlock, GameTimeline, MatchHistoryGame, MatchParticipant,
+    ParticipantIdentity, RankedStats,
 };
 use rl_riot_api::dto::{LeagueEntryDto, MatchDto, ParticipantDto, TimelineDto};
 use rl_stats::Role;
@@ -925,6 +926,102 @@ fn arena_teams(players: &[PlayerStats]) -> Vec<TeamStats> {
         .collect()
 }
 
+/// Converts the client's end of game stats, so the after-game summary can
+/// show the match details scoreboard before the game is in the match
+/// history. The block has no bans, objective counts, platform or queue
+/// id; those stay empty.
+pub fn match_from_eog(eog: &EogStatsBlock) -> MatchView {
+    let arena = eog.game_mode == "CHERRY";
+    let players: Vec<PlayerStats> = eog
+        .teams
+        .iter()
+        .flat_map(|t| {
+            t.players.iter().map(move |p| {
+                let mut player = player_from_eog(p);
+                if player.team_id == 0 {
+                    player.team_id = t.team_id;
+                }
+                // Arena counts the top four places as wins.
+                player.win = if arena && player.placement > 0 {
+                    player.placement <= 4
+                } else {
+                    t.is_winning_team
+                };
+                player
+            })
+        })
+        .collect();
+    // Without team totals the scoreboard hides the objective counts
+    // instead of showing zeros.
+    let teams = if arena {
+        arena_teams(&players)
+    } else {
+        Vec::new()
+    };
+    MatchView {
+        platform: String::new(),
+        game_id: eog.game_id,
+        queue_id: 0,
+        game_mode: eog.game_mode.clone(),
+        started_ms: if eog.end_of_game_timestamp > 0 {
+            eog.end_of_game_timestamp - eog.game_length * 1000
+        } else {
+            0
+        },
+        duration_secs: eog.game_length,
+        players,
+        teams,
+        lp_change: None,
+    }
+}
+
+fn player_from_eog(p: &EogPlayer) -> PlayerStats {
+    let s = |key: &str| p.stat(key).unwrap_or(0);
+    let mut items = [0; 7];
+    for (slot, &item) in items.iter_mut().zip(&p.items) {
+        *slot = item;
+    }
+    PlayerStats {
+        puuid: p.puuid.clone(),
+        game_name: if p.riot_id_game_name.is_empty() {
+            p.summoner_name.clone()
+        } else {
+            p.riot_id_game_name.clone()
+        },
+        tag_line: p.riot_id_tag_line.clone(),
+        profile_icon_id: p.profile_icon_id,
+        champion_id: p.champion_id,
+        team_id: p.team_id,
+        subteam_id: s("PLAYER_SUBTEAM"),
+        placement: s("PLAYER_SUBTEAM_PLACEMENT"),
+        // `level` is the summoner level; the champion level is a stat.
+        champion_level: s("LEVEL"),
+        kills: s("CHAMPIONS_KILLED"),
+        deaths: s("NUM_DEATHS"),
+        assists: s("ASSISTS"),
+        minions: s("MINIONS_KILLED"),
+        neutral_minions: s("NEUTRAL_MINIONS_KILLED"),
+        gold_earned: s("GOLD_EARNED"),
+        gold_spent: s("GOLD_SPENT"),
+        items,
+        spells: [p.spell1_id, p.spell2_id],
+        keystone: s("PERK0"),
+        secondary_style: s("PERK_SUB_STYLE"),
+        augments: (1..=6)
+            .map(|i| s(&format!("PLAYER_AUGMENT_{i}")))
+            .filter(|&a| a > 0)
+            .collect(),
+        damage_to_champions: DamageSplit {
+            total: s("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS"),
+            physical: s("PHYSICAL_DAMAGE_DEALT_TO_CHAMPIONS"),
+            magic: s("MAGIC_DAMAGE_DEALT_TO_CHAMPIONS"),
+            true_damage: s("TRUE_DAMAGE_DEALT_TO_CHAMPIONS"),
+        },
+        vision_score: s("VISION_SCORE"),
+        ..PlayerStats::default()
+    }
+}
+
 /// Converts a full LCU game (`/lol-match-history/v1/games/{id}`) or a match
 /// history entry (which lists only one player).
 pub fn match_from_lcu(game: &MatchHistoryGame) -> MatchView {
@@ -1213,6 +1310,72 @@ pub struct Benchmark {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn end_of_game_stats_convert_to_a_match() {
+        use rl_lcu::models::EogTeam;
+        let player = |puuid: &str, team_id: i64| {
+            let stats = [
+                ("CHAMPIONS_KILLED", 7),
+                ("NUM_DEATHS", 2),
+                ("ASSISTS", 9),
+                ("LEVEL", 16),
+                ("MINIONS_KILLED", 180),
+                ("NEUTRAL_MINIONS_KILLED", 12),
+                ("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", 24_000),
+                ("PERK0", 8010),
+                ("PERK_SUB_STYLE", 8400),
+            ]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v.into()))
+            .collect();
+            EogPlayer {
+                puuid: puuid.to_owned(),
+                riot_id_game_name: "Tester".to_owned(),
+                team_id,
+                level: 412,
+                items: vec![3071, 0, 0, 0, 0, 0, 3340],
+                stats,
+                ..EogPlayer::default()
+            }
+        };
+        let eog = EogStatsBlock {
+            game_id: 42,
+            game_length: 1_800,
+            game_mode: "CLASSIC".to_owned(),
+            end_of_game_timestamp: 2_000_000,
+            teams: vec![
+                EogTeam {
+                    team_id: 100,
+                    is_winning_team: true,
+                    players: vec![player("a", 100)],
+                    ..EogTeam::default()
+                },
+                EogTeam {
+                    team_id: 200,
+                    // A player without a team id gets the team's.
+                    players: vec![player("b", 0)],
+                    ..EogTeam::default()
+                },
+            ],
+            ..EogStatsBlock::default()
+        };
+        let game = match_from_eog(&eog);
+        assert_eq!(game.game_id, 42);
+        assert_eq!(game.started_ms, 200_000);
+        let a = game.player("a").expect("player a");
+        assert!(a.win);
+        let b = game.player("b").expect("player b");
+        assert!(!b.win);
+        assert_eq!(b.team_id, 200);
+        // The champion level, not the summoner level.
+        assert_eq!(a.champion_level, 16);
+        assert_eq!((a.kills, a.deaths, a.assists, a.cs()), (7, 2, 9, 192));
+        assert_eq!(a.items, [3071, 0, 0, 0, 0, 0, 3340]);
+        assert_eq!((a.keystone, a.secondary_style), (8010, 8400));
+        assert_eq!(a.damage_to_champions.total, 24_000);
+        assert!(game.teams.is_empty());
+    }
 
     #[test]
     fn match_ids_split() {

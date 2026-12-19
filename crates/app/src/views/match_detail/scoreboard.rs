@@ -326,7 +326,7 @@ impl Rows<'_> {
 
     fn row(&self, index: usize, p: &PlayerStats, color: Rgba, border: bool) -> impl IntoElement {
         let state = self.state;
-        let me = p.puuid == self.puuid;
+        let me = !self.puuid.is_empty() && p.puuid == self.puuid;
         let label = self.labels.get(index).cloned().unwrap_or_default();
         let mvp = label == "MVP";
         let champion = state.champion_name(p.champion_id).unwrap_or("");
@@ -494,7 +494,8 @@ impl Rows<'_> {
                     .text_size(theme::BODY)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(if me { theme::YELLOW } else { theme::TEXT })
-                    .when(!me && !player.game_name.is_empty(), |d| {
+                    // A lookup needs the full Riot ID.
+                    .when(!me && !player.tag_line.is_empty(), |d| {
                         d.cursor_pointer()
                             .hover(|s| s.underline())
                             .on_click(move |_, _, cx| {

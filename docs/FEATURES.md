@@ -78,7 +78,7 @@ the Windows demo checks and remaining live tests.
 | --- | --- | --- | --- |
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
-| Post-game summary | Built | LCU end-of-game stats | Live Game shows the summary, then the full match details (summary card, scoreboard and tabs) once the game appears in history. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
+| Post-game summary | Built | LCU end-of-game stats | Live Game shows the result and the match details scoreboard from the end-of-game stats, then the full match details (summary card, scoreboard and tabs) once the game appears in history. The engine reloads the history every 10 seconds, up to 12 times, until the game is listed. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
 | Summoner search by Riot ID | Partial | Riot API with your key | Requests ranks and up to 20 matches on the selected platform. Only the latest search updates the profile. Rank and match errors appear alongside the available data. Search does not request masteries. |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
