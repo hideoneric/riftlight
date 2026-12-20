@@ -54,15 +54,21 @@ setup and change these choices later in Settings.
 <summary>Updates and uninstalling</summary>
 
 Riftlight checks GitHub at startup. When a new version is available,
-the update button in the title bar opens the release page. To disable
-the check, turn off **Check for updates** in **App Settings**.
+an update button appears in the title bar. Click it and Riftlight
+downloads the new version, checks it against the checksum GitHub
+publishes, closes, installs it and starts again. To disable the check,
+turn off **Check for updates** in **App Settings**.
 
-On Windows, run the new installer to update in place. The default install
-folder is `%LOCALAPPDATA%\Programs\Riftlight`. Removing Riftlight in
-Windows Settings under **Apps** leaves your settings and cache on disk.
+On Windows the update runs the installer in place. If the update is
+cancelled or fails, Riftlight starts again on the old version. A copy that
+the installer did not put in place opens the release page instead. You
+can also run a downloaded installer yourself. The default install folder
+is `%LOCALAPPDATA%\Programs\Riftlight`. Removing Riftlight in Windows
+Settings under **Apps** leaves your settings and cache on disk.
 
-On macOS, replace the app in Applications. A new build has a new signature,
-so Keychain may ask again before sharing your Riot API key.
+On macOS the update replaces the app bundle where it is, or reopens the
+old one if that fails. A new build has a new signature, so Keychain may
+ask again before sharing your Riot API key.
 
 </details>
 
@@ -325,7 +331,7 @@ RIFTLIGHT_DEMO=1 RIFTLIGHT_PAGE=post_game cargo run --release
 | Variable | Effect |
 | --- | --- |
 | `RIFTLIGHT_PAGE` | Start on `home`, `match_detail`, `champ_select`, `live_game`, `post_game`, `overlays`, `settings` or `onboarding`. [StartPage::parse](crates/app/src/demo/mod.rs) lists all options. |
-| `RIFTLIGHT_DEMO_STATE` | Use `in-game` for the return banner or `update` for the update button. On `onboarding`, try `setup-champ-select`, `setup-in-game` or `setup-search`. |
+| `RIFTLIGHT_DEMO_STATE` | Use `in-game` for the return banner, `update` for the update button or `update-downloading` for its download state. On `onboarding`, try `setup-champ-select`, `setup-in-game` or `setup-search`. |
 | `RIFTLIGHT_WINDOW_TITLE` | Set the main window title. Each overlay window adds `Overlay` and its widget name. |
 
 `RIFTLIGHT_PAGE` and `RIFTLIGHT_WINDOW_TITLE` also work outside demo mode.

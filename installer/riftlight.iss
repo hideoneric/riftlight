@@ -13,7 +13,9 @@
 ; the app goes to %LOCALAPPDATA%\Programs\Riftlight, with a Start menu
 ; shortcut, an optional desktop shortcut and an entry in "Installed apps".
 ; Running a newer installer updates the app in place and closes a running
-; Riftlight first. Uninstalling keeps the settings and caches in
+; Riftlight first. The app's own updater (rl_engine::update) runs it with
+; /SILENT /RELAUNCH=1, which shows only a progress window and starts the
+; new Riftlight when it is done. Uninstalling keeps the settings and caches in
 ; %APPDATA%\riftlight and %LOCALAPPDATA%\riftlight.
 
 #ifndef AppVersion
@@ -72,3 +74,20 @@ Name: "{autodesktop}\Riftlight"; Filename: "{app}\riftlight.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\riftlight.exe"; Description: "{cm:LaunchProgram,Riftlight}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+// After an update from inside the app, which runs the installer silently
+// and has already quit: start Riftlight again however setup ends. That is
+// the new copy after an install, or the old one after a cancel or an error
+// (setup rolls the files back first).
+procedure DeinitializeSetup;
+var
+  ResultCode: Integer;
+begin
+  if WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1') then
+  try
+    Exec(ExpandConstant('{app}\riftlight.exe'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+  except
+    // {app} is not known yet when setup stops before it starts.
+  end;
+end;

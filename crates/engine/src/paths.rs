@@ -20,7 +20,7 @@ pub struct Paths {
     pub config_dir: PathBuf,
     /// `stats.sqlite`.
     pub data_dir: PathBuf,
-    /// `ddragon/` and `images/`.
+    /// `ddragon/`, `images/` and `updates/`.
     pub cache_dir: PathBuf,
 }
 
@@ -76,6 +76,11 @@ impl Paths {
         self.cache_dir.join("images")
     }
 
+    /// `<cache>/updates`, where a downloaded update waits to be installed.
+    pub fn updates_dir(&self) -> PathBuf {
+        self.cache_dir.join("updates")
+    }
+
     /// Creates the three directories if they do not exist.
     pub fn create_dirs(&self) -> io::Result<()> {
         for dir in [&self.config_dir, &self.data_dir, &self.cache_dir] {
@@ -97,5 +102,6 @@ mod tests {
         assert_eq!(p.stats_db(), Path::new("/tmp/rl/data/stats.sqlite"));
         assert_eq!(p.ddragon_dir(), Path::new("/tmp/rl/cache/ddragon"));
         assert_eq!(p.images_dir(), Path::new("/tmp/rl/cache/images"));
+        assert_eq!(p.updates_dir(), Path::new("/tmp/rl/cache/updates"));
     }
 }

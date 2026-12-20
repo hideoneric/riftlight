@@ -395,14 +395,23 @@ when `check_for_updates` is turned back on.
 | Request | Used for |
 | --- | --- |
 | `GET https://api.github.com/repos/hideoneric/riftlight/releases/latest` | The newest published release (GitHub leaves out drafts and pre-releases) |
+| `GET https://github.com/hideoneric/riftlight/releases/download/<tag>/<file>` | The installer, only after the user clicks Update. GitHub redirects to its file host |
 
 - No auth, user agent `Riftlight/<version>`, `Accept:
   application/vnd.github+json`, 10 s connect and 20 s request timeouts.
   Unauthenticated calls share GitHub's limit of 60 per hour per IP address;
   one call per start stays far below it.
-- Only `tag_name` and `html_url` are read. A tag that is not a plain
-  `vX.Y.Z` version is ignored, and a release URL outside
+- Only `tag_name`, `html_url` and each asset's `name`,
+  `browser_download_url`, `size` and `digest` are read. A tag that is not a
+  plain `vX.Y.Z` version is ignored, and a release URL outside
   `https://github.com/` is replaced by the project's releases page.
+- The file for this platform is `Riftlight-<version>-setup.exe` on Windows
+  (only for a copy the installer put in place, with `unins000.exe` next
+  to it) and `Riftlight-macos-intel.zip` on macOS (`-arm.zip` for an
+  Apple Silicon build). It is offered only when its URL is
+  on `https://github.com/` and it has a `sha256:` digest. The download goes
+  to `<cache>/updates` (emptied first), with a 30 s read timeout, and is
+  deleted unless its size and SHA-256 match.
 - Nothing is cached and nothing is sent besides the request itself.
   Turning off Settings, App, "Check for updates" stops the call.
 

@@ -466,7 +466,7 @@ every caller and this document.
   | `champ_select.focus_window` | false | Bring the window to the front when champ select starts |
   | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
   | `onboarding_done` | false | The first-run setup dialog was finished or skipped. A settings file without the key (written before the dialog existed) loads as true, so existing users do not see it |
-  | `check_for_updates` | true | Ask GitHub for a newer release at startup (`rl_engine::update`) |
+  | `check_for_updates` | true | Ask GitHub for a newer release at startup (`rl_engine::update`); the title bar's Update button installs it |
 
   `ApiKey`'s `Debug` prints `<redacted>`.
 - `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,
@@ -637,6 +637,9 @@ every caller and this document.
     content image by URL, or a thumbnail of one (`Thumbnail { url, width,
     height }`: scaled down once on disk to cover that size; article cards
     ask for twice their drawn size).
+  - `InstallUpdate(update::Download)`: download the release file into
+    `<cache>/updates`, check its size and SHA-256, and start the installer
+    (`update::download`, `update::install`). Answers with `UpdateProgress`.
   - `Shutdown`.
 - `EngineEvent` (engine to UI):
   - `Connection(ConnectionState)`: `Disconnected` or `Connected { port }`.
@@ -712,9 +715,14 @@ every caller and this document.
     arrive in any order.
   - `Settings(Box<Settings>)`: at start and after every change.
   - `UpdateAvailable(update::Release)`: GitHub has a release newer than
-    this build (`version`, release page `url`). Sent after the startup
-    check, or when `check_for_updates` is turned back on. The decision is
-    the pure `update::newer_release`; network errors and 404s send nothing.
+    this build (`version`, release page `url`, and `download`, the file for
+    this platform with its SHA-256, when the release has one). Sent after
+    the startup check, or when `check_for_updates` is turned back on. The
+    decision is the pure `update::newer_release`; network errors and 404s
+    send nothing.
+  - `UpdateProgress(update::UpdateProgress)`: the answer to
+    `InstallUpdate`: `Downloading(percent)`, then `Installing` (the app
+    quits so the installer can replace it) or `Failed(message)`.
   - `Notification(Notification)`: Info, Warning or Error text for a toast.
 
 ### riftlight (app)
@@ -737,10 +745,19 @@ every caller and this document.
   region, champ select imports, overlay, Riot API key) change settings at
   once through `update_settings`; Finish, Skip and the close button set
   `onboarding_done`. Escape and the backdrop do not close it.
-- Update notice: `AppState.update` holds the `Release` from
-  `UpdateAvailable`. The title bar then shows an "Update to <version>"
-  button that opens the release page in the browser; the app downloads
-  nothing itself.
+- Updates: `AppState.update` holds the `Release` from `UpdateAvailable`.
+  The title bar then shows an "Update to <version>" button. With a
+  `download` for this platform, a click sends `InstallUpdate` and the
+  button shows "Downloading <n>%" until the engine answers `Installing`,
+  when the app quits. On Windows the engine runs the Inno Setup installer
+  with `/SILENT /RELAUNCH=1`, which updates the installed copy and starts
+  it again, or starts the old copy when setup is cancelled or fails. On
+  macOS a detached shell script waits for the app to exit, swaps the
+  `.app` bundle for the one in the zip and opens it, or opens the old
+  bundle when a step fails. Without a `download` (Linux, a Windows copy
+  the installer did not put in place, or a release without a checksum)
+  the button opens the release page. The button stays while a download
+  runs, even if "Check for updates" is turned off.
 - In-game overlay windows (app id `riftlight-overlay`), one small window
   per widget, placed like the reference screenshots: loading screen,
   benchmark box and its settings panel, objective alert, item difference,
