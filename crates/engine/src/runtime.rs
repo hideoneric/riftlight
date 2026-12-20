@@ -78,6 +78,11 @@ pub const LOOKUP_MATCHES: u32 = 20;
 
 /// Games shown in the local match history.
 const HISTORY_GAMES: u32 = 20;
+/// Wait between match history loads while the game that just ended is not
+/// listed yet. The client lists it some time after the end of game stats.
+const HISTORY_RETRY: Duration = Duration::from_secs(10);
+/// Match history loads after the end of game stats before giving up.
+const HISTORY_RETRIES: u32 = 12;
 
 /// LCU resources the engine reacts to.
 pub mod uri {
@@ -1337,6 +1342,8 @@ enum Internal {
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
     OwnGames(std::result::Result<Vec<MatchView>, String>),
+    /// The wait before the next history load for `awaited_game` is over.
+    RetryHistory,
     LookedUp {
         request_id: u64,
         result: std::result::Result<Box<ProfileView>, String>,
@@ -1424,6 +1431,12 @@ struct Actor {
     own_ranks: Vec<QueueRank>,
     /// The logged-in summoner's recent games, once loaded.
     own_games: Option<Vec<MatchView>>,
+    /// The game that just ended and the history loads left until it is
+    /// listed, so the after-game page can switch to its match details.
+    awaited_game: Option<(u64, u32)>,
+    /// The timer of the next history load for `awaited_game`; at most one
+    /// runs.
+    history_retry: Option<JoinHandle<()>>,
 
     poll_mode: watch::Sender<PollMode>,
     live: Option<Arc<AllGameData>>,
@@ -1490,6 +1503,8 @@ impl Actor {
             lp_history: LpHistory::default(),
             own_ranks: Vec::new(),
             own_games: None,
+            awaited_game: None,
+            history_retry: None,
             poll_mode,
             live: None,
             camps: Vec::new(),
@@ -1946,9 +1961,17 @@ impl Actor {
             }
             uri::EOG if !deleted => match event.data_as::<EogStatsBlock>() {
                 Ok(block) => {
-                    self.events.send(EngineEvent::EndOfGame(Box::new(block)));
                     // The finished game, for the summary's Match Details.
-                    self.refresh_history();
+                    // The client also sends updates of the same block.
+                    let new_game = self.awaited_game.map(|(id, _)| id) != Some(block.game_id);
+                    if new_game {
+                        self.stop_awaiting_game();
+                        self.awaited_game = Some((block.game_id, HISTORY_RETRIES));
+                    }
+                    self.events.send(EngineEvent::EndOfGame(Box::new(block)));
+                    if new_game {
+                        self.refresh_history();
+                    }
                 }
                 Err(e) => tracing::debug!(error = %e, "bad end of game stats"),
             },
@@ -2135,6 +2158,13 @@ impl Actor {
         if !phase_in_game(&phase) && self.roster_game.take().is_some() {
             self.events.send(EngineEvent::LiveRoster(None));
         }
+        if matches!(
+            phase,
+            GameflowPhase::ChampSelect | GameflowPhase::GameStart | GameflowPhase::InProgress
+        ) {
+            // A new game: the app no longer shows the last one.
+            self.stop_awaiting_game();
+        }
         match phase {
             GameflowPhase::ChampSelect => self.replay(&[
                 uri::GAMEFLOW_SESSION,
@@ -2159,6 +2189,34 @@ impl Actor {
         if after_game(&previous) && !after_game(&phase) {
             self.replay(&[uri::RANKED]);
             self.refresh_history();
+        }
+    }
+
+    /// After a history load: schedules another load until the history
+    /// lists the game that just ended, or the retries run out.
+    fn await_listed_game(&mut self) {
+        let Some((game_id, left)) = self.awaited_game else {
+            return;
+        };
+        let games = self.own_games.as_deref().unwrap_or_default();
+        match history_wait(game_id, left, games, self.history_retry.is_some()) {
+            HistoryWait::Done => return self.stop_awaiting_game(),
+            HistoryWait::Wait => return,
+            HistoryWait::Retry => {}
+        }
+        self.awaited_game = Some((game_id, left - 1));
+        let tx = self.internal.clone();
+        self.history_retry = Some(tokio::spawn(async move {
+            tokio::time::sleep(HISTORY_RETRY).await;
+            Self::send_internal(&tx, Internal::RetryHistory);
+        }));
+    }
+
+    /// Ends the wait for the game that just ended.
+    fn stop_awaiting_game(&mut self) {
+        self.awaited_game = None;
+        if let Some(timer) = self.history_retry.take() {
+            timer.abort();
         }
     }
 
@@ -3109,6 +3167,7 @@ impl Actor {
             Internal::OwnGames(Ok(games)) => {
                 self.own_games = Some(games);
                 self.emit_profile();
+                self.await_listed_game();
             }
             Internal::OwnGames(Err(e)) => {
                 self.events.send(EngineEvent::warning(e));
@@ -3117,6 +3176,14 @@ impl Actor {
                 if self.own_games.is_none() {
                     self.own_games = Some(Vec::new());
                     self.emit_profile();
+                }
+                // Retrying would repeat the warning.
+                self.stop_awaiting_game();
+            }
+            Internal::RetryHistory => {
+                self.history_retry = None;
+                if self.awaited_game.is_some() {
+                    self.refresh_history();
                 }
             }
             Internal::LookedUp {
@@ -3500,10 +3567,56 @@ impl Actor {
     }
 }
 
+/// The next step after a match history load while the game that just
+/// ended is awaited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HistoryWait {
+    /// The history lists the game, or the retries ran out.
+    Done,
+    /// A retry is already scheduled.
+    Wait,
+    /// Schedule a retry.
+    Retry,
+}
+
+/// Decides [`HistoryWait`] for `game_id` with `left` retries, the loaded
+/// `games`, and whether a retry timer is running.
+fn history_wait(game_id: u64, left: u32, games: &[MatchView], timer: bool) -> HistoryWait {
+    if left == 0 || games.iter().any(|g| g.game_id == game_id) {
+        HistoryWait::Done
+    } else if timer {
+        HistoryWait::Wait
+    } else {
+        HistoryWait::Retry
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    #[test]
+    fn history_waits_for_the_ended_game() {
+        let game = |game_id| MatchView {
+            platform: String::new(),
+            game_id,
+            queue_id: 0,
+            game_mode: String::new(),
+            started_ms: 0,
+            duration_secs: 0,
+            players: Vec::new(),
+            teams: Vec::new(),
+            lp_change: None,
+        };
+        let older = [game(1)];
+        let listed = [game(2), game(1)];
+        assert_eq!(history_wait(2, 5, &older, false), HistoryWait::Retry);
+        // Other loads finishing while a retry waits add no second timer.
+        assert_eq!(history_wait(2, 5, &older, true), HistoryWait::Wait);
+        assert_eq!(history_wait(2, 5, &listed, true), HistoryWait::Done);
+        assert_eq!(history_wait(2, 0, &older, false), HistoryWait::Done);
+    }
     use std::sync::Mutex;
 
     #[test]

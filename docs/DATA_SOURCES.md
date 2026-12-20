@@ -54,7 +54,7 @@ an event (404 counts as a delete).
 | `/lol-champ-select/v1/session` | Champ select view and auto-import |
 | `/lol-lobby-team-builder/champ-select/v1/subset-champion-list` | The local player's ARAM Mayhem champion cards ("Pick a Champion"), an array of champion ids. Shown only while the session's `allowSubsetChampionPicks` is true |
 | `/lol-matchmaking/v1/ready-check` | Auto-accept |
-| `/lol-end-of-game/v1/eog-stats-block` | End of game summary on Home |
+| `/lol-end-of-game/v1/eog-stats-block` | End of game summary on the Live Game page |
 | `/lol-summoner/v1/current-summoner` | Logged-in player |
 | `/lol-ranked/v1/current-ranked-stats` | Logged-in player's ranks |
 
