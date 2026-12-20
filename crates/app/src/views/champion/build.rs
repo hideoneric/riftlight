@@ -536,10 +536,12 @@ impl ChampionPage {
                 px(24.),
             ))
             .children(
-                m.build_path
-                    .iter()
+                SourcedBuild::from_pro(m, [0; 3], ctx.state.static_data.as_deref())
+                    .build
+                    .core_items
+                    .into_iter()
                     .take(2)
-                    .map(|&item| item_icon(ctx.state.item_image(item), px(24.))),
+                    .map(|item| item_icon(ctx.state.item_image(item), px(24.))),
             )
             .child(
                 div()
@@ -1008,7 +1010,7 @@ pub(super) use rl_engine::builds::{max_order, skills_from_slots as skills};
 /// The build of one pro game. The champion page shows the six runes the
 /// game lists, without stat shards.
 fn pro_build(ctx: &Ctx, m: &ProMatch, no_runes: bool) -> ShownBuild {
-    let sourced = SourcedBuild::from_pro(m, [0; 3]);
+    let sourced = SourcedBuild::from_pro(m, [0; 3], ctx.state.static_data.as_deref());
     ShownBuild {
         build: sourced.build,
         late_items: Vec::new(),
