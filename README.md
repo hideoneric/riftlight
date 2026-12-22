@@ -168,8 +168,11 @@ Choose **Return to game** on another page to get back to the roster.
   **League of Legends**. Choose objective alerts, skill reminders or
   performance benchmarks. Each widget intercepts clicks inside its window.
 - In Arena, Blitz.gg supplies item and augment tiers for your champion.
-  Arena builds are for reference only. The game API does not expose
-  the offers on screen, so offer overlays only work in demo mode.
+  Arena builds are for reference only.
+- When ARAM Mayhem or Arena offers you three augments or items, Riftlight
+  reads their names from the screen and shows their tiers under the cards.
+  Windows needs the language pack of your game's language. macOS asks for
+  the Screen Recording permission.
 
 <details>
 <summary>Live Game and overlay screenshots</summary>

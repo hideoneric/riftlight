@@ -257,10 +257,11 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
   `arena_trios` and `arena_champion` (`rl_engine::arena`), with Blitz.gg as
   the build source only. Live Game loads items and augments for your own
   champion; ARAM Mayhem live games show no augment tiers. The Arena build
-  is shown, not imported. `LiveRoster::offers` stays empty because the Live
-  Client API does not expose the offers on screen, so the offer overlays
-  show only in demo mode. None of this has been checked in a real Arena
+  is shown, not imported. None of this has been checked in a real Arena
   game. The loading overlay also lacks lane matchup win rates.
+- The offer overlays read the cards from the screen (`offer_reader.rs`).
+  Card positions are measured on 16:9 screenshots. The macOS code has never
+  run.
 - If Blitz.gg fails, champ select can use local builds after a crawl.
   Champion page tabs and the main stats and tier list tables have no
   equivalent local fallback.

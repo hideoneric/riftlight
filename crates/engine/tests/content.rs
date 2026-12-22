@@ -1,8 +1,8 @@
 //! Parsers of the content sources, on small synthetic inputs.
 
 use rl_engine::content::parse::{
-    MayhemTexts, augment_list, classic_champions, classic_masteries, classic_runes, iso_to_unix,
-    mayhem_update, patches, riot_article, riot_news,
+    MayhemTexts, augment_list, augment_names, classic_champions, classic_masteries, classic_runes,
+    iso_to_unix, item_names, mayhem_update, patches, riot_article, riot_news,
 };
 use rl_engine::content::{AugmentMode, AugmentRarity, Block, RuneSlot};
 
@@ -168,4 +168,20 @@ fn iso_times() {
     assert_eq!(iso_to_unix("1970-01-01T00:00:00.000Z"), Some(0));
     assert_eq!(iso_to_unix("2000-03-01"), Some(951_868_800));
     assert_eq!(iso_to_unix("garbage"), None);
+}
+
+#[test]
+fn card_names_keep_enabled_augments_and_all_items() {
+    let augments = r#"{"1":{"id":1,"displayName":"Lichtblitz"},
+        "2":{"id":2,"displayName":"Alt","enabled":false},"3":{"id":3}}"#;
+    assert_eq!(
+        augment_names(augments).unwrap(),
+        [(1, "Lichtblitz".to_owned())]
+    );
+    let items = r#"{"type":"item","data":{"3006":{"name":"Schnelle Schuhe","gold":{}}}}"#;
+    assert_eq!(
+        item_names(items).unwrap(),
+        [(3006, "Schnelle Schuhe".to_owned())]
+    );
+    assert!(item_names("[]").is_err());
 }

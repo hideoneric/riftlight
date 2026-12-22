@@ -24,14 +24,17 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 unicode-segmentation.workspace = true
 
-# Keeps the overlay windows above the game (see src/overlay.rs) and watches
-# the foreground window (src/game_focus.rs).
+# Keeps the overlay windows above the game (see src/overlay.rs), watches
+# the foreground window (src/game_focus.rs) and reads the augment cards on
+# screen (src/offer_reader.rs).
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true
 raw-window-handle.workspace = true
 
-# Finds the frontmost application (src/game_focus.rs).
+# Finds the frontmost application (src/game_focus.rs) and reads the augment
+# cards on screen (src/offer_reader.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
+core-graphics.workspace = true
 objc.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]

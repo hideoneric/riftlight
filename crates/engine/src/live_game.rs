@@ -173,15 +173,6 @@ pub struct AugmentTier {
     pub pick_rate: f64,
 }
 
-/// The tier of one augment or Arena item the game offers on screen.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct OfferTier {
-    /// Tier from 1 (S) to 5 (D).
-    pub tier: u8,
-    /// Pick rate from 0 to 1, `None` when the source has none.
-    pub pick_rate: Option<f64>,
-}
-
 /// Where the player list came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RosterSource {
@@ -216,11 +207,6 @@ pub struct LiveRoster {
     /// The local champion's best Arena augments from the same page, best
     /// first. Empty outside Arena or without data.
     pub augments: Vec<AugmentTier>,
-    /// Tiers of the three augments or Arena items on screen, left to
-    /// right, for the offer overlays. The Live Client Data API does not
-    /// expose offers and Riftlight does not guess them from `augments` or
-    /// `arena`, so the engine leaves this empty; only demo mode fills it.
-    pub offers: Vec<OfferTier>,
     /// Lane win rate (0 to 1) of an ally champion against the enemy
     /// champion in the same position, keyed by (ally, enemy) champion key.
     /// No source is wired yet, so the engine leaves it empty and the
@@ -567,7 +553,6 @@ pub async fn load_roster(req: RosterRequest) -> Result<LiveRoster, String> {
             .as_ref()
             .map(crate::arena::augment_tiers)
             .unwrap_or_default(),
-        offers: Vec::new(),
         lane_win_rates: HashMap::new(),
         source,
         notes,

@@ -58,6 +58,9 @@ an event (404 counts as a delete).
 | `/lol-summoner/v1/current-summoner` | Logged-in player |
 | `/lol-ranked/v1/current-ranked-stats` | Logged-in player's ranks |
 
+`/riotclient/region-locale` gives the game's language, for the names on the
+augment and Arena item cards.
+
 REST calls the engine makes:
 
 | Method and path | When | Failure |
@@ -119,13 +122,27 @@ Crate `rl-live-client`.
   items, levels and death state of every player. The API has no ability
   cooldowns, no ability ranks of other players, no augment or item offers
   and no relic pickups, so the ultimate overlay shows ranks from levels and
-  relic timers stop at the first spawn. The augment and Arena item offer
-  overlays need the tiers of the three offers on screen, which no approved
-  source reports, so they show only in demo mode. Riftlight does not guess
-  offers from the champion's general augment and item tiers; Live Game
-  shows those as lists instead.
+  relic timers stop at the first spawn. The augment and Arena item offers
+  come from the screen instead (see "Screen").
 
 Tested only with synthetic fixtures. Not yet checked against a running game.
+
+## Screen
+
+`crates/app/src/offer_reader.rs`. While an ARAM Mayhem or Arena game is in
+front and the augment or Arena item overlay is on, Riftlight copies the strip
+of the primary screen that holds the three card titles, like a screenshot,
+and reads it with the system's text recognition. The pixels stay in memory:
+they are not saved or sent. It does not touch the game's process.
+
+## League's settings file
+
+`<install folder>/Config/game.cfg`, read only. The `[HUD]` section gives the
+minimap's size (`MinimapScale`), its corner (`FlipMiniMap`) and the side of
+the ally portraits (`ShowTeamFramesOnLeft`). The minimap's frame is a square
+of `(MinimapScale / 6 + 0.5) * 7 / 18` of the screen height; screenshots at
+2.25 and 1.47 confirm it. The install folder comes from the client's command
+line or the place of its lockfile.
 
 ## Data Dragon
 
@@ -352,7 +369,7 @@ Module `rl_engine::content` (`client.rs` fetches and caches, `parse.rs` and
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json?patch=<version>&lang=en` | League Classic mastery trees |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/runes.json?patch=<version>&lang=en` | League Classic runes |
 | `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<slot>.project_jade.png` (CommunityDragon) | Mastery and rune icons |
-| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions, rarity, icon file names |
+| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions, rarity, icon file names. The offer overlays load the same file in the game's language (`augments_<locale>`), and Arena item names from Data Dragon's `item.json` |
 | `GET {blitz base}/aram_mayhem_augments`, `GET {blitz base}/arena_augments` (Blitz.gg data API, base URL from Settings) | Augment tiers and top champions |
 | `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/stages_en_us`, `missions_en_us`, `rewards_en_us` | ARAM Mayhem headliners, audition missions, Superstar Rank and band rewards |
 | `GET .../assets/ux/kiwi/augments/icons/<file>`, falling back to `.../ux/cherry/augments/icons/<file>`, and `https://raw.communitydragon.org/latest/game/unknown/<hash>.png` | Augment, headliner and reward icons |

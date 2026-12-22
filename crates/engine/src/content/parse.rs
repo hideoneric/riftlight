@@ -375,6 +375,35 @@ pub fn augment_list(
     })
 }
 
+/// Ids and names of the augments in the static augment JSON. Disabled
+/// ones are left out.
+pub fn augment_names(text: &str) -> Result<Vec<(i64, String)>, String> {
+    Ok(raw_augments(text)?
+        .into_iter()
+        .filter(|a| a.enabled && !a.display_name.trim().is_empty())
+        .map(|a| (a.id, a.display_name))
+        .collect())
+}
+
+/// Ids and names of the items in Data Dragon's `item.json`.
+pub fn item_names(text: &str) -> Result<Vec<(i64, String)>, String> {
+    #[derive(Deserialize)]
+    struct Items {
+        data: HashMap<String, Item>,
+    }
+    #[derive(Deserialize)]
+    struct Item {
+        #[serde(default)]
+        name: String,
+    }
+    let items: Items = json(text, "the item list")?;
+    Ok(items
+        .data
+        .into_iter()
+        .filter_map(|(id, item)| Some((id.parse().ok()?, item.name)))
+        .collect())
+}
+
 // ---------------------------------------------------------------- mayhem update
 
 #[derive(Deserialize)]

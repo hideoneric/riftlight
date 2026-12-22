@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use rl_engine::Command;
 use rl_engine::content::{
-    Article, ArticleSummary, AugmentList, AugmentMode, ClassicChampion, ClassicRune,
+    Article, ArticleSummary, AugmentList, AugmentMode, CardNames, ClassicChampion, ClassicRune,
     ContentRequest, ContentResponse, MasteryTree, MayhemUpdate,
 };
 
@@ -54,6 +54,8 @@ pub struct ContentStore {
     pub mayhem_augments: Slot<AugmentList>,
     /// Arena augment tier list.
     pub arena_augments: Slot<AugmentList>,
+    /// Names on the cards of the mode being played.
+    pub card_names: Option<(AugmentMode, Slot<CardNames>)>,
     /// The ARAM Mayhem update.
     pub mayhem_update: Slot<MayhemUpdate>,
     /// The article list, newest first.
@@ -76,6 +78,7 @@ impl ContentStore {
             ContentResponse::ClassicMasteries(_) => ContentRequest::ClassicMasteries,
             ContentResponse::ClassicRunes(_) => ContentRequest::ClassicRunes,
             ContentResponse::Augments(mode, _) => ContentRequest::Augments(*mode),
+            ContentResponse::CardNames(mode, _) => ContentRequest::CardNames(*mode),
             ContentResponse::MayhemUpdate(_) => ContentRequest::MayhemUpdate,
             ContentResponse::Articles(_) => ContentRequest::Articles,
             ContentResponse::Article { url, .. } => ContentRequest::Article { url: url.clone() },
@@ -97,6 +100,15 @@ impl ContentStore {
             }
             ContentResponse::Augments(AugmentMode::Arena, r) => {
                 self.arena_augments = Slot::from_result(r)
+            }
+            ContentResponse::CardNames(mode, r) => {
+                // A failed reload keeps the names it was to replace.
+                let ready = matches!(&self.card_names, Some((m, Slot::Ready(_))) if *m == mode);
+                if r.is_ok() || !ready {
+                    self.card_names = Some((mode, Slot::from_result(r)));
+                }
+                // Asked for again in every game (see `offer_reader`).
+                return;
             }
             ContentResponse::MayhemUpdate(r) => self.mayhem_update = Slot::from_result(r),
             ContentResponse::Articles(r) => self.articles = Slot::from_result(r),
@@ -142,7 +154,9 @@ impl ContentStore {
             ContentRequest::Article { url } => {
                 matches!(self.article_pages.get(url), Some(Slot::Failed(_)))
             }
-            ContentRequest::Image { .. } | ContentRequest::Thumbnail { .. } => false,
+            ContentRequest::CardNames(_)
+            | ContentRequest::Image { .. }
+            | ContentRequest::Thumbnail { .. } => false,
         };
         if failed {
             self.requested.borrow_mut().remove(&request);
@@ -172,7 +186,9 @@ impl ContentStore {
             ContentRequest::Article { url } => {
                 self.article_pages.remove(url);
             }
-            ContentRequest::Image { .. } | ContentRequest::Thumbnail { .. } => {}
+            ContentRequest::CardNames(_)
+            | ContentRequest::Image { .. }
+            | ContentRequest::Thumbnail { .. } => {}
         }
         self.ensure(commands, request);
     }

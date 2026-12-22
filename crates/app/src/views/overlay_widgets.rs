@@ -6,7 +6,8 @@
 //! screen and which screen edge it follows, and the widgets draw in the same
 //! reference pixels through [`u`], a rem length. The window sets its rem size
 //! to `16px * screen height / 1125 * UI scale`, so a widget keeps its look at
-//! any resolution.
+//! any resolution. Widgets that sit on the minimap follow its size and
+//! corner instead ([`Place::minimap`]).
 //!
 //! Data comes from the Live Client Data API snapshot (`state.live_game`),
 //! the roster (`state.live_roster`) and the build of the local champion
@@ -28,10 +29,11 @@ use rl_engine::live_client::models::{AllGameData, Player};
 use rl_engine::live_client::{ObjectiveKind, ObjectiveTimer, TimerState};
 use rl_engine::settings::{BenchmarkingOverlay, OverlaySettings, Settings};
 use rl_engine::stats::Skill;
-use rl_engine::{LiveMode, LiveRoster, RosterPlayer};
+use rl_engine::{HudSettings, LiveMode, LiveRoster, RosterPlayer};
 
 use crate::assets::icons;
 use crate::components::{rank_crest, tabular, truncate_chars};
+use crate::offer_reader::Offers;
 use crate::sized_image::sized_img;
 use crate::state::{AppState, LiveUpdated};
 use crate::theme;
@@ -136,6 +138,10 @@ pub struct Place {
     pub bottom: bool,
     /// `w` and `h` are plain pixels and do not scale (the timer panel).
     pub fixed: bool,
+    /// The widget sits on the minimap or on the ally portraits above it, so
+    /// it follows the minimap's size and corner. The UI scale does not
+    /// apply, because it would move the widget's parts off their spots.
+    pub minimap: bool,
 }
 
 const fn place(x: f32, y: f32, w: f32, h: f32, anchor: HAnchor, bottom: bool) -> Place {
@@ -147,7 +153,15 @@ const fn place(x: f32, y: f32, w: f32, h: f32, anchor: HAnchor, bottom: bool) ->
         anchor,
         bottom,
         fixed: false,
+        minimap: false,
     }
+}
+
+/// Side of the minimap's frame on the reference screen for a `MinimapScale`.
+/// The frame is a square in the screen's corner. Its size depends on the
+/// screen height and this setting only, not on the game's HUD scale.
+fn minimap_side(scale: f32) -> f32 {
+    (scale / 6.0 + 0.5) * 7.0 / 18.0 * REF_H
 }
 
 impl Widget {
@@ -189,8 +203,14 @@ impl Widget {
             Widget::ItemDifference => place(965.0, 335.0, 70.0, 372.0, Center, false),
             Widget::SkillOrder => place(842.0, 968.0, 174.0, 16.0, Center, true),
             Widget::Trinket => place(1220.0, 1012.0, 22.0, 16.0, Center, true),
-            Widget::Ultimates => place(1650.0, 640.0, 340.0, 26.0, Right, true),
-            Widget::Relics => place(1730.0, 880.0, 180.0, 135.0, Right, true),
+            Widget::Ultimates => Place {
+                minimap: true,
+                ..place(1650.0, 640.0, 340.0, 26.0, Right, true)
+            },
+            Widget::Relics => Place {
+                minimap: true,
+                ..place(1730.0, 880.0, 180.0, 135.0, Right, true)
+            },
             Widget::Augments if mode == LiveMode::Aram => {
                 place(548.0, 695.0, 904.0, 67.0, Center, false)
             }
@@ -203,10 +223,22 @@ impl Widget {
 
 /// Window bounds of `place` on `screen`, and the rem scale (window pixels
 /// per reference pixel) the widget draws with.
-pub fn screen_bounds(place: Place, screen: Bounds<Pixels>, ui_scale: f32) -> (Bounds<Pixels>, f32) {
+pub fn screen_bounds(
+    place: Place,
+    screen: Bounds<Pixels>,
+    ui_scale: f32,
+    hud: HudSettings,
+) -> (Bounds<Pixels>, f32) {
     let sw = f32::from(screen.size.width);
     let sh = f32::from(screen.size.height);
-    let k0 = sh / REF_H;
+    let mut k0 = sh / REF_H;
+    // Minimap widgets are measured at the reference minimap size. Another
+    // size scales them and their distance to the minimap's corner.
+    let ref_side = minimap_side(HudSettings::default().minimap_scale);
+    let ui_scale = if place.minimap { 1.0 } else { ui_scale };
+    if place.minimap {
+        k0 *= minimap_side(hud.minimap_scale) / ref_side;
+    }
     let k = if place.fixed { 1.0 } else { k0 * ui_scale };
     let (w, h) = if place.fixed {
         (place.w, place.h)
@@ -215,13 +247,15 @@ pub fn screen_bounds(place: Place, screen: Bounds<Pixels>, ui_scale: f32) -> (Bo
     };
     let left = f32::from(screen.origin.x);
     let x = match place.anchor {
+        // The left corner holds the same frame, moved over.
+        _ if place.minimap && hud.minimap_left => left + (place.x - (REF_W - ref_side)) * k0,
         HAnchor::Left => left + place.x * k0,
         HAnchor::Center => left + sw / 2.0 + (place.x + place.w / 2.0 - REF_W / 2.0) * k0 - w / 2.0,
         HAnchor::Right => left + sw - (REF_W - place.x - place.w) * k0 - w,
     };
     let top = f32::from(screen.origin.y);
     let y = if place.bottom {
-        top + (place.y + place.h) * k0 - h
+        top + sh - (REF_H - place.y - place.h) * k0 - h
     } else {
         top + place.y * k0
     };
@@ -245,6 +279,26 @@ fn me(data: &AllGameData) -> Option<&Player> {
     })
 }
 
+/// Champion key of the local player in the running game.
+pub fn my_champion(state: &AppState) -> Option<i64> {
+    let player = me(&state.live_game.as_ref()?.data)?;
+    // "game_character_displayname_MonkeyKing". The game and Data Dragon do
+    // not agree on the capitals of every name.
+    let id = player.raw_champion_name.rsplit('_').next()?;
+    let keys = &state.static_data.as_ref()?.champion_keys;
+    keys.iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(id))
+        .map(|(_, key)| *key)
+}
+
+/// Mode of the running game, [`LiveMode::Classic`] without one.
+pub fn live_mode(state: &AppState) -> LiveMode {
+    state.live_game.as_ref().map_or(LiveMode::Classic, |l| {
+        let game = &l.data.game_data;
+        LiveMode::detect(&game.game_mode, game.map_number.into())
+    })
+}
+
 fn roster(state: &AppState) -> Option<&LiveRoster> {
     state
         .live_roster
@@ -264,6 +318,7 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
         return Vec::new();
     }
     let roster = roster(state);
+    let offers = state.overlay_ui.offers;
     let live = state.live_game.as_ref();
     let time = live.map_or(0.0, |l| l.data.game_data.game_time);
     let map = live.map(|l| l.data.game_data.map_number);
@@ -302,22 +357,17 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
                     && v.trinket_reminder
                     && live.and_then(|l| me(&l.data)).is_some_and(needs_lens)
             }
-            Widget::Ultimates => (classic || aram) && o.ultimate_timers && live.is_some(),
+            Widget::Ultimates => {
+                // With the portraits on the left edge, their places are not
+                // known.
+                (classic || aram) && o.ultimate_timers && !state.hud.team_frames_left
+            }
             Widget::Relics => {
                 aram && v.aram_health_timers && time < RELIC_SPAWNS[1] && live.is_some()
             }
-            // Both need the tiers of the three offers on screen, which only
-            // demo mode has. The champion's general augment and item tiers
-            // (`augments`, `arena`) are never shown as offers.
-            Widget::Augments => {
-                v.augment_stats
-                    && roster.is_some_and(|r| r.mode != LiveMode::Classic && r.offers.len() >= 3)
-            }
-            Widget::ArenaItems => {
-                o.arena_items
-                    && !v.augment_stats
-                    && roster.is_some_and(|r| r.mode == LiveMode::Arena && r.offers.len() >= 3)
-            }
+            // `crate::offer_reader` reads the cards on screen.
+            Widget::Augments => v.augment_stats && offers.is_some_and(|o| !o.items),
+            Widget::ArenaItems => o.arena_items && offers.is_some_and(|o| o.items),
         })
         .collect()
 }
@@ -393,8 +443,8 @@ pub fn render(
             Some(l) => relics(l.data.game_data.game_time).into_any_element(),
             None => empty(),
         },
-        Widget::Augments | Widget::ArenaItems => match roster(state) {
-            Some(r) => offer_boxes(r, state).into_any_element(),
+        Widget::Augments | Widget::ArenaItems => match state.overlay_ui.offers {
+            Some(offers) => offer_boxes(offers, state).into_any_element(),
             None => empty(),
         },
     }
@@ -1358,8 +1408,11 @@ pub fn relic_countdowns(now: f64) -> [Option<f64>; 4] {
     ]
 }
 
+/// Centers of the relic timers in the widget, in the order of
+/// [`relic_countdowns`].
+const RELIC_SPOTS: [(f32, f32); 4] = [(147.0, 13.0), (112.0, 44.0), (67.0, 87.0), (36.0, 120.0)];
+
 fn relics(now: f64) -> Div {
-    const SPOTS: [(f32, f32); 4] = [(147.0, 13.0), (112.0, 44.0), (67.0, 93.0), (36.0, 120.0)];
     div()
         .size_full()
         .relative()
@@ -1367,7 +1420,7 @@ fn relics(now: f64) -> Div {
         .children(
             relic_countdowns(now)
                 .into_iter()
-                .zip(SPOTS)
+                .zip(RELIC_SPOTS)
                 .filter_map(|(left, (x, y))| {
                     let left = left?;
                     let secs = left.ceil() as u32;
@@ -1436,7 +1489,15 @@ fn tier_shield(tier: u8) -> Div {
         .child(tier_letter(tier))
 }
 
-fn offer_box(name: String, icon: Option<PathBuf>, tier: u8, pick_rate: Option<f64>, w: f32) -> Div {
+/// Tier box under a card. `champion` is the picture next to the name, or
+/// `None` when the tier is not about one champion.
+fn offer_box(
+    name: String,
+    champion: Option<Option<PathBuf>>,
+    tier: u8,
+    pick_rate: Option<f64>,
+    w: f32,
+) -> Div {
     let label = |text: &'static str| {
         div()
             .text_size(u(10.0))
@@ -1467,7 +1528,7 @@ fn offer_box(name: String, icon: Option<PathBuf>, tier: u8, pick_rate: Option<f6
                         .text_color(GRAY)
                         .child(name),
                 )
-                .child(picture(icon, 16.0, false)),
+                .when_some(champion, |d, icon| d.child(picture(icon, 16.0, false))),
         )
         .child(
             div()
@@ -1491,32 +1552,45 @@ fn offer_box(name: String, icon: Option<PathBuf>, tier: u8, pick_rate: Option<f6
         )
 }
 
-fn offer_boxes(roster: &LiveRoster, state: &AppState) -> Div {
-    let me = roster.me();
+fn offer_boxes(offers: Offers, state: &AppState) -> Div {
+    let me = my_champion(state);
     let name = me
-        .and_then(|p| state.champion_name(p.champion_id))
+        .and_then(|id| state.champion_name(id))
         .unwrap_or("")
         .to_uppercase();
-    let icon = || me.and_then(|p| state.champion_image(p.champion_id));
-    let mayhem = roster.mode == LiveMode::Aram;
+    let mayhem = live_mode(state) == LiveMode::Aram;
     let (centers, w): ([f32; 3], f32) = if mayhem {
         ([68.0, 451.0, 834.0], 108.0)
     } else {
         ([90.0, 460.0, 829.0], 175.0)
     };
-    let tiers = roster.offers.iter().take(3).map(|o| (o.tier, o.pick_rate));
     div()
         .size_full()
         .relative()
         .font_family(theme::FONT_FAMILY)
-        .children(tiers.zip(centers).map(|((tier, rate), x)| {
-            div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .left(u(x - w / 2.0))
-                .child(offer_box(name.clone(), icon(), tier, rate, w))
-        }))
+        .children(
+            offers
+                .cards
+                .into_iter()
+                .zip(centers)
+                .filter_map(|(offer, x)| {
+                    let offer = offer?;
+                    let (name, icon) = if offer.all_champions {
+                        ("ALL CHAMPIONS".to_owned(), None)
+                    } else {
+                        let icon = me.and_then(|id| state.champion_image(id));
+                        (name.clone(), Some(icon))
+                    };
+                    Some(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(u(x - w / 2.0))
+                            .child(offer_box(name, icon, offer.tier, offer.pick_rate, w)),
+                    )
+                }),
+        )
 }
 
 // ---------------------------------------------------------------- loading screen
@@ -2213,7 +2287,7 @@ impl Render for OverlayScene {
         let k = (f32::from(viewport.width) / REF_W).min(f32::from(viewport.height) / REF_H);
         window.set_rem_size(px(16.0 * k));
         let state = self.state.read(cx);
-        let mode = roster(state).map_or(LiveMode::Classic, |r| r.mode);
+        let mode = live_mode(state);
         let hovered = self.widgets.contains(&Widget::Benchmark) && self.widgets.len() == 1;
         div()
             .size_full()
@@ -2247,55 +2321,34 @@ impl Render for OverlayScene {
 mod tests {
     use super::*;
 
-    /// General augment and item tiers never show as offers: the offer
-    /// overlays need `offers`, which only demo mode fills.
     #[test]
-    fn offer_overlays_need_offers_not_general_tiers() {
-        use rl_engine::{ArenaBuild, AugmentTier, OfferTier, TieredItem};
+    fn offer_overlays_follow_the_cards_and_settings() {
+        use crate::offer_reader::Offer;
         let (sender, _receiver) = async_channel::unbounded();
         let mut settings = Settings::default();
         settings.overlay.enabled = true;
         let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
-        let tier = |tier| TieredItem {
-            item_id: 3089,
-            tier,
-            pick_rate: 0.1,
-        };
-        let mut roster = LiveRoster {
-            mode: LiveMode::Arena,
-            arena: Some(ArenaBuild {
-                prismatic: vec![tier(1), tier(2), tier(3)],
-                common: vec![tier(1), tier(2)],
-                ..ArenaBuild::default()
-            }),
-            augments: (1..=5)
-                .map(|i| AugmentTier {
-                    augment_id: i,
-                    tier: 1,
-                    pick_rate: 0.2,
-                })
-                .collect(),
-            ..LiveRoster::default()
-        };
-        let offers = |state: &mut AppState, roster: &LiveRoster| {
-            state.live_roster = Some(Ok(std::sync::Arc::new(roster.clone())));
-            visible(state)
-                .into_iter()
-                .filter(|w| matches!(w, Widget::Augments | Widget::ArenaItems))
-                .collect::<Vec<_>>()
-        };
-        assert!(offers(&mut state, &roster).is_empty());
+        assert!(visible(&state).is_empty());
 
-        roster.offers = vec![
-            OfferTier {
-                tier: 1,
-                pick_rate: Some(0.2),
-            };
-            3
-        ];
-        assert_eq!(offers(&mut state, &roster), [Widget::Augments]);
+        let offer = Offer {
+            tier: 1,
+            pick_rate: None,
+            all_champions: false,
+        };
+        let mut offers = Offers {
+            items: false,
+            cards: [None, Some(offer), None],
+        };
+        state.overlay_ui.offers = Some(offers);
+        assert_eq!(visible(&state), [Widget::Augments]);
         state.settings.overlays.augment_stats = false;
-        assert_eq!(offers(&mut state, &roster), [Widget::ArenaItems]);
+        assert!(visible(&state).is_empty());
+
+        offers.items = true;
+        state.overlay_ui.offers = Some(offers);
+        assert_eq!(visible(&state), [Widget::ArenaItems]);
+        state.overlay_ui.game_in_background = true;
+        assert!(visible(&state).is_empty());
     }
 
     #[test]
@@ -2366,7 +2419,13 @@ mod tests {
             size: gpui::size(px(2560.), px(1440.)),
         };
         let o = Settings::default();
-        let (b, k) = screen_bounds(Widget::Benchmark.place(&o, LiveMode::Classic), screen, 1.0);
+        let hud = HudSettings::default();
+        let (b, k) = screen_bounds(
+            Widget::Benchmark.place(&o, LiveMode::Classic),
+            screen,
+            1.0,
+            hud,
+        );
         assert!((k - 1.28).abs() < 1e-4);
         // Right edge stays 2 reference pixels from the screen edge.
         assert_eq!(f32::from(b.origin.x + b.size.width), 2557.0);
@@ -2378,9 +2437,50 @@ mod tests {
             Widget::ObjectiveAlert.place(&o, LiveMode::Classic),
             wide,
             1.0,
+            hud,
         );
         // Centered widgets keep their offset from the screen center.
         let center = f32::from(b.origin.x) + f32::from(b.size.width) / 2.0;
         assert!((center - (1720.0 + (913.0 - 1000.0) * 1.28)).abs() < 1.0);
+    }
+
+    /// Relic spots measured by hand in a 2560x1440 game with
+    /// `MinimapScale=1.47`: the outer red one is 134 pixels from the right
+    /// edge and 253 from the bottom, the inner blue one 221 and 172.
+    #[test]
+    fn minimap_widgets_follow_the_minimap() {
+        let screen = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: gpui::size(px(2560.), px(1440.)),
+        };
+        let place = Widget::Relics.place(&Settings::default(), LiveMode::Aram);
+        let mut hud = HudSettings {
+            minimap_scale: 1.47,
+            ..HudSettings::default()
+        };
+        let spot = |hud: HudSettings, (x, y): (f32, f32)| {
+            // The UI scale must not move the spots.
+            let (b, k) = screen_bounds(place, screen, 1.3, hud);
+            (f32::from(b.origin.x) + x * k, f32::from(b.origin.y) + y * k)
+        };
+        let near =
+            |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 6.0 && (a.1 - b.1).abs() < 6.0;
+        let red = spot(hud, RELIC_SPOTS[0]);
+        assert!(near(red, (2560.0 - 134.0, 1440.0 - 253.0)), "{red:?}");
+        let blue = spot(hud, RELIC_SPOTS[2]);
+        assert!(near(blue, (2560.0 - 221.0, 1440.0 - 172.0)), "{blue:?}");
+
+        // In the left corner everything moves by the free width.
+        hud.minimap_left = true;
+        let side = minimap_side(1.47) * 1.28;
+        let left = spot(hud, RELIC_SPOTS[0]);
+        assert!(near(left, (red.0 - (2560.0 - side), red.1)), "{left:?}");
+    }
+
+    #[test]
+    fn minimap_sides() {
+        // Measured on 2560x1440 screens: 490 pixels at 2.25, 417 at 1.47.
+        assert!((minimap_side(2.25) * 1.28 - 490.0).abs() < 1.0);
+        assert!((minimap_side(1.47) * 1.28 - 417.0).abs() < 1.0);
     }
 }

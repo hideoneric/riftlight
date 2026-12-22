@@ -381,3 +381,9 @@ fn game_timeline() {
     assert_eq!(minute.events[2].building_type, "TOWER_BUILDING");
     assert_eq!(minute.events[3].kind, "SOME_NEW_EVENT");
 }
+
+#[test]
+fn region_locale() {
+    let r: RegionLocale = parse("region_locale.json");
+    assert_eq!(r.locale, "de_DE");
+}

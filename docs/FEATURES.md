@@ -104,7 +104,7 @@ the Windows demo checks and remaining live tests.
 | Skill order and trinket reminders | Built | Live Client Data API, build of the current champion | The skill marker sits above the level-up button so the button stays clickable |
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
-| Augment and Arena item offer overlays | Partial | Demo fixtures | The Live Client API does not expose the offers on screen, and Riftlight does not guess them from general tiers, so these overlays show only in demo mode. |
+| Augment and Arena item offer overlays | Built | Card titles read from the screen, Blitz.gg tiers | Windows needs text recognition for the game's language. macOS needs the Screen Recording permission and is untested. |
 | Overlay windows | Partial | gpui pop-ups and Windows window flags | Use Borderless or Windowed mode. Each widget intercepts clicks inside it. The Windows visibility fix needs a live retest. |
 
 ## App

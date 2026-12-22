@@ -45,11 +45,13 @@ use crate::champ_select::{
     add_favorite, completed_actions, records_from_history, synergy_allies, synergy_entries,
 };
 use crate::champion_page::PartRequest;
+use crate::content::ContentRequest;
 use crate::error::{Error, Result};
 use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
     LiveGameSnapshot, MemberRank, PlayerCache, RankView,
 };
+use crate::hud::HudSettings;
 use crate::live_game::{LiveMode, LiveRoster, RosterRequest, load_roster};
 use crate::lp_history::{LpHistory, assign_lp_changes};
 use crate::paths::Paths;
@@ -1348,6 +1350,8 @@ enum Internal {
     /// had none or failed.
     ArenaPage(String, i64, Option<Arc<ArenaPage>>),
     Live(Option<Box<AllGameData>>),
+    Hud(HudSettings),
+    GameLocale(String),
     /// Roster of the game with this id.
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
@@ -1450,6 +1454,13 @@ struct Actor {
 
     poll_mode: watch::Sender<PollMode>,
     live: Option<Arc<AllGameData>>,
+    /// The last HUD settings the UI got.
+    /// HUD settings the app knows.
+    hud: HudSettings,
+    /// HUD settings of the last read.
+    hud_read: HudSettings,
+    /// The game's language, once the League client has told it.
+    game_locale: Option<String>,
     camps: Vec<CampTimer>,
     /// Game id whose roster was requested, while in game.
     roster_game: Option<u64>,
@@ -1517,6 +1528,9 @@ impl Actor {
             history_retry: None,
             poll_mode,
             live: None,
+            hud: HudSettings::default(),
+            hud_read: HudSettings::default(),
+            game_locale: None,
             camps: Vec::new(),
             roster_game: None,
             tasks: Vec::new(),
@@ -1789,7 +1803,7 @@ impl Actor {
         self.emit_live();
     }
 
-    fn load_content(&mut self, request: crate::content::ContentRequest) {
+    fn load_content(&mut self, request: ContentRequest) {
         let blitz_url = self.settings.blitz_url().to_owned();
         if self
             .content
@@ -1810,9 +1824,29 @@ impl Actor {
         let Some(client) = self.content.clone() else {
             return;
         };
-        let locale = self.settings.locale.clone();
+        let mut locale = self.settings.locale.clone();
+        let game_locale = self.game_locale.clone();
+        let lcu = self.lcu.clone();
         let events = self.events.clone();
+        let tx = self.internal.clone();
         self.spawn(async move {
+            // The cards are in the game's language, which can differ from
+            // Riftlight's.
+            if let ContentRequest::CardNames(_) = &request {
+                if let Some(known) = game_locale {
+                    locale = known;
+                }
+                if let Some(lcu) = lcu {
+                    match lcu.region_locale().await {
+                        Ok(game) if !game.locale.is_empty() => {
+                            locale.clone_from(&game.locale);
+                            Self::send_internal(&tx, Internal::GameLocale(game.locale));
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::debug!(error = %e, "the game's language is unknown"),
+                    }
+                }
+            }
             events.send(EngineEvent::Content(client.load(request, &locale).await));
         });
     }
@@ -3294,6 +3328,7 @@ impl Actor {
                 }
             }
             Internal::Live(Some(data)) => {
+                self.read_hud();
                 // A paused game returns the same data every second.
                 if self.live.as_deref() == Some(&*data) {
                     return;
@@ -3307,6 +3342,16 @@ impl Actor {
                     self.events.send(EngineEvent::LiveGame(None));
                 }
             }
+            Internal::Hud(hud) => {
+                // Counts from the second equal read: one read can hit the
+                // file while the game writes it.
+                if self.hud != hud && self.hud_read == hud {
+                    self.hud = hud;
+                    self.events.send(EngineEvent::Hud(hud));
+                }
+                self.hud_read = hud;
+            }
+            Internal::GameLocale(locale) => self.game_locale = Some(locale),
             Internal::Roster(game_id, result) => {
                 if self.roster_game == Some(game_id) {
                     if let Err(e) = &result {
@@ -3377,6 +3422,25 @@ impl Actor {
         self.spawn(async move {
             let result = load_roster(request).await.map(Arc::new);
             Self::send_internal(&tx, Internal::Roster(game_id, result));
+        });
+    }
+
+    /// Reads League's HUD settings. Runs with every live snapshot, because
+    /// the player can resize the minimap during a game.
+    fn read_hud(&self) {
+        let Some(dir) = self.lcu.as_ref().and_then(|c| c.install_dir()) else {
+            return;
+        };
+        let path = dir.join("Config").join("game.cfg");
+        let tx = self.internal.clone();
+        tokio::task::spawn_blocking(move || match std::fs::read(&path) {
+            Ok(bytes) => {
+                let hud = HudSettings::parse(&String::from_utf8_lossy(&bytes));
+                Self::send_internal(&tx, Internal::Hud(hud));
+            }
+            Err(e) => {
+                tracing::debug!(path = %path.display(), error = %e, "cannot read the HUD settings");
+            }
         });
     }
 
@@ -3859,6 +3923,7 @@ mod tests {
             port,
             token: "token".into(),
             pid: None,
+            install_dir: None,
         }
     }
 

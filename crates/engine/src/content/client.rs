@@ -22,6 +22,9 @@ pub const BLITZ_STATIC: &str = "https://utils.iesdev.com/static/json/lol";
 /// Blitz.gg's CDN for League Classic masteries and runes.
 pub const BLITZ_CDN: &str = "https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic";
 
+/// Riot's static data (item names).
+const DATA_DRAGON: &str = "https://ddragon.leagueoflegends.com";
+
 /// Hosts images may come from.
 pub const IMAGE_HOSTS: [&str; 3] = [
     "raw.communitydragon.org",
@@ -143,6 +146,9 @@ impl ContentClient {
             ContentRequest::Augments(mode) => {
                 ContentResponse::Augments(mode, self.augments(mode).await.map(Arc::new))
             }
+            ContentRequest::CardNames(mode) => {
+                ContentResponse::CardNames(mode, self.card_names(mode, locale).await.map(Arc::new))
+            }
             ContentRequest::MayhemUpdate => {
                 ContentResponse::MayhemUpdate(self.mayhem_update().await.map(Arc::new))
             }
@@ -219,6 +225,53 @@ impl ContentClient {
             tracing::warn!(error = %e, "augment tiers failed, showing augments without tiers");
         }
         parse::augment_list(&names, tiers.as_deref().ok(), mode, &patch)
+    }
+
+    /// The names on a mode's cards in `locale`. Fails only when nothing
+    /// loads; a list that failed on its own is empty.
+    async fn card_names(
+        &self,
+        mode: AugmentMode,
+        locale: &str,
+    ) -> Result<super::CardNames, String> {
+        let (patch, _, full) = self.patches().await?;
+        let dir = match mode {
+            AugmentMode::AramMayhem => "mayham",
+            AugmentMode::Arena => "arena",
+        };
+        let language = locale.to_ascii_lowercase();
+        let augments = self
+            .text(
+                &format!("{BLITZ_STATIC}/{dir}/{patch}/augments_{language}"),
+                DATA_TTL,
+            )
+            .await
+            .and_then(|text| parse::augment_names(&text));
+        let items = match mode {
+            AugmentMode::AramMayhem => Ok(Vec::new()),
+            AugmentMode::Arena => {
+                let url = format!("{DATA_DRAGON}/cdn/{full}/data/{locale}/item.json");
+                self.text(&url, DATA_TTL)
+                    .await
+                    .and_then(|text| parse::item_names(&text))
+            }
+        };
+        for error in [augments.as_ref().err(), items.as_ref().err()]
+            .into_iter()
+            .flatten()
+        {
+            tracing::warn!(%error, locale, "names on the offer cards failed to load");
+        }
+        let (augments, items) = match (augments, items) {
+            (Err(e), Ok(items)) if items.is_empty() => return Err(e),
+            (Err(e), Err(_)) => return Err(e),
+            (augments, items) => (augments.unwrap_or_default(), items.unwrap_or_default()),
+        };
+        Ok(super::CardNames {
+            locale: locale.to_owned(),
+            augments,
+            items,
+        })
     }
 
     async fn mayhem_update(&self) -> Result<super::MayhemUpdate, String> {

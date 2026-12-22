@@ -18,6 +18,7 @@ pub mod champion_page;
 pub mod content;
 mod error;
 pub mod events;
+pub mod hud;
 pub mod live_game;
 pub mod lp_history;
 pub mod match_analysis;
@@ -42,9 +43,9 @@ pub use events::{
     ChampSelectMember, ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent,
     ImportReport, LiveGameSnapshot, MemberRank, Notification, NotificationLevel, RankView,
 };
+pub use hud::HudSettings;
 pub use live_game::{
-    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, OfferTier, RosterPlayer,
-    TieredItem,
+    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RosterPlayer, TieredItem,
 };
 pub use paths::Paths;
 pub use planner::{ImportParts, ImportPlan, PlanInput, plan_import};
