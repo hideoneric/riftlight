@@ -73,7 +73,7 @@
               <button data-open="downloads" data-platform="mac">
                 <svg aria-hidden="true"><use href="#apple"/></svg>Also available for macOS
               </button>
-              <button data-open="changelog" aria-label="What's new in version 0.1.6">v0.1.6</button>
+              <button data-open="changelog" aria-label="What's new in version 0.1.9">v0.1.9</button>
             </div>
           </div>
           <button class="app-preview" data-tour="champ_select" aria-label="Explore champion select in the app tour">
@@ -151,7 +151,7 @@
           </details>
           <details>
             <summary>How does Riftlight get live game data?</summary>
-            <p>Riftlight gets your roster from the League client. During a match, it uses Riot's Live Client Data API for events and player stats. It never reads game memory.</p>
+            <p>Riftlight gets your roster from the League client. During a match, it uses Riot's Live Client Data API for events and player stats. When ARAM Mayhem or Arena offers you three cards, it reads their names from your screen to show their tiers. It never reads game memory.</p>
           </details>
           <details>
             <summary>Why can't I see the overlays?</summary>
@@ -181,22 +181,22 @@
     <dialog id="downloads" aria-labelledby="download-title">
       <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
       <h2 id="download-title">Download Riftlight</h2>
-      <p>Version 0.1.6</p>
+      <p>Version 0.1.9</p>
       <div class="platforms" role="group" aria-label="Platform">
         <button data-platform="windows" aria-pressed="true"><svg aria-hidden="true"><use href="#windows"/></svg>Windows</button>
         <button data-platform="mac" aria-pressed="false"><svg aria-hidden="true"><use href="#apple"/></svg>macOS</button>
       </div>
       <div id="windows-build">
-        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.6/Riftlight-0.1.6-setup.exe">
+        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.9/Riftlight-0.1.9-setup.exe">
           <svg aria-hidden="true"><use href="#download"/></svg>Download Windows installer
         </a>
-        <p>Windows 10 or later, 64-bit. EXE, 11.8 MB. This installer is unsigned.</p>
+        <p>Windows 10 or later, 64-bit. EXE, 11.9 MB. This installer is unsigned.</p>
       </div>
       <div id="mac-build" hidden>
-        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.6/Riftlight-macos-intel.zip">
+        <a class="button primary" href="https://github.com/hideoneric/riftlight/releases/download/v0.1.9/Riftlight-macos-intel.zip">
           <svg aria-hidden="true"><use href="#download"/></svg>Download for Intel Mac
         </a>
-        <p>macOS 10.15 or later. ZIP, 14.8 MB. This build has no Apple Developer ID signature.</p>
+        <p>macOS 10.15 or later. ZIP, 14.9 MB. This build has no Apple Developer ID signature.</p>
       </div>
     </dialog>
 
@@ -204,7 +204,18 @@
       <button class="icon-button close" aria-label="Close"><svg aria-hidden="true"><use href="#close"/></svg></button>
       <h2 id="changelog-title">Changelog</h2>
       <article>
-        <h3>v0.1.6 <span>Latest</span></h3>
+        <h3>v0.1.9 <span>Latest</span></h3>
+        <time datetime="2026-12-22">December 22, 2026</time>
+        <p>The in-game overlays show again in real games, and only while the game is in front. ARAM Mayhem and Arena cards show their tiers, and the minimap overlays follow the minimap's size and corner. The Update button now installs new versions from inside the app.</p>
+        <p>The match details scoreboard appears right after a game. Pro build rows show completed items instead of potions. ARAM Mayhem champion select shows the champions the client offers you.</p>
+      </article>
+      <article>
+        <h3>v0.1.7</h3>
+        <time datetime="2026-12-17">December 17, 2026</time>
+        <p>Live Game loads ARAM builds on the Howling Abyss and shows each player's mastery. Mastery in champion select no longer needs a Riot API key.</p>
+      </article>
+      <article>
+        <h3>v0.1.6</h3>
         <time datetime="2026-12-15">December 15, 2026</time>
         <p>The build panel in Live Game now fits its contents.</p>
       </article>
