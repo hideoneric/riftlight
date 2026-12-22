@@ -96,6 +96,58 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.9",
+        date: Some((2026, 12, 22)),
+        sections: &[
+            Section {
+                title: "General",
+                icon: icons::LOGO,
+                color: theme::PRIMARY,
+                notes: &[Note {
+                    heading: "Updates from inside the app",
+                    body: "The Update button now downloads the new version, checks it, \
+                           installs it and starts Riftlight again.",
+                    bullets: &[],
+                }],
+            },
+            Section {
+                title: "League of Legends",
+                icon: icons::GAME_LEAGUE,
+                color: theme::ACCENT,
+                notes: &[
+                    Note {
+                        heading: "In-game overlays",
+                        body: "The overlays show again in real games, and only while the game \
+                               is in front.",
+                        bullets: &[
+                            "The switch for all overlays is on the Overlays tab.",
+                            "Ultimate ranks and relic timers follow the minimap's size and \
+                             corner.",
+                            "The thin border around the overlays is gone.",
+                        ],
+                    },
+                    Note {
+                        heading: "Tiers for offered augments and items",
+                        body: "When ARAM Mayhem or Arena offers you three cards, Riftlight reads \
+                               their names from the screen and shows their tiers below them.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "After a game",
+                        body: "The Live Game page shows the match details scoreboard, and \
+                               switches to the full match details once the game is listed.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Pro builds",
+                        body: "Rows show the completed items instead of the starting potions.",
+                        bullets: &[],
+                    },
+                ],
+            },
+        ],
+    },
+    Release {
         version: "v0.1.8",
         date: Some((2026, 12, 17)),
         sections: &[Section {
