@@ -65,6 +65,8 @@ crates/app/             riftlight: gpui binary
   src/demo/             demo mode fixtures and stand-in backend
   src/format.rs         number, percent and platform formatting
   src/overlay.rs        overlay window open and close
+  src/game_focus.rs     hides the overlays while the game is not in front
+  src/offer_reader.rs   reads the offered augments and items from the screen
   src/sized_image.rs    images decoded at the size they are drawn
   assets/icons/         Riftlight's own SVG icons
   assets/fonts/         Inter 4.1 (OFL), embedded
@@ -108,7 +110,8 @@ Tests live in `crates/<name>/tests/`, fixtures in `tests/fixtures/`.
 - In the app, `EngineBridge` applies events to the `AppState` entity. Views
   read `AppState` in `render` and send commands. Never call `block_on`, never
   use tokio, and never do I/O in the UI. The only UI timer is the one-second
-  ticker in `AppState`.
+  ticker in `AppState`, apart from two loops that look at the screen during
+  a game: `offer_reader.rs`, and on macOS `game_focus.rs`.
 - Demo mode replaces the engine with `demo::start_backend`, which speaks the
   same channels.
 

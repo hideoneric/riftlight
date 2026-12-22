@@ -227,6 +227,12 @@ pub struct OverlayUi {
     pub hidden_loading: Option<u64>,
     /// Overlay windows can be dragged (lock in the benchmark box).
     pub unlocked: bool,
+    /// Another window is in front of the game, so no overlay shows (set by
+    /// `crate::game_focus`).
+    pub game_in_background: bool,
+    /// Tiers of the augment or Arena item cards on screen (set by
+    /// `crate::offer_reader`).
+    pub offers: Option<crate::offer_reader::Offers>,
 }
 
 /// How long a requested image counts as still loading (see
@@ -305,6 +311,8 @@ pub struct AppState {
     pub live_build: ChampionState,
     /// Overlay window state that is not saved.
     pub overlay_ui: OverlayUi,
+    /// Where the game draws the minimap.
+    pub hud: rl_engine::HudSettings,
     /// Data Dragon static data, once loaded.
     pub static_data: Option<Arc<StaticData>>,
     /// Crawler progress, once the crawler has reported. A change does not
@@ -397,6 +405,7 @@ impl AppState {
             live_roster: None,
             live_build: ChampionState::default(),
             overlay_ui: OverlayUi::default(),
+            hud: rl_engine::HudSettings::default(),
             static_data: None,
             crawler: None,
             found_profiles: VecDeque::new(),
@@ -532,6 +541,7 @@ impl AppState {
                 self.benchmarks.insert(key, state);
             }
             EngineEvent::EndOfGame(eog) => self.end_of_game = Some(eog),
+            EngineEvent::Hud(hud) => self.hud = hud,
             EngineEvent::LiveRoster(roster) => self.live_roster = roster,
             EngineEvent::StaticDataReady(data) => {
                 let version_changed = self

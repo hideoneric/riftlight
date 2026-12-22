@@ -27,6 +27,9 @@ pub struct Credentials {
     pub token: String,
     /// Process id of the client, when known.
     pub pid: Option<u32>,
+    /// Folder League is installed in, which holds `Config/game.cfg`, when
+    /// known. Under Wine it can be a Windows path.
+    pub install_dir: Option<PathBuf>,
 }
 
 impl fmt::Debug for Credentials {
@@ -36,6 +39,7 @@ impl fmt::Debug for Credentials {
             .field("port", &self.port)
             .field("token", &"<redacted>")
             .field("pid", &self.pid)
+            .field("install_dir", &self.install_dir)
             .finish()
     }
 }
@@ -68,6 +72,7 @@ pub fn parse_lockfile(contents: &str) -> Result<Credentials> {
         port,
         token: (*token).to_owned(),
         pid: Some(pid),
+        install_dir: None,
     })
 }
 
@@ -87,6 +92,7 @@ pub fn parse_process_args(args: &[String]) -> Option<Credentials> {
         port,
         token,
         pid: None,
+        install_dir: parse_install_directory(args).map(PathBuf::from),
     })
 }
 
@@ -236,14 +242,16 @@ pub fn default_lockfile_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Reads and parses the first lockfile that exists in `paths`.
+/// Reads and parses the first lockfile that exists in `paths`. The client
+/// writes it to its install folder.
 pub fn read_first_lockfile<P: AsRef<Path>>(paths: &[P]) -> Option<Credentials> {
     for path in paths {
         let path = path.as_ref();
         match std::fs::read_to_string(path) {
             Ok(contents) => match parse_lockfile(&contents) {
-                Ok(creds) => {
+                Ok(mut creds) => {
                     tracing::debug!(path = %path.display(), "found League Client lockfile");
+                    creds.install_dir = path.parent().map(Path::to_path_buf);
                     return Some(creds);
                 }
                 Err(e) => {
@@ -678,6 +686,12 @@ mod tests {
         assert_eq!(c.port, 54321);
         assert_eq!(c.token, "abcDEF123");
         assert_eq!(c.pid, None);
+        assert_eq!(
+            c.install_dir.as_deref(),
+            Some(Path::new(
+                "/Applications/League of Legends.app/Contents/LoL"
+            ))
+        );
         assert_eq!(
             parse_install_directory(&args).as_deref(),
             Some("/Applications/League of Legends.app/Contents/LoL")

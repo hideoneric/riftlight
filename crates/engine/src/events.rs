@@ -508,6 +508,9 @@ pub enum EngineEvent {
     EndOfGame(Box<EogStatsBlock>),
     /// Live game update; `None` when the game ended.
     LiveGame(Option<LiveGameSnapshot>),
+    /// Where the game draws the minimap, from League's settings. Sent in a
+    /// game when it differs from the last one sent.
+    Hud(crate::hud::HudSettings),
     /// Players of the current game with rank, mastery and records (see
     /// [`crate::live_game`]); `None` when the game ended. `Err` says why
     /// no source listed the players.

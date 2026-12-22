@@ -12,11 +12,12 @@ use rl_engine::live_client::AllGameData;
 use rl_engine::live_client::models::{Abilities, Ability};
 use rl_engine::stats::Role;
 use rl_engine::{
-    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, OfferTier, RankView,
-    RosterPlayer, TieredItem,
+    ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RankView, RosterPlayer,
+    TieredItem,
 };
 
 use super::{ME_PUUID, MY_TEAM, NAMES, THEIR_TEAM};
+use crate::offer_reader::{Offer, Offers};
 
 /// The demo game mode from `RIFTLIGHT_PAGE`.
 pub fn mode() -> LiveMode {
@@ -281,7 +282,6 @@ pub fn roster() -> LiveRoster {
         } else {
             Vec::new()
         },
-        offers: offers(),
         lane_win_rates: MY_TEAM
             .iter()
             .zip(THEIR_TEAM)
@@ -514,17 +514,25 @@ fn augments() -> Vec<AugmentTier> {
         .collect()
 }
 
-/// Tiers of three offers on screen, for the overlay scenes. Only demo mode
-/// has these: the game does not report its offers.
-fn offers() -> Vec<OfferTier> {
-    let mayhem = mode() == LiveMode::Aram;
-    [(1, 0.2447), (2, 0.1602), (4, 0.0077)]
-        .into_iter()
-        .map(|(tier, rate)| OfferTier {
-            tier,
-            pick_rate: (!mayhem).then_some(rate),
-        })
-        .collect()
+/// Tiers of three cards on screen, for the overlay scenes. The last one
+/// has no tier for the champion and shows the one over all champions.
+pub fn offers() -> Option<Offers> {
+    let mayhem = match mode() {
+        LiveMode::Classic => return None,
+        LiveMode::Aram => true,
+        LiveMode::Arena => false,
+    };
+    let cards = [(1, 0.2447, false), (2, 0.1602, false), (4, 0.0077, true)];
+    Some(Offers {
+        items: scene().is_some_and(|s| s == "arena_items"),
+        cards: cards.map(|(tier, rate, all_champions)| {
+            Some(Offer {
+                tier,
+                pick_rate: (!mayhem && !all_champions).then_some(rate),
+                all_champions,
+            })
+        }),
+    })
 }
 
 /// True for `RIFTLIGHT_PAGE=post_game`: the game is over and the Live Game

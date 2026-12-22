@@ -4,7 +4,8 @@
 //! small borderless window placed over the game like the reference
 //! screenshots. [`sync`] runs on every state change: it opens the windows
 //! of the widgets that should show, closes the others, and reopens a
-//! window whose place changed (UI scale, number of benchmark rows). The
+//! window whose place changed (UI scale, minimap size, number of benchmark
+//! rows). The
 //! root view calls it; `main.rs` calls [`close`] when the app quits.
 //!
 //! Windows are small so the game under them stays clickable: gpui has no
@@ -15,7 +16,9 @@
 //! button), which does not keep it above the game. [`keep_on_top`] adds
 //! `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`, so the widgets stay above a
 //! windowed or borderless game and a click on one does not take keyboard
-//! focus from the game. Nothing can draw over exclusive fullscreen, so the
+//! focus from the game. It also removes the title bar style Windows gives
+//! every such window, because Windows 11 draws a thin rounded border and a
+//! shadow around windows that have it. Nothing can draw over exclusive fullscreen, so the
 //! game must run Borderless or Windowed. On macOS gpui already makes a
 //! pop-up a non-activating panel at `NSPopUpWindowLevel` that joins every
 //! Space, including a fullscreen game's, so nothing extra is needed there.
@@ -26,11 +29,10 @@ use gpui::{
     App, AppContext, Bounds, Entity, Global, Pixels, WindowBackgroundAppearance, WindowBounds,
     WindowDecorations, WindowHandle, WindowKind, WindowOptions, point, px, size,
 };
-use rl_engine::LiveMode;
 
 use crate::state::AppState;
 use crate::views::overlay::OverlayView;
-use crate::views::overlay_widgets::{OverlayScene, Widget, screen_bounds, visible};
+use crate::views::overlay_widgets::{OverlayScene, Widget, live_mode, screen_bounds, visible};
 
 /// App id of the overlay windows (Wayland / X11 class).
 pub const OVERLAY_APP_ID: &str = "riftlight-overlay";
@@ -76,16 +78,13 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
     let screen = display.as_ref().map_or(FALLBACK_SCREEN, |d| d.bounds());
     let wanted: Vec<(Widget, Bounds<Pixels>, f32)> = {
         let s = state.read(cx);
-        let mode = s
-            .live_roster
-            .as_ref()
-            .and_then(|r| r.as_ref().ok())
-            .map_or(LiveMode::Classic, |r| r.mode);
+        let mode = live_mode(s);
         let o = &s.settings.overlay;
         visible(s)
             .into_iter()
             .map(|w| {
-                let (bounds, k) = screen_bounds(w.place(&s.settings, mode), screen, o.ui_scale());
+                let place = w.place(&s.settings, mode);
+                let (bounds, k) = screen_bounds(place, screen, o.ui_scale(), s.hud);
                 (w, bounds, k)
             })
             .collect()
@@ -119,6 +118,7 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
             options(bounds, display.as_ref().map(|d| d.id())),
             |window, cx| {
                 keep_on_top(window);
+                correct_height(window, cx);
                 let title = format!("{} {widget:?}", overlay_title());
                 tracing::debug!(
                     %title,
@@ -179,24 +179,21 @@ fn overlay_title() -> String {
     format!("{} Overlay", main_title())
 }
 
-/// Keeps an overlay window above other windows without taking focus.
+/// Keeps an overlay window above other windows without taking focus, and
+/// without the border Windows draws around it.
 /// `sync` calls it when a window opens and again on every state change
 /// (about once a second during a game, when a live snapshot arrives).
 #[cfg(windows)]
 fn keep_on_top(window: &gpui::Window) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+        GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_EX_NOACTIVATE,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
-    let hwnd = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Win32(h)) => HWND(h.hwnd.get() as *mut _),
-        _ => {
-            tracing::warn!("no Win32 handle for an overlay window; it may stay behind the game");
-            return;
-        }
+    let Some(hwnd) = hwnd(window) else {
+        tracing::warn!("no Win32 handle for an overlay window; it may stay behind the game");
+        return;
     };
     // SAFETY: `hwnd` belongs to a live gpui window on this thread.
     unsafe {
@@ -205,6 +202,12 @@ fn keep_on_top(window: &gpui::Window) {
         let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
         if style & wanted != wanted {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | wanted);
+            flags |= SWP_FRAMECHANGED;
+        }
+        let frame = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        let bare = frame & !(WS_CAPTION.0 as isize) | WS_POPUP.0 as isize;
+        if frame != bare {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, bare);
             flags |= SWP_FRAMECHANGED;
         }
         if let Err(e) = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) {
@@ -216,6 +219,58 @@ fn keep_on_top(window: &gpui::Window) {
 /// Other platforms keep `WindowKind::PopUp` windows on top by themselves.
 #[cfg(not(windows))]
 fn keep_on_top(_window: &gpui::Window) {}
+
+/// Moves a new overlay window down to where it was meant to open. gpui
+/// opens a window as if its invisible frame were as thick at the top as at
+/// the bottom, but it is thinner at the top, so the content is a few
+/// pixels too high.
+#[cfg(windows)]
+fn correct_height(window: &gpui::Window, cx: &App) {
+    use windows::Win32::Foundation::{POINT, RECT};
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClientRect, GetWindowRect, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    };
+
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    // In a task, because gpui handles the move at once and must be done
+    // with opening the window by then.
+    cx.spawn(async move |_| {
+        let (mut outer, mut inner, mut corner) =
+            (RECT::default(), RECT::default(), POINT::default());
+        // SAFETY: the calls fail when the window is gone by now.
+        unsafe {
+            if GetWindowRect(hwnd, &mut outer).is_ok()
+                && GetClientRect(hwnd, &mut inner).is_ok()
+                && ClientToScreen(hwnd, &mut corner).as_bool()
+            {
+                let assumed = (outer.bottom - outer.top - inner.bottom) / 2;
+                let y = outer.top + assumed - (corner.y - outer.top);
+                let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+                if let Err(e) = SetWindowPos(hwnd, None, outer.left, y, 0, 0, flags) {
+                    tracing::debug!(error = %e, "could not move an overlay window");
+                }
+            }
+        }
+    })
+    .detach();
+}
+
+/// Other platforms open the window where it belongs.
+#[cfg(not(windows))]
+fn correct_height(_window: &gpui::Window, _cx: &App) {}
+
+/// The Win32 handle of a gpui window.
+#[cfg(windows)]
+fn hwnd(window: &gpui::Window) -> Option<windows::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(windows::Win32::Foundation::HWND(h.hwnd.get() as *mut _)),
+        _ => None,
+    }
+}
 
 /// Closes every overlay window.
 pub fn close(cx: &mut App) {

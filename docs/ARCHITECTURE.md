@@ -196,12 +196,12 @@ every caller and this document.
   auth, 3 s connect and 15 s request timeouts. The client serves a
   certificate signed by Riot's own root, so certificate verification is off
   for this client only. It only talks to `127.0.0.1`, ignores proxies and
-  never follows redirects.
+  never follows redirects. `install_dir()` is League's folder, when known.
 - Generic: `get<T>`, `get_opt<T>` (404 gives `None`), `post<B,T>`,
   `put<B,T>`, `patch<B>`, `delete`. `LcuError::is_not_found()` tells a 404
   apart.
 - Typed helpers (all `async`): `current_summoner`, `summoner_by_puuid`,
-  `summoner_by_id`, `gameflow_phase`, `gameflow_session`,
+  `summoner_by_id`, `region_locale`, `gameflow_phase`, `gameflow_session`,
   `champ_select_session`, `set_summoner_spells(spell1, spell2)`,
   `ready_check`, `accept_ready_check`, `perk_pages`, `current_perk_page`,
   `create_perk_page`, `update_perk_page` (PUT a full page in place),
@@ -636,7 +636,9 @@ every caller and this document.
     the ARAM Mayhem update, the article list, one article by URL, a
     content image by URL, or a thumbnail of one (`Thumbnail { url, width,
     height }`: scaled down once on disk to cover that size; article cards
-    ask for twice their drawn size).
+    ask for twice their drawn size), or the names on the offer cards
+    (`CardNames(AugmentMode)`: augments, and for Arena items, in the
+    language of the running League client).
   - `InstallUpdate(update::Download)`: download the release file into
     `<cache>/updates`, check its size and SHA-256, and start the installer
     (`update::download`, `update::install`). Answers with `UpdateProgress`.
@@ -674,15 +676,17 @@ every caller and this document.
   - `LiveGame(Option<LiveGameSnapshot>)`: game data, objective timers and
     camp timers; `None` when the game ends. A poll that returns the same
     data as the last one (a paused game) sends nothing.
+  - `Hud(HudSettings)`: minimap size and corner, and whether the ally
+    portraits are on the left, from the `[HUD]` section of League's
+    `Config/game.cfg`. Read with every live snapshot and sent when it
+    changed.
   - `LiveRoster(Option<Result<Arc<LiveRoster>, String>>)`: the players of
     the current game with rank, mastery, recent record on their champion and
     premade groups, plus Blitz.gg damage splits and benchmark targets. In
     Arena also the local champion's item tiers and skill order (`arena`)
     and best augments (`augments`, `AugmentTier` ids with tier and pick
-    rate) from `arena_champion`. `offers` (`OfferTier`) holds the tiers of
-    the offers on screen; the engine leaves it empty because no source
-    reports offers. Loaded once per game id when the gameflow session
-    reports a game; `None` when the game ends.
+    rate) from `arena_champion`. Loaded once per game id when the gameflow
+    session reports a game; `None` when the game ends.
   - `StaticDataReady(Arc<StaticData>)`,
     `ImageReady { kind, name, path }`. When static data loads, the engine
     also sends `ImageReady` for every image already in the cache folder
@@ -762,11 +766,25 @@ every caller and this document.
   per widget, placed like the reference screenshots: loading screen,
   benchmark box and its settings panel, objective alert, item difference,
   skill order, trinket reminder, ultimate ranks, ARAM relic timers, augment
-  and Arena item offer tiers (shown only when `LiveRoster::offers` has
-  three entries, which only demo mode provides), and the objective and
-  camp timer panel.
+  and Arena item offer tiers, and the objective and camp timer panel.
+  The ultimate ranks and relic timers follow the minimap's size and corner
+  (`EngineEvent::Hud`). The overlays use the primary screen.
   `overlay::sync` opens and closes them on every state change while
   `overlay.enabled` is on (`views/overlay_widgets.rs` decides what shows).
+  They show only while the game window is in front: `game_focus.rs`
+  watches the foreground window on Windows (`SetWinEventHook`) and the
+  frontmost application on macOS, and closes the overlays while the player
+  is tabbed out. Demo mode does not watch, so demo overlays always show.
+- Offer tiers (`offer_reader.rs`): no API reports the cards on screen, so
+  while an ARAM Mayhem or Arena game is in front and the overlay is on, the
+  app copies the strip with the three card titles from the screen every
+  400 ms. When it looks like three cards, the system's text recognition
+  reads it (`Windows.Media.Ocr`; Vision on macOS, which needs the Screen
+  Recording permission). The titles are matched with
+  `ContentRequest::CardNames`, the names in the game's language. The tier
+  is the one on the player's champion, or, for an augment without one, the
+  tier over all champions, marked "ALL CHAMPIONS". Demo mode sets the
+  offers itself.
 - Profile page (`Page::Profile(ProfileTab)`: Overview, Champion Pool, LP
   History) shows the logged-in player or a looked-up player with one
   layout. Clicking a match card opens Match Details

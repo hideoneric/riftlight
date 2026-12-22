@@ -293,7 +293,7 @@ fn request(mode: LiveMode, url: &str) -> RosterRequest {
 }
 
 #[tokio::test]
-async fn arena_roster_carries_item_and_augment_tiers_but_no_offers() {
+async fn arena_roster_carries_item_and_augment_tiers() {
     let (url, lines) = fake_blitz().await;
     let roster = load_roster(request(LiveMode::Arena, &url))
         .await
@@ -316,8 +316,6 @@ async fn arena_roster_carries_item_and_augment_tiers_but_no_offers() {
         .map(|a| (a.augment_id, a.tier))
         .collect();
     assert_eq!(augments, [(301, 1), (302, 1), (303, 3)]);
-    // General tiers are never turned into offers.
-    assert!(roster.offers.is_empty());
 
     let asked = lines.lock().expect("lock").clone();
     let pages: Vec<&String> = asked

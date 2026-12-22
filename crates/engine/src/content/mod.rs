@@ -51,6 +51,8 @@ pub enum ContentRequest {
     ClassicRunes,
     /// Augment tier list of a mode.
     Augments(AugmentMode),
+    /// Names on the cards of a mode, in the game's language.
+    CardNames(AugmentMode),
     /// New and removed ARAM Mayhem augments, headliners and missions.
     MayhemUpdate,
     /// The news article list.
@@ -92,6 +94,8 @@ pub enum ContentResponse {
     ClassicRunes(Loaded<Vec<ClassicRune>>),
     /// An augment tier list.
     Augments(AugmentMode, Loaded<AugmentList>),
+    /// Names on the cards of a mode.
+    CardNames(AugmentMode, Loaded<CardNames>),
     /// The ARAM Mayhem update.
     MayhemUpdate(Loaded<MayhemUpdate>),
     /// News articles, newest first.
@@ -132,6 +136,7 @@ impl ContentResponse {
             ContentRequest::ClassicMasteries => Self::ClassicMasteries(Err(message)),
             ContentRequest::ClassicRunes => Self::ClassicRunes(Err(message)),
             ContentRequest::Augments(mode) => Self::Augments(mode, Err(message)),
+            ContentRequest::CardNames(mode) => Self::CardNames(mode, Err(message)),
             ContentRequest::MayhemUpdate => Self::MayhemUpdate(Err(message)),
             ContentRequest::Articles => Self::Articles(Err(message)),
             ContentRequest::Article { url } => Self::Article {
@@ -307,6 +312,17 @@ pub struct AugmentList {
     pub patch: String,
     /// Augments ordered by rarity, then tier, then name.
     pub augments: Vec<Augment>,
+}
+
+/// What can be written on the cards a mode offers, in the game's language.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CardNames {
+    /// Language of the names (`en_US`).
+    pub locale: String,
+    /// Augment ids and names.
+    pub augments: Vec<(i64, String)>,
+    /// Item ids and names. Empty outside Arena.
+    pub items: Vec<(i64, String)>,
 }
 
 /// The ARAM Mayhem update page.

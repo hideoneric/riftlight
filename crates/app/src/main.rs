@@ -31,7 +31,9 @@ mod content;
 mod demo;
 mod format;
 mod game_art;
+mod game_focus;
 mod keychain;
+mod offer_reader;
 mod overlay;
 mod sized_image;
 mod state;
@@ -166,6 +168,9 @@ fn run(
         for event in demo_events.into_iter().flatten() {
             state.apply(event, cx);
         }
+        if demo_mode {
+            state.overlay_ui.offers = demo::live_game::offers();
+        }
         if demo_mode && !matches!(start_page, Some(StartPage::LookedUp(_))) {
             state.lookup_summoner(&demo::lookup_riot_id(), cx);
         }
@@ -176,6 +181,11 @@ fn run(
     });
     EngineBridge::spawn(&state, backend.events, cx);
     keychain::load_at_startup(&state, cx);
+    // Demo overlays have no game to follow, so they always show.
+    if !demo_mode {
+        game_focus::watch(&state, cx);
+        offer_reader::watch(&state, cx);
+    }
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
     // takes at most about a second.

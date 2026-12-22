@@ -4623,9 +4623,11 @@ name = "riftlight"
 version = "0.1.8"
 dependencies = [
  "async-channel 2.5.0",
+ "core-graphics 0.24.0",
  "embed-resource",
  "gpui",
  "image",
+ "objc",
  "raw-window-handle",
  "rl-engine",
  "tokio",

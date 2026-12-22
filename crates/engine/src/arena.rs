@@ -5,9 +5,8 @@
 //!
 //! Everything here is a general statistic over recent Arena games: a tier
 //! and a pick rate per champion, item or augment. None of it says which
-//! augments or items the game offers the player right now. The Live Client
-//! Data API does not expose those offers, so nothing here guesses them (see
-//! [`LiveRoster::offers`](crate::live_game::LiveRoster::offers)).
+//! augments or items the game offers the player right now. The app reads
+//! those from the screen (`offer_reader.rs`).
 
 use rl_blitz::{ArenaChampion as ArenaPage, ArenaPick, MetaRows, MetaStats};
 use rl_ddragon::StaticData;

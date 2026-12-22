@@ -116,6 +116,14 @@ pub struct GameflowSession {
     pub map: GameflowMap,
 }
 
+/// `GET /riotclient/region-locale`: the language of the client and the game.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RegionLocale {
+    /// For example `en_US`.
+    pub locale: String,
+}
+
 /// `gameData` of a gameflow session.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

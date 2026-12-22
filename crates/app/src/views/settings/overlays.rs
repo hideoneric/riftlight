@@ -1,4 +1,5 @@
-//! Overlays tab: a 3-column grid of overlay cards. Each card has a preview,
+//! Overlays tab: the "Enable overlays" switch (`overlay.enabled`, the same
+//! one as in the App tab), then a 3-column grid of overlay cards. Each card has a preview,
 //! a title, a description, an Enabled / Disabled switch button and, for
 //! overlays with options, Customize. Customize turns the card into its
 //! options panel in place (route `SettingsTab::Overlay(kind)`); the panel's
@@ -18,7 +19,7 @@ use gpui::{
 use rl_engine::Settings;
 use rl_engine::settings::{BenchmarkDivision, DisplayMode, OverlaySize, SkillOrderMode};
 
-use super::{Menu, SettingsPage};
+use super::{Menu, SettingsPage, group};
 use crate::assets::icons;
 use crate::components::{champion_icon, icon, item_icon, toggle};
 use crate::state::AppState;
@@ -165,7 +166,20 @@ impl SettingsPage {
             };
             cards.push(element);
         }
+        // The cards only pick which overlays show; this switch turns them
+        // all on or off. It is also in the App tab and the nav row, but a
+        // player who sets up overlays here must see it, or every card reads
+        // "Enabled" while nothing shows in game.
+        let master = group(vec![self.toggle_row(
+            "settings-overlays-master",
+            "Enable overlays",
+            "Show the overlays below over League of Legends while you are in a game. Run \
+             the game in Borderless or Windowed mode: nothing can draw over Fullscreen.",
+            settings.overlay.enabled,
+            |s, on| s.overlay.enabled = on,
+        )]);
         vec![
+            master.into_any_element(),
             div()
                 .flex()
                 .flex_wrap()

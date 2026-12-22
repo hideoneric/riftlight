@@ -996,7 +996,8 @@ screen edge: top right widgets keep their distance to the right edge, HUD
 widgets keep their distance to the screen center, and everything scales with
 the screen height and the UI scale setting. Widget windows are transparent;
 panels use a dark fill (#17191E) whose opacity follows the BG transparency
-setting.
+setting. Widgets that follow the minimap are placed for `MinimapScale=2.25`;
+they scale with the minimap's size and corner instead of the UI scale.
 
 | Widget | Place (x, y, w, h) | Shows |
 |---|---|---|
@@ -1007,9 +1008,9 @@ setting.
 | Item difference | 965, 335, 70 x 372 | while dead |
 | Skill order | 842, 968, 174 x 16 | while a skill point is unspent |
 | Trinket reminder | 1220, 1012, 22 x 16 | level 9+ with a Stealth Ward |
-| Ultimate ranks | 1650, 640, 340 x 26 | Summoner's Rift and ARAM |
-| ARAM relic timers | 1730, 880, 180 x 135 | ARAM, before 2:30 |
-| Augments / Arena items | 540, 682, 920 x 68 (Mayhem 548, 695, 904 x 67) | when offer tiers are known |
+| Ultimate ranks | 1650, 640, 340 x 26, follows the minimap | Summoner's Rift and ARAM, unless the portraits are on the left |
+| ARAM relic timers | 1730, 880, 180 x 135, follows the minimap | ARAM, before 2:30 |
+| Augments / Arena items | 540, 682, 920 x 68 (Mayhem 548, 695, 904 x 67) | while cards with known tiers are on screen |
 | Timer panel | 24, 180, 300 x 380 px, not scaled | Summoner's Rift |
 
 ### Loading screen
@@ -1058,7 +1059,9 @@ value centered.
 - ARAM relic timers: four m:ss countdowns at the relic spots on the minimap.
 - Augments and Arena items: a box under each of the three offers with the
   champion name and icon, "Tier" and a shield badge, and the pick rate (teal,
-  red under 1%). ARAM Mayhem boxes have no pick rate.
+  red under 1%). ARAM Mayhem boxes have no pick rate. An augment without a
+  tier on the champion shows its tier over all champions, with "ALL
+  CHAMPIONS" in place of the champion.
 
 ### Timer panel
 
@@ -1152,7 +1155,9 @@ Tabs:
   seen on this computer (icon over a dimmed copy of itself, Riot ID below),
   Builds Importing, Build Source, auto accept, saved builds (opens the
   override folder).
-- Overlays: 290x340 cards, 16px apart, 3 per row: 186px preview, title 16
+- Overlays: first a group with the "Enable overlays" switch row
+  (`overlay.enabled`, the same switch as in App), since the cards only pick
+  which overlays show. Then 290x340 cards, 16px apart, 3 per row: 186px preview, title 16
   semibold, description 13 `shade2`, then a 36px "Enabled" (`enabled_fill`,
   `online` text) or "Disabled" (`shade6`) button and "Customize"
   (`#242A2B`). Customize replaces the card with its options panel (`shade8`,

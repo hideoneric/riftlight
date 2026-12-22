@@ -32,6 +32,8 @@ pub async fn answer(client: Option<ContentClient>, request: ContentRequest) -> C
         ContentRequest::Augments(mode) => {
             ContentResponse::Augments(mode, Ok(Arc::new(augment_list(mode))))
         }
+        // Demo mode does not read the screen.
+        ContentRequest::CardNames(mode) => ContentResponse::CardNames(mode, Ok(Arc::default())),
         ContentRequest::MayhemUpdate => ContentResponse::MayhemUpdate(Ok(Arc::new(update()))),
         ContentRequest::Articles => ContentResponse::Articles(Ok(Arc::new(
             articles().into_iter().map(|a| a.summary).collect(),

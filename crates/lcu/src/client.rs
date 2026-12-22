@@ -1,5 +1,6 @@
 //! REST client for the League Client API.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -13,7 +14,8 @@ use crate::error::{LcuError, Result};
 use crate::models::{
     ActionPatch, ChampSelectSession, ChampionMastery, ChatConversation, ChatMessage, EogStatsBlock,
     GameTimeline, GameflowPhase, GameflowSession, ItemSets, Lobby, MatchHistory, MatchHistoryGame,
-    MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck, Summoner,
+    MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck, RegionLocale,
+    Summoner,
 };
 
 /// The only host the client talks to.
@@ -43,6 +45,7 @@ pub struct LcuClient {
     http: reqwest::Client,
     base: Url,
     port: u16,
+    install_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for LcuClient {
@@ -77,12 +80,18 @@ impl LcuClient {
             http,
             base,
             port: creds.port,
+            install_dir: creds.install_dir,
         })
     }
 
     /// Port this client talks to.
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Folder League is installed in, when known.
+    pub fn install_dir(&self) -> Option<&Path> {
+        self.install_dir.as_deref()
     }
 
     /// Resolves `path` against the base URL. See [`build_url`].
@@ -188,6 +197,11 @@ impl LcuClient {
     }
 
     // ------------------------------------------------------------ gameflow
+
+    /// The language the client and the game run in.
+    pub async fn region_locale(&self) -> Result<RegionLocale> {
+        self.get("/riotclient/region-locale").await
+    }
 
     /// Current gameflow phase.
     pub async fn gameflow_phase(&self) -> Result<GameflowPhase> {
@@ -523,6 +537,7 @@ mod tests {
             port,
             token: "tok".into(),
             pid: None,
+            install_dir: None,
         }
     }
 
