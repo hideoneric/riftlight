@@ -151,6 +151,32 @@ fn empty_object_parses() {
     assert!(data.all_players.is_empty());
 }
 
+/// ARAM Mayhem sends `"runes": null` for every player. Before this was
+/// accepted, every snapshot of such a game failed and no overlay showed.
+#[test]
+fn null_objects_and_lists_parse_as_empty() {
+    let json = r#"{
+        "activePlayer": {"riotId": "Moonlit Fox#0001", "championStats": null,
+                         "abilities": {"Q": null}, "fullRunes": null},
+        "allPlayers": [{"riotId": "Moonlit Fox#0001", "level": 7, "runes": null,
+                        "items": null, "scores": null, "summonerSpells": null}],
+        "events": {"Events": [{"EventName": "GameStart", "Assisters": null}]},
+        "gameData": {"gameMode": "KIWI", "gameTime": 169.4, "mapNumber": 12}
+    }"#;
+    let data: AllGameData = serde_json::from_str(json).expect("parses");
+    let player = &data.all_players[0];
+    assert_eq!(player.level, 7);
+    assert_eq!(player.runes.keystone.id, 0);
+    assert!(player.items.is_empty());
+    assert!(data.events.events[0].assisters.is_empty());
+    assert_eq!(data.game_data.map_number, 12);
+
+    let empty: AllGameData =
+        serde_json::from_str(r#"{"allPlayers": null, "events": null, "gameData": null}"#)
+            .expect("parses");
+    assert!(empty.all_players.is_empty());
+}
+
 #[test]
 fn unknown_team_value() {
     let player: rl_live_client::models::Player =

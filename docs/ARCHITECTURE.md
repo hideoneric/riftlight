@@ -767,6 +767,10 @@ every caller and this document.
   camp timer panel.
   `overlay::sync` opens and closes them on every state change while
   `overlay.enabled` is on (`views/overlay_widgets.rs` decides what shows).
+  They show only while the game window is in front: `game_focus.rs`
+  watches the foreground window on Windows (`SetWinEventHook`) and the
+  frontmost application on macOS, and closes the overlays while the player
+  is tabbed out. Demo mode does not watch, so demo overlays always show.
 - Profile page (`Page::Profile(ProfileTab)`: Overview, Champion Pool, LP
   History) shows the logged-in player or a looked-up player with one
   layout. Clicking a match card opens Match Details

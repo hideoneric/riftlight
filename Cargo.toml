@@ -45,9 +45,13 @@ base64 = "0.23"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 # Platform
-# Win32 calls for the overlay windows. Same versions as gpui's, so they are
+# Win32 calls for the overlay windows and the foreground watch
+# (crates/app/src/game_focus.rs). Same versions as gpui's, so they are
 # built once.
-windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+# AppKit calls for the frontmost application on macOS (game_focus.rs).
+# gpui already depends on it.
+objc = "0.2"
 raw-window-handle = "0.6"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 directories = "6"

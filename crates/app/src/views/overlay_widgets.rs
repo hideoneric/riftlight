@@ -258,7 +258,9 @@ fn roster(state: &AppState) -> Option<&LiveRoster> {
 pub fn visible(state: &AppState) -> Vec<Widget> {
     let o = &state.settings.overlay;
     let v = &state.settings.overlays;
-    if !o.enabled {
+    // Overlays stay above every window, so they must close while the player
+    // is tabbed out of the game (`crate::game_focus`).
+    if !o.enabled || state.overlay_ui.game_in_background {
         return Vec::new();
     }
     let roster = roster(state);

@@ -227,6 +227,9 @@ pub struct OverlayUi {
     pub hidden_loading: Option<u64>,
     /// Overlay windows can be dragged (lock in the benchmark box).
     pub unlocked: bool,
+    /// Another window is in front of the game, so no overlay shows (set by
+    /// `crate::game_focus`).
+    pub game_in_background: bool,
 }
 
 /// How long a requested image counts as still loading (see

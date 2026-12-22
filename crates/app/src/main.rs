@@ -31,6 +31,7 @@ mod content;
 mod demo;
 mod format;
 mod game_art;
+mod game_focus;
 mod keychain;
 mod overlay;
 mod sized_image;
@@ -176,6 +177,10 @@ fn run(
     });
     EngineBridge::spawn(&state, backend.events, cx);
     keychain::load_at_startup(&state, cx);
+    // Demo overlays have no game to follow, so they always show.
+    if !demo_mode {
+        game_focus::watch(&state, cx);
+    }
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
     // takes at most about a second.

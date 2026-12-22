@@ -320,6 +320,9 @@ async fn live_poller(
     tx: mpsc::UnboundedSender<Internal>,
 ) {
     let mut had_data = false;
+    // The last error, so a poll that keeps failing the same way (a payload
+    // that does not parse, for example) warns once and not every second.
+    let mut last_error: Option<String> = None;
     loop {
         let current = *mode.borrow_and_update();
         let Some(interval) = poll_interval(current, had_data) else {
@@ -329,9 +332,16 @@ async fn live_poller(
             continue;
         };
         let snapshot = match client.all_game_data().await {
-            Ok(data) => data,
+            Ok(data) => {
+                last_error = None;
+                data
+            }
             Err(e) => {
-                tracing::debug!(error = %e, "live client poll failed");
+                let error = e.to_string();
+                if last_error.as_ref() != Some(&error) {
+                    tracing::warn!(%error, "live client poll failed; overlays get no game data");
+                    last_error = Some(error);
+                }
                 None
             }
         };

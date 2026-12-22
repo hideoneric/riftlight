@@ -6,6 +6,7 @@
 //! (<https://static.developer.riotgames.com/docs/lol/liveclientdata_events.json>).
 //! Every struct uses `#[serde(default)]`, so a field the game omits (for
 //! example `activePlayer` while spectating) never fails the whole payload.
+//! Object and list fields also read `null` as empty (`null_default`).
 //! Unknown fields are ignored, except on [`GameEvent`], which keeps them in
 //! [`GameEvent::extra`].
 
@@ -21,10 +22,13 @@ pub struct AllGameData {
     /// The local player. `None` when the game omits it.
     pub active_player: Option<ActivePlayer>,
     /// All ten (or fewer) players in the game.
+    #[serde(deserialize_with = "null_default")]
     pub all_players: Vec<Player>,
     /// Game events since the game started.
+    #[serde(deserialize_with = "null_default")]
     pub events: Events,
     /// Mode, map and clock.
+    #[serde(deserialize_with = "null_default")]
     pub game_data: GameData,
 }
 
@@ -75,8 +79,11 @@ pub struct ActivePlayer {
     pub riot_id_tag_line: String,
     pub level: u32,
     pub current_gold: f64,
+    #[serde(deserialize_with = "null_default")]
     pub champion_stats: ChampionStats,
+    #[serde(deserialize_with = "null_default")]
     pub abilities: Abilities,
+    #[serde(deserialize_with = "null_default")]
     pub full_runes: FullRunes,
     /// Set by the game instead of the fields above in some modes, for
     /// example "Spectator mode doesn't currently support this feature".
@@ -125,15 +132,15 @@ pub struct ChampionStats {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Abilities {
-    #[serde(rename = "Passive")]
+    #[serde(rename = "Passive", deserialize_with = "null_default")]
     pub passive: Ability,
-    #[serde(rename = "Q")]
+    #[serde(rename = "Q", deserialize_with = "null_default")]
     pub q: Ability,
-    #[serde(rename = "W")]
+    #[serde(rename = "W", deserialize_with = "null_default")]
     pub w: Ability,
-    #[serde(rename = "E")]
+    #[serde(rename = "E", deserialize_with = "null_default")]
     pub e: Ability,
-    #[serde(rename = "R")]
+    #[serde(rename = "R", deserialize_with = "null_default")]
     pub r: Ability,
 }
 
@@ -152,10 +159,15 @@ pub struct Ability {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FullRunes {
+    #[serde(deserialize_with = "null_default")]
     pub general_runes: Vec<Rune>,
+    #[serde(deserialize_with = "null_default")]
     pub keystone: Rune,
+    #[serde(deserialize_with = "null_default")]
     pub primary_rune_tree: Rune,
+    #[serde(deserialize_with = "null_default")]
     pub secondary_rune_tree: Rune,
+    #[serde(deserialize_with = "null_default")]
     pub stat_runes: Vec<Rune>,
 }
 
@@ -192,9 +204,13 @@ pub struct Player {
     pub is_bot: bool,
     #[serde(rename = "skinID")]
     pub skin_id: i64,
+    #[serde(deserialize_with = "null_default")]
     pub items: Vec<Item>,
+    #[serde(deserialize_with = "null_default")]
     pub scores: Scores,
+    #[serde(deserialize_with = "null_default")]
     pub summoner_spells: SummonerSpells,
+    #[serde(deserialize_with = "null_default")]
     pub runes: PlayerRunes,
 }
 
@@ -241,7 +257,9 @@ pub struct Scores {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SummonerSpells {
+    #[serde(deserialize_with = "null_default")]
     pub summoner_spell_one: SummonerSpell,
+    #[serde(deserialize_with = "null_default")]
     pub summoner_spell_two: SummonerSpell,
 }
 
@@ -259,8 +277,11 @@ pub struct SummonerSpell {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PlayerRunes {
+    #[serde(deserialize_with = "null_default")]
     pub keystone: Rune,
+    #[serde(deserialize_with = "null_default")]
     pub primary_rune_tree: Rune,
+    #[serde(deserialize_with = "null_default")]
     pub secondary_rune_tree: Rune,
 }
 
@@ -268,7 +289,7 @@ pub struct PlayerRunes {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Events {
-    #[serde(rename = "Events")]
+    #[serde(rename = "Events", deserialize_with = "null_default")]
     pub events: Vec<GameEvent>,
 }
 
@@ -290,7 +311,7 @@ pub struct GameEvent {
     pub killer_name: Option<String>,
     #[serde(rename = "VictimName")]
     pub victim_name: Option<String>,
-    #[serde(rename = "Assisters")]
+    #[serde(rename = "Assisters", deserialize_with = "null_default")]
     pub assisters: Vec<String>,
     /// `Fire`, `Earth`, `Water`, `Air`, `Hextech`, `Chemtech` or `Elder`.
     #[serde(rename = "DragonType")]
@@ -452,6 +473,17 @@ pub struct GameData {
     /// 11 is Summoner's Rift, 12 is Howling Abyss.
     pub map_number: u32,
     pub map_terrain: String,
+}
+
+/// Reads `null` as the default value. `#[serde(default)]` only covers a
+/// missing field, and some modes send `null` instead (ARAM Mayhem sends
+/// `"runes": null` for every player), which would fail the whole snapshot.
+fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Accepts `true`/`false`, `"True"`/`"False"` (any case) and `null`.

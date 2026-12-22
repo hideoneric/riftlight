@@ -1152,7 +1152,9 @@ Tabs:
   seen on this computer (icon over a dimmed copy of itself, Riot ID below),
   Builds Importing, Build Source, auto accept, saved builds (opens the
   override folder).
-- Overlays: 290x340 cards, 16px apart, 3 per row: 186px preview, title 16
+- Overlays: first a group with the "Enable overlays" switch row
+  (`overlay.enabled`, the same switch as in App), since the cards only pick
+  which overlays show. Then 290x340 cards, 16px apart, 3 per row: 186px preview, title 16
   semibold, description 13 `shade2`, then a 36px "Enabled" (`enabled_fill`,
   `online` text) or "Disabled" (`shade6`) button and "Customize"
   (`#242A2B`). Customize replaces the card with its options panel (`shade8`,
