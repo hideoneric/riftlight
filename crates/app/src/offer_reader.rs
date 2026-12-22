@@ -31,7 +31,7 @@ use rl_engine::{ChampionPart, Command, PartKey, PartRequest};
 
 use crate::content::Slot;
 use crate::state::{AppState, PartState};
-use crate::views::overlay_widgets::{REF_H, REF_W, my_champion};
+use crate::views::overlay_widgets::my_champion;
 
 /// Time between two looks at the screen.
 const READ_EVERY: Duration = Duration::from_millis(400);
@@ -443,7 +443,8 @@ mod screen {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     use windows::core::HSTRING;
 
-    use super::{CARD_HALF, REF_H, REF_W, STRIP, Strip, cards_shown};
+    use super::{CARD_HALF, STRIP, Strip, cards_shown};
+    use crate::views::overlay_widgets::{REF_H, REF_W};
 
     /// Screens lower than this are read at twice their size, because the
     /// titles are too small for text recognition below it.
@@ -593,7 +594,8 @@ mod screen {
     use objc::runtime::{BOOL, NO, Object};
     use objc::{class, msg_send, sel, sel_impl};
 
-    use super::{CARD_HALF, REF_H, REF_W, STRIP, Strip, cards_shown};
+    use super::{CARD_HALF, STRIP, Strip, cards_shown};
+    use crate::views::overlay_widgets::{REF_H, REF_W};
 
     #[link(name = "Vision", kind = "framework")]
     unsafe extern "C" {}
