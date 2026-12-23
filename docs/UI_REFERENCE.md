@@ -1410,7 +1410,8 @@ Fame.
   line with a link to the original, 528px hero image with 10px radius. Below,
   a 150px table of contents (level 2 headings) and a 720px body: 15px text
   with 25px lines, 19px bold headings, bullets, quotes, images, video cards
-  (open the video in the browser) and embedded build blocks.
+  (open the video in the browser) and embedded build blocks. A bold or linked
+  champion name starts with a 22px portrait.
 
 ## Screens and their references
 

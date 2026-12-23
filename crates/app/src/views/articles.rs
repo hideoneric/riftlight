@@ -444,7 +444,12 @@ impl ArticlesPage {
                 .child(text.clone())
                 .into_any_element(),
             Block::Paragraph(line) => text(div())
-                .child(linked_line(("article-p", index), line, theme::TEXT_LABEL))
+                .child(linked_line(
+                    ("article-p", index),
+                    line,
+                    theme::TEXT_LABEL,
+                    self.state.read(cx),
+                ))
                 .into_any_element(),
             Block::ListItem(line) => text(div().flex().gap(px(10.)).pl(px(8.)))
                 .child("•")
@@ -452,11 +457,17 @@ impl ArticlesPage {
                     ("article-li", index),
                     line,
                     theme::TEXT_LABEL,
+                    self.state.read(cx),
                 )))
                 .into_any_element(),
             Block::Quote(line) => text(div().pl(px(14.)).border_l_2().border_color(theme::SHADE4))
                 .italic()
-                .child(linked_line(("article-q", index), line, theme::TEXT_LABEL))
+                .child(linked_line(
+                    ("article-q", index),
+                    line,
+                    theme::TEXT_LABEL,
+                    self.state.read(cx),
+                ))
                 .into_any_element(),
             Block::Image(url) => {
                 let state = self.state.read(cx);
