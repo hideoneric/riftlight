@@ -1009,7 +1009,7 @@ row, gap 8
   row at 1056px).
 - Champion tile, 145px wide: 48px portrait with a 2px frame in the tier
   color, a 20px role badge at its bottom right (when the mode has roles),
-  10px gap, name (`body` semibold, cut to 67px with an ellipsis)
+  10px gap, name (`body` semibold, cut to 72px with an ellipsis)
   over the rate (`meta` semibold). Ranked shows the win rate in the win to
   loss tint; ARAM and URF show it in `STATS_LABEL`; Arena shows the top 4
   rate in `STATS_LABEL`; ARAM Mayhem and League Classic show no rate.

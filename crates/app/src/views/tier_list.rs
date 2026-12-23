@@ -56,7 +56,7 @@ const TILE_WIDTH: f32 = 145.;
 /// Width of a trio tile.
 const TRIO_WIDTH: f32 = 175.;
 /// Width of a champion tile's name; a longer one ends in "…".
-const NAME_WIDTH: gpui::Pixels = px(67.);
+const NAME_WIDTH: gpui::Pixels = px(72.);
 
 /// The tier list page.
 pub struct TierListPage {
