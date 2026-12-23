@@ -32,6 +32,7 @@ use gpui::{
     linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::{BuildFilter, DamageShare, Queue, RankFilter};
+use rl_engine::builds::blitz_grade;
 use rl_engine::content::AugmentMode;
 use rl_engine::profile::queue;
 use rl_engine::settings::BuildSource;
@@ -55,6 +56,7 @@ use crate::views::build_widget::{
 use crate::views::champ_select::{open_champion_on_click, player_name};
 use crate::views::match_detail::MatchDetailPage;
 use crate::views::match_detail::hero::{augment_icon, augments_of};
+use crate::views::stats_common::tier_shield_on_icon;
 
 /// Card size on Summoner's Rift and ARAM.
 const CARD_W: Pixels = px(208.);
@@ -894,7 +896,7 @@ impl LiveGamePage {
             .px(theme::SPACE_3)
             .rounded(theme::RADIUS_SMALL)
             .bg(theme::SHADE5)
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .font_weight(theme::SEMIBOLD)
             .text_color(theme::TEXT)
             .child(icon(icons::BUILDS, px(16.), theme::TEXT))
@@ -942,7 +944,7 @@ impl LiveGamePage {
                             .rounded(px(4.))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::SHADE5))
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::TEXT)
                             .children(lead)
                             .child(text)
@@ -1086,7 +1088,7 @@ impl LiveGamePage {
             row = row
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child("vs"),
@@ -1364,7 +1366,7 @@ impl LiveGamePage {
         panel()
             .relative()
             .overflow_hidden()
-            .children(art.map(splash_art))
+            .children(art.map(|path| splash_art(path, 0.14)))
             .child(header)
             .child(body)
     }
@@ -1401,9 +1403,9 @@ fn panel() -> Div {
         .border_color(theme::STATS_BORDER)
 }
 
-/// The champion's splash art in the panel's top right corner, faded into
-/// the panel to the left and bottom, like the reference.
-fn splash_art(path: std::path::PathBuf) -> Div {
+/// A champion's splash art in the top right corner of a [`theme::SURFACE`]
+/// card, faded into the card to the left and bottom, like the reference.
+pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
     let clear = theme::alpha(theme::SHADE8, 0.);
     div()
         .absolute()
@@ -1416,8 +1418,9 @@ fn splash_art(path: std::path::PathBuf) -> Div {
                 .absolute()
                 .inset_0()
                 .size_full()
+                .rounded_tr(theme::RADIUS_CARD - px(1.))
                 .object_fit(ObjectFit::Cover)
-                .opacity(0.14),
+                .opacity(opacity),
         )
         .child(div().absolute().inset_0().bg(linear_gradient(
             90.,
@@ -1462,22 +1465,22 @@ fn tier_fill(tier: u8) -> Rgba {
 }
 
 /// Arena item tile and the column pitch of the item grid.
-const ARENA_ITEM: Pixels = px(52.);
-const ARENA_ITEM_GAP: Pixels = px(21.);
+const ARENA_ITEM: Pixels = px(54.);
+const ARENA_ITEM_GAP: Pixels = px(19.);
 
-/// A 52px framed item with its tier badge on the bottom edge and the pick
+/// A 54px framed item with its tier badge on the bottom edge and the pick
 /// rate under it.
 fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> {
     tier_tile(
         id,
-        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(8.)).into_any_element(),
+        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(10.)).into_any_element(),
         item.tier,
         item.pick_rate,
     )
 }
 
 /// An item or augment `image` framed in its tier color, with the tier
-/// badge on the bottom edge and the pick rate under it.
+/// shield over the bottom edge and the pick rate under it.
 fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful<Div> {
     let fill = tier_fill(tier);
     let label = |text: String| {
@@ -1498,33 +1501,26 @@ fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful
             div()
                 .relative()
                 .size(ARENA_ITEM)
-                .p(px(2.))
-                .rounded(px(5.))
-                .border_2()
-                .border_color(theme::mix(theme::SHADE8, fill, 0.45))
-                .child(image)
+                // gpui paints a border after the children, so the frame is
+                // its own element and the shield comes after it.
+                .child(
+                    div()
+                        .size_full()
+                        .p(px(3.))
+                        .rounded(px(5.))
+                        .border_2()
+                        .border_color(theme::mix(theme::SHADE8, fill, 0.6))
+                        .child(image),
+                )
                 .child(
                     div()
                         .absolute()
-                        .bottom(px(-9.))
+                        .bottom(px(-6.))
                         .left_0()
                         .right_0()
                         .flex()
                         .justify_center()
-                        .child(
-                            div()
-                                .size(px(16.))
-                                .line_height(px(16.))
-                                .rounded(px(3.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(fill)
-                                .text_size(theme::CAPTION)
-                                .font_weight(theme::BOLD)
-                                .text_color(theme::SHADE10)
-                                .child(tier_letter(tier)),
-                        ),
+                        .child(tier_shield_on_icon(blitz_grade(Some(tier)), 15.)),
                 ),
         )
         .child(label(format!("{:.1}%", pick_rate * 100.0)).mt(px(12.)))
@@ -1619,7 +1615,7 @@ fn augment_grid(augments: &[AugmentTier], state: &AppState) -> Div {
                 .map(|(i, (a, info))| {
                     tier_tile(
                         300 + i,
-                        augment_icon(&info, ARENA_ITEM - px(8.)).into_any_element(),
+                        augment_icon(&info, ARENA_ITEM - px(10.)).into_any_element(),
                         a.tier,
                         a.pick_rate,
                     )

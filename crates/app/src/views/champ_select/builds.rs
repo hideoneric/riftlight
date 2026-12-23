@@ -719,7 +719,7 @@ fn variant_list(
         .w(LEFT_WIDTH)
         .pb(theme::SPACE_2)
         .bg(LIST_BG)
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .overflow_hidden()
         .child(switch)
         // The build column sets the height; the groups scroll inside it.
@@ -959,7 +959,7 @@ fn build_columns(
                 div()
                     .block()
                     .flex_none()
-                    .w(px(200.))
+                    .w(px(220.))
                     .child(spells)
                     .child(div().mt(theme::SPACE_3).child(spell_list()))
                     .child(items.mt(theme::SPACE_3 + theme::SPACE_2))

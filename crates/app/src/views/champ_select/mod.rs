@@ -33,13 +33,17 @@ use gpui::{
     Render, SharedString, Stateful, Subscription, Window, anchored, div, point, prelude::*, px,
 };
 use rl_engine::champ_select::{SelectMode, SuggestionWeights, TurnKind};
+use rl_engine::ddragon::ImageKind;
 use rl_engine::stats::Role;
 use rl_engine::{ChampSelectMember, ChampSelectView, Command};
 
 use crate::assets::icons;
 use crate::components::{champion_icon, empty_state, icon, role_icon, role_name};
+use crate::game_art;
 use crate::state::AppState;
 use crate::theme;
+use crate::views::backdrop::card_landscape;
+use crate::views::live_game::splash_art;
 
 /// Height of the header row and its controls.
 pub(crate) const HEADER_HEIGHT: Pixels = px(36.);
@@ -134,6 +138,8 @@ pub struct ChampSelectPage {
     pub(crate) one_click: bool,
     /// Comfort counts only from this mastery share of the top champion.
     pub(crate) mastery_floor: usize,
+    /// The ARAM strip shows win rates instead of tiers.
+    pub(crate) strip_rates: bool,
     pub(crate) sort: BuildSort,
     /// The build row the user clicked and the build it imported.
     pub(crate) picked: Option<builds::Picked>,
@@ -176,6 +182,7 @@ impl ChampSelectPage {
             weights_on_lists: false,
             one_click: true,
             mastery_floor: 0,
+            strip_rates: false,
             sort: preset.sort.unwrap_or(BuildSort::Best),
             picked: None,
             build_choice: None,
@@ -246,6 +253,30 @@ impl ChampSelectPage {
         }
         let entity = self.state.clone();
         cx.defer(move |cx| entity.update(cx, |state, cx| state.load_tier_list(role, cx)));
+    }
+
+    /// The dim art behind the panel: the player's champion on Builds, the
+    /// map on Suggestions.
+    fn panel_art(&self, view: &ChampSelectView, tab: Tab, cx: &Context<Self>) -> Option<Div> {
+        let state = self.state.read(cx);
+        if tab == Tab::Builds {
+            let champion = view.my_pick.as_ref()?.champion_id;
+            let path = state.champion_splash_image(champion)?;
+            return Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .overflow_hidden()
+                    .child(splash_art(path, 0.14)),
+            );
+        }
+        let (name, top) = if view.mode == SelectMode::Arena {
+            (game_art::ARENA_LANDSCAPE, px(-300.))
+        } else {
+            (game_art::RIFT_LANDSCAPE, px(-260.))
+        };
+        let path = state.image(ImageKind::ClientAsset, name)?;
+        Some(card_landscape(path, top, true))
     }
 
     // ------------------------------------------------------------ header
@@ -321,7 +352,7 @@ impl ChampSelectPage {
                 .child(
                     div()
                         .px(px(2.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .child("vs"),
@@ -352,7 +383,7 @@ impl ChampSelectPage {
                     .bg(theme::PRIMARY)
                     .hover(|s| s.bg(theme::PRIMARY_HOVER))
                     .cursor_pointer()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)
                     .on_click(move |_, _, _| {
@@ -505,6 +536,7 @@ impl Render for ChampSelectPage {
             .h(HEADER_HEIGHT)
             .child(self.tabs(&view, auto, cx))
             .child(self.header_controls(&view, tab, cx));
+        let art = self.panel_art(&view, tab, cx);
         let body = match (view.mode, tab) {
             (SelectMode::Arena, Tab::Builds) => arena::builds(self, &view, cx),
             (SelectMode::Arena, Tab::Suggestions) => arena::suggestions(self, &view, cx),
@@ -529,7 +561,7 @@ impl Render for ChampSelectPage {
             .when(view.mode.is_aram(), |d| {
                 d.child(aram::strip(self, &view, cx))
             })
-            .child(panel().child(header).child(body))
+            .child(panel().children(art).child(header).child(body))
             .child(team::damage_row(self, &view, cx))
             .child(team::cards(self, &view, cx))
     }
@@ -587,7 +619,7 @@ fn menu_row(id: impl Into<gpui::ElementId>, active: bool) -> Stateful<Div> {
         .h(px(32.))
         .px(theme::SPACE_2)
         .rounded(px(4.))
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .cursor_pointer()
         .text_color(if active {
             theme::TEXT
@@ -639,7 +671,7 @@ pub(crate) fn focus_toggle(
         .gap(theme::SPACE_2)
         .px(theme::SPACE_2)
         .cursor_pointer()
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT_LABEL)
         .tooltip(crate::components::tooltip(

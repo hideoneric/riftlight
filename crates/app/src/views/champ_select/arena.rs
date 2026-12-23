@@ -98,7 +98,7 @@ fn place_stats(first_rate: f64, avg_place: f64) -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .line_height(px(18.))
         .child(line(
             "1st. Place",
@@ -283,7 +283,7 @@ fn champion_list(
                         .min_w(px(0.))
                         .child(
                             div()
-                                .text_size(theme::BODY)
+                                .text_size(theme::LABEL)
                                 .font_weight(theme::SEMIBOLD)
                                 .text_color(theme::TEXT)
                                 .child(truncate_chars(&name, 14)),
@@ -463,7 +463,7 @@ fn item_cell(state: &AppState, item: &ArenaItem) -> AnyElement {
         .child(
             tabular(div())
                 .mt(px(10.))
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(format!("{:.1}%", item.pick_rate * 100.)),

@@ -292,12 +292,12 @@ fn player_card(
             .child(
                 sized_img(path)
                     .absolute()
-                    .top(px(-40.))
+                    .top_0()
                     .left_0()
                     .w_full()
                     .h(px(300.))
                     .object_fit(ObjectFit::Cover)
-                    .opacity(if m.locked { 0.45 } else { 0.25 }),
+                    .opacity(if m.locked { 0.22 } else { 0.14 }),
             )
             .child(
                 div()
@@ -732,7 +732,7 @@ fn enemy_menu(
             .h(px(32.))
             .rounded(px(8.))
             .cursor_pointer()
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .font_weight(theme::SEMIBOLD)
             .when(primary, |d| {
                 d.bg(theme::PRIMARY)
@@ -760,7 +760,7 @@ fn enemy_menu(
         .flex_col()
         .gap(theme::SPACE_2)
         .p(px(7.))
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .bg(theme::alpha(theme::SHADE10, 0.95))
         .on_mouse_down_out(cx.listener(move |page, _, _, cx| {
             if page.enemy_menu == Some(index) {
