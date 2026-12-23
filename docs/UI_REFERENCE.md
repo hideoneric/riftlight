@@ -112,11 +112,14 @@ window
               12 semibold online text follows the changelog button
               (Riftlight's own)
   nav row     40px, shade8, 1px nav_border line under it, 1056px column
-    game badge 20px accent square with the League icon, 6px online dot
+    game badge 20px accent square with the League icon, 6px online dot in
+              a 2px shade9 ring
     overlay switch 24px, then the profile switcher (20px avatar, name 14
               medium, 20px up-down chevron), 8px gap
     entries   14px text, 12px side padding (about 24px between labels);
-              the current page is semibold with a 20x2 accent bar
+              the current page is semibold with a 20x2 accent bar, in every
+              entry whose menu lists the page (the Arena tier list marks
+              "Tier List" and "Arena")
   page        scrolls, 1056px column centered
 ```
 
