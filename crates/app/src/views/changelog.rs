@@ -97,6 +97,74 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.10",
+        date: Some((2026, 12, 23)),
+        sections: &[
+            Section {
+                title: "General",
+                icon: icons::LOGO,
+                color: theme::PRIMARY,
+                notes: &[
+                    Note {
+                        heading: "Refreshed design",
+                        body: "Every page has softer cards, larger text, clearer tables and \
+                               more champion art.",
+                        bullets: &[
+                            "Scroll areas have a scrollbar you can drag.",
+                            "The changelog button stays blue until you have read the notes of \
+                             your version.",
+                        ],
+                    },
+                    Note {
+                        heading: "Overlays on macOS",
+                        body: "The in-game overlays now open in front of League's borderless \
+                               window.",
+                        bullets: &[],
+                    },
+                ],
+            },
+            Section {
+                title: "League of Legends",
+                icon: icons::GAME_LEAGUE,
+                color: theme::ACCENT,
+                notes: &[
+                    Note {
+                        heading: "Profile and match details",
+                        body: "Match cards show more stats, and match details have a clearer \
+                               overview, timeline and graphs.",
+                        bullets: &[
+                            "Your profile shows your Arena God Challenge progress.",
+                            "Share copies the summary card of an Arena or ARAM Mayhem game as \
+                             an image.",
+                        ],
+                    },
+                    Note {
+                        heading: "Champion pages",
+                        body: "The crown button switches to builds from high-elo games, and a \
+                               small arrow marks builds whose win rate changed since the last \
+                               patch.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Champion select and Live Game",
+                        body: "Player cards show champion art and rank frames, and the damage \
+                               bars no longer cut off their percent.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "In-game overlays",
+                        body: "You can close an objective alert until the next spawn, and set \
+                               how transparent the overlays get under the pointer.",
+                        bullets: &[
+                            "The benchmark box shows its lock and gear only under the pointer. \
+                             Turn off Hide Settings to always show them.",
+                        ],
+                    },
+                ],
+            },
+        ],
+    },
+    Release {
         version: "v0.1.9",
         date: Some((2026, 12, 22)),
         sections: &[
