@@ -54,7 +54,8 @@ Two text treatments recur everywhere:
 
 - Spacing steps: 4, 8, 12, 16, 24px. Cards sit 16 to 17px apart. Inner card
   padding is 16px (12px in dense tables, 20px in prose cards).
-- Card radius is 10px. Chips, pills, inputs and segmented buttons use 6px.
+- Card radius is 10px. Chips, pills and buttons use 6px, filter controls
+  (inputs, dropdowns, segmented groups) 8px.
   Champion portraits in lists use 6px; portraits in profile headers and team
   tables are circles.
 - Borders are 1px in the border token. Cards have a surface fill and a 1px
@@ -76,8 +77,9 @@ These apply on every screen unless a section overrides them.
   on the tab row's 1px bottom divider.
 - **Selected list row.** A 3px accent bar on the left edge plus a horizontal
   gradient tint of the accent at low opacity across the row.
-- **Selected segmented button.** A raised fill (one step lighter than the
-  group) on the active segment. Role icon groups use this.
+- **Selected segmented button.** The group is filled `MENU_SURFACE` with a
+  `MENU_HOVER` border and dividers; the active segment is filled `MENU_HOVER`.
+  Role icon groups use this.
 - **Disabled.** Text drops to the hint token and the element ignores input.
   Blitz shows this for a queue tab whose mode is out of rotation.
 - **Loading.** no reference found. The screenshots were taken after data
@@ -819,7 +821,7 @@ column, 1056px wide
 - Filters per tab: Ranked and Mastery have roles, rank and region. ARAM and
   URF have region only. Arena and Arena 3v3 have no filters (the API rejects
   them). Synergies has a duo picker (Top, Jungle, Mid or Bot, then the ally
-  role, default Bot with Support), rank and region.
+  role, default Bot with Support), rank and region, and no patch label.
 - Rank dropdown: Challenger down to Iron, with the "+" variants, each with a
   small rank emblem. Region dropdown: World and 14 regions with a globe icon.
   Both menus open below the trigger and are shared with the tier list page.
@@ -1142,7 +1144,7 @@ are 14 semibold, 16px in and 8px above their group.
 Controls: the switch is 42x22 (track `toggle_on` / `toggle_off`, 16px knob
 `online` / `toggle_knob_off`). Pills sit on a `shade6` track with 3px
 padding; the selected pill is `shade0` with dark text. Dropdowns are 36px,
-`shade9` with a `shade5` border. Plain buttons ("Open Build Folder") are
+`shade6` with a `MENU_HOVER` border and an 8px radius. Plain buttons ("Open Build Folder") are
 36px `shade6` with `shade1` text.
 
 Tabs:
@@ -1236,8 +1238,8 @@ tokens, and adds the few extra tokens the layouts need.
 | Sidebar | `shade8` | `#15181E` |
 | Top bar | `nav_bar` | `#101318` |
 | Cards, panels, table bodies | `shade7` | `#16181D` |
-| Inputs, dropdowns, chips, table headers, skill grid cells | `shade6` | `#1D1F26` |
-| Row hover, selected segment, card borders, row dividers | `shade5` | `#2E3138` |
+| Dropdowns, chips, table headers | `shade6` | `#1D1F26` |
+| Row hover, card borders, row dividers | `shade5` | `#2E3138` |
 | Scrollbars, strong outlines | `shade4` | `#53575F` |
 | Primary text | `shade0` | `#EBECF0` |
 | Secondary text | `shade1` | `#AFB1B6` |

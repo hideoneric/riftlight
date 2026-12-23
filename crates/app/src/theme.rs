@@ -74,7 +74,7 @@ pub const NAV_BORDER: Rgba = hex(0x1A1D24);
 pub const BUILD_LIST_BG: Rgba = hex(0x1A1D24);
 /// Search field of the title bar.
 pub const TITLE_FIELD: Rgba = hex(0x25282F);
-/// Nav menus and the search dialog's input row.
+/// Nav menus, the search dialog's input row, search fields and role groups.
 pub const MENU_SURFACE: Rgba = hex(0x181A20);
 /// Hovered or selected menu row, selected settings nav row, key chips.
 pub const MENU_HOVER: Rgba = hex(0x353940);
@@ -453,8 +453,10 @@ pub const SPACE_6: Pixels = px(24.);
 
 /// Card radius.
 pub const RADIUS_CARD: Pixels = px(10.);
-/// Chips, pills, inputs, buttons, list portraits.
+/// Chips, pills, buttons, list portraits.
 pub const RADIUS_SMALL: Pixels = px(6.);
+/// Filter controls: inputs, dropdowns and segmented groups.
+pub const RADIUS_CONTROL: Pixels = px(8.);
 
 // ---------------------------------------------------------------- layout
 

@@ -1121,10 +1121,12 @@ pub fn segmented(
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
-    let group = segment_group();
-    group.children(labels.into_iter().enumerate().map(|(i, label)| {
+    let labels: Vec<_> = labels.into_iter().collect();
+    let count = labels.len();
+    segment_group().children(labels.into_iter().enumerate().map(|(i, label)| {
         let on_select = on_select.clone();
-        segment(ElementId::named_usize(id.clone(), i), i, i == selected)
+        let id = ElementId::named_usize(id.clone(), i);
+        segment(id, i, count, i == selected)
             .px(theme::SPACE_4)
             .text_size(theme::BODY)
             .font_weight(theme::SEMIBOLD)
@@ -1143,10 +1145,12 @@ pub fn icon_segmented(
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
+    let items: Vec<_> = items.into_iter().collect();
+    let count = items.len();
     segment_group().children(items.into_iter().enumerate().map(|(i, (path, tip))| {
         let on_select = on_select.clone();
-        let active = i == selected;
-        segment(ElementId::named_usize(id.clone(), i), i, active)
+        let id = ElementId::named_usize(id.clone(), i);
+        segment(id, i, count, i == selected)
             .w(px(45.))
             .tooltip(tooltip(tip))
             .on_click(move |_, window, cx| on_select(i, window, cx))
@@ -1186,13 +1190,16 @@ fn segment_group() -> Div {
         .flex_none()
         .items_center()
         .h(theme::CONTROL_HEIGHT)
+        .bg(theme::MENU_SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
-        .rounded(theme::RADIUS_SMALL)
-        .overflow_hidden()
+        .border_color(theme::MENU_HOVER)
+        .rounded(theme::RADIUS_CONTROL)
 }
 
-fn segment(id: ElementId, index: usize, active: bool) -> Stateful<Div> {
+/// Segment `index` of `count`. The first and last one follow the rounded
+/// corners of the group, inside its border.
+fn segment(id: ElementId, index: usize, count: usize, active: bool) -> Stateful<Div> {
+    let radius = theme::RADIUS_CONTROL - px(1.);
     div()
         .id(id)
         .h_full()
@@ -1200,13 +1207,17 @@ fn segment(id: ElementId, index: usize, active: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .when(index > 0, |d| d.border_l_1().border_color(theme::BORDER))
+        .when(index > 0, |d| {
+            d.border_l_1().border_color(theme::MENU_HOVER)
+        })
+        .when(index == 0, |d| d.rounded_l(radius))
+        .when(index + 1 == count, |d| d.rounded_r(radius))
         .text_color(if active {
             theme::TEXT
         } else {
             theme::TEXT_SECONDARY
         })
-        .when(active, |d| d.bg(theme::SHADE5))
+        .when(active, |d| d.bg(theme::MENU_HOVER))
         .when(!active, |d| d.hover(|s| s.bg(theme::SHADE6)))
 }
 
@@ -1218,6 +1229,11 @@ pub fn dropdown_button(
     leading: Option<AnyElement>,
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
+    let (left, right) = if leading.is_some() {
+        (theme::SPACE_2, theme::SPACE_3)
+    } else {
+        (theme::SPACE_3, theme::SPACE_2)
+    };
     div()
         .id(id)
         .flex()
@@ -1225,12 +1241,12 @@ pub fn dropdown_button(
         .items_center()
         .gap(theme::SPACE_2)
         .h(theme::CONTROL_HEIGHT)
-        .pl(theme::SPACE_3)
-        .pr(theme::SPACE_2)
+        .pl(left)
+        .pr(right)
         .bg(theme::RAISED)
         .border_1()
-        .border_color(theme::BORDER)
-        .rounded(theme::RADIUS_SMALL)
+        .border_color(theme::MENU_HOVER)
+        .rounded(theme::RADIUS_CONTROL)
         .text_size(theme::BODY)
         .text_color(theme::TEXT)
         .cursor_pointer()
