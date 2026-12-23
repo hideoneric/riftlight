@@ -115,7 +115,9 @@ window
     middle    search field 448x28, radius 8, title_field fill, 21px icon,
               placeholder 12 medium shade2, 19px "Ctrl" and "K" chips;
               centered in the window
-    right     account (18px icon, 6px gap, name 12 semibold shade2),
+    right     account (18px icon, 6px gap, name 12 semibold shade2; the
+              last account seen while the League client is closed,
+              "Offline" when there is none),
               language, feedback and changelog buttons, window controls when
               the app draws its own decorations (icons 13px from the top,
               36px apart). The changelog button is blue on a 28px blue tint
