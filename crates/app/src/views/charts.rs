@@ -26,6 +26,8 @@ pub struct Line {
     pub area: Option<Background>,
     /// Dot diameter; 0 draws no dots.
     pub dot: f32,
+    /// Draw the stroke as short dashes.
+    pub dashed: bool,
 }
 
 impl Line {
@@ -37,6 +39,7 @@ impl Line {
             width,
             area: None,
             dot: 0.0,
+            dashed: false,
         }
     }
 }
@@ -52,6 +55,15 @@ pub struct Band {
     pub fill: Background,
 }
 
+/// Look of a plot's horizontal grid lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grid {
+    /// 1px dashes.
+    Dashed,
+    /// Solid 2px lines.
+    Solid,
+}
+
 /// What to draw and the data ranges that map to the plot's edges.
 #[derive(Debug, Clone)]
 pub struct Plot {
@@ -65,9 +77,17 @@ pub struct Plot {
     pub y: (f64, f64),
     /// Horizontal grid lines (evenly spaced, edges included); 0 for none.
     pub grid_rows: usize,
+    /// Look of the grid lines.
+    pub grid: Grid,
+    /// Draws the x axis with a tick at each of these data x values, and a
+    /// tick left of every grid line. Empty for no axis.
+    pub ticks: Vec<f64>,
     /// Vertical dashed marker lines at these data x values.
     pub markers: Vec<f64>,
 }
+
+/// Space between the lowest grid line and the x axis.
+const AXIS_GAP: Pixels = px(4.);
 
 fn to_px(bounds: Bounds<Pixels>, plot: &Plot, (x, y): (f64, f64)) -> Point<Pixels> {
     let w = f64::from(bounds.size.width);
@@ -102,12 +122,41 @@ pub fn plot(plot: Plot) -> AnyElement {
                 for i in 0..plot.grid_rows {
                     let y = bounds.origin.y
                         + bounds.size.height * (i as f32 / (plot.grid_rows - 1) as f32);
-                    let mut grid = PathBuilder::stroke(px(1.));
+                    let (mut grid, color) = match plot.grid {
+                        Grid::Dashed => (
+                            PathBuilder::stroke(px(1.)).dash_array(&[px(5.), px(5.)]),
+                            theme::SHADE5,
+                        ),
+                        Grid::Solid => (PathBuilder::stroke(px(2.)), theme::TITLE_FIELD),
+                    };
                     grid.move_to(point(bounds.origin.x, y));
                     grid.line_to(point(bounds.origin.x + bounds.size.width, y));
                     if let Ok(path) = grid.build() {
-                        window.paint_path(path, theme::alpha(theme::SHADE5, 0.6));
+                        window.paint_path(path, color);
                     }
+                    if !plot.ticks.is_empty() {
+                        let tick = Bounds::from_corners(
+                            point(bounds.origin.x - px(4.), y - px(1.)),
+                            point(bounds.origin.x, y + px(1.)),
+                        );
+                        window.paint_quad(fill(tick, theme::SHADE4));
+                    }
+                }
+            }
+            if !plot.ticks.is_empty() {
+                let base = bounds.origin.y + bounds.size.height + AXIS_GAP;
+                let axis = Bounds::from_corners(
+                    point(bounds.origin.x, base),
+                    point(bounds.origin.x + bounds.size.width, base + px(1.)),
+                );
+                window.paint_quad(fill(axis, theme::SHADE5));
+                for &x in &plot.ticks {
+                    let x = to_px(bounds, &plot, (x, plot.y.0)).x;
+                    let tick = Bounds::from_corners(
+                        point(x - px(1.), base),
+                        point(x + px(1.), base + px(4.)),
+                    );
+                    window.paint_quad(fill(tick, theme::SHADE4));
                 }
             }
             for &x in &plot.markers {
@@ -145,6 +194,9 @@ pub fn plot(plot: Plot) -> AnyElement {
                 }
                 if line.width > 0.0 && pts.len() > 1 {
                     let mut stroke = PathBuilder::stroke(px(line.width));
+                    if line.dashed {
+                        stroke = stroke.dash_array(&[px(3.), px(3.)]);
+                    }
                     stroke.move_to(pts[0]);
                     for p in &pts[1..] {
                         stroke.line_to(*p);
@@ -174,20 +226,17 @@ pub fn plot(plot: Plot) -> AnyElement {
 }
 
 /// A plot with y labels on the left (top to bottom) and x labels under it
-/// (left to right), each spread evenly along the edge.
+/// (left to right), each spread evenly along the edge. `style` sets the
+/// text style of the labels.
 pub fn framed(
     chart: AnyElement,
     y_labels: Vec<String>,
     x_labels: Vec<String>,
     height: Pixels,
     label_width: Pixels,
+    style: fn(Div) -> Div,
 ) -> Div {
-    let label = |text: String| {
-        div()
-            .text_size(theme::MICRO)
-            .text_color(theme::TEXT_HINT)
-            .child(text)
-    };
+    let label = |text: String| style(div()).child(text);
     div()
         .flex()
         .flex_col()

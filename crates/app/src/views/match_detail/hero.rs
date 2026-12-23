@@ -6,17 +6,19 @@
 //! mode (`ContentStore::augments`). Hovering the augments shows all of them
 //! with their descriptions; demo state `augments` pins that card open.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, ObjectFit, Render, Rgba, Window, div, linear_color_stop,
-    linear_gradient, prelude::*, px,
+    AnyElement, Bounds, Context, Div, IntoElement, ObjectFit, Pixels, Render, Rgba, Stateful,
+    Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
 };
 use rl_engine::content::{AugmentList, AugmentMode};
 use rl_engine::profile::{MatchDetailView, MatchView};
 
 use crate::assets::icons;
-use crate::components::{icon, item_icon, tabular};
+use crate::components::{icon, item_icon};
 use crate::content::Slot;
 use crate::format::format_count;
 use crate::sized_image::sized_img;
@@ -87,24 +89,23 @@ fn augment_info(
     }
 }
 
-/// A round augment icon of `size`; a placeholder glyph until the icon is
-/// on disk.
+/// An augment icon of `size`; a glyph on a circle until the icon is on
+/// disk.
 pub fn augment_icon(a: &AugmentInfo, size: gpui::Pixels) -> Div {
-    div()
+    let frame = div()
         .size(size)
         .flex_none()
         .flex()
         .items_center()
-        .justify_center()
-        .rounded_full()
-        .overflow_hidden()
-        .bg(theme::SHADE6)
-        .border_1()
-        .border_color(theme::SHADE5)
-        .child(match &a.icon {
-            Some(path) => sized_img(path.clone()).size(size).into_any_element(),
-            None => icon(icons::LAYERS, size * 0.45, theme::TEXT_SECONDARY).into_any_element(),
-        })
+        .justify_center();
+    match &a.icon {
+        Some(path) => frame.child(sized_img(path.clone()).size(size)),
+        None => frame.rounded_full().bg(theme::SHADE6).child(icon(
+            icons::LAYERS,
+            size * 0.45,
+            theme::TEXT_SECONDARY,
+        )),
+    }
 }
 
 /// The list of augments with names and descriptions (the hover card).
@@ -118,8 +119,8 @@ pub fn augment_card(list: &[AugmentInfo]) -> Div {
         .p(px(12.))
         .bg(theme::SHADE10)
         .border_1()
-        .border_color(theme::SHADE5)
-        .rounded(theme::RADIUS_SMALL)
+        .border_color(theme::STATS_CARD)
+        .rounded(px(16.))
         .shadow_lg()
         .font_family(theme::FONT_FAMILY)
         .children(list.iter().map(|a| {
@@ -133,18 +134,19 @@ pub fn augment_card(list: &[AugmentInfo]) -> Div {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .gap(px(2.))
+                        .gap(px(4.))
                         .child(
                             div()
-                                .text_size(theme::BODY)
+                                .text_size(theme::TAB)
+                                .line_height(px(18.))
                                 .font_weight(theme::BOLD)
                                 .text_color(theme::TEXT)
                                 .child(a.name.clone()),
                         )
                         .when(!a.description.is_empty(), |d| {
                             d.child(
-                                markup_text(&a.description, theme::TEXT_SECONDARY)
-                                    .text_size(theme::CAPTION)
+                                markup_text(&a.description, theme::TEXT_LABEL)
+                                    .text_size(theme::META)
                                     .line_height(px(16.)),
                             )
                         }),
@@ -179,27 +181,32 @@ fn last_frame(
 fn stat(glyph: &'static str, color: Rgba, value: String, label: &str) -> Div {
     div()
         .flex()
-        .flex_col()
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(icon(glyph, px(17.), color))
-                .child(
-                    tabular(div())
-                        .text_size(px(22.))
-                        .font_weight(theme::BOLD)
-                        .text_color(theme::TEXT)
-                        .child(value),
-                ),
+                .w(px(30.))
+                .flex_none()
+                .pt(px(5.))
+                .child(icon(glyph, px(20.), color)),
         )
         .child(
             div()
-                .pl(px(30.))
-                .text_size(px(16.))
-                .text_color(theme::TEXT_LABEL)
-                .child(label.to_owned()),
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(24.))
+                        .line_height(px(30.))
+                        .font_weight(theme::BOLD)
+                        .text_color(theme::TEXT)
+                        .child(value),
+                )
+                .child(
+                    div()
+                        .text_size(px(16.))
+                        .line_height(px(24.))
+                        .text_color(theme::TEXT_LABEL)
+                        .child(label.to_owned()),
+                ),
         )
 }
 
@@ -207,12 +214,39 @@ fn or_dash(v: Option<i64>) -> String {
     v.map_or("-".to_owned(), format_count)
 }
 
-/// The card.
+/// The white Share button in the card's bottom right corner.
+pub fn share_button() -> Stateful<Div> {
+    div()
+        .id("hero-share")
+        .absolute()
+        .right(px(34.))
+        .bottom(px(34.))
+        .flex()
+        .items_center()
+        .gap(theme::SPACE_2)
+        .h(px(36.))
+        .px(px(12.))
+        .rounded(px(8.))
+        .bg(theme::TEXT)
+        .cursor_pointer()
+        .text_size(px(14.))
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::SHADE9)
+        .hover(|s| s.bg(theme::SHADE1))
+        .tooltip(crate::components::tooltip("Copy this card as an image"))
+        .child(icon(icons::SHARE, px(16.), theme::SHADE9))
+        .child("Share")
+}
+
+/// The card. `area` takes the place it is drawn at, and `share` is the
+/// button to draw over it.
 pub fn hero(
     game: &MatchView,
     index: usize,
     view: Option<&MatchDetailView>,
     state: &AppState,
+    area: &Rc<Cell<Bounds<Pixels>>>,
+    share: Option<AnyElement>,
 ) -> Div {
     let Some(p) = game.players.get(index) else {
         return div();
@@ -263,7 +297,7 @@ pub fn hero(
             "Damage",
             vec![
                 stat(
-                    icons::FLAME,
+                    icons::STAT_AD,
                     theme::ACCENT,
                     or_dash(last_frame(view, index, |f| f.attack_damage)),
                     "Attack Damage",
@@ -271,8 +305,8 @@ pub fn hero(
                 stat(icons::COMBAT, theme::TEXT, p.kills.to_string(), "Kills"),
                 stat(icons::COMBAT, theme::TEXT, kda, "KDA"),
                 stat(
-                    icons::FLAME,
-                    theme::LOSS,
+                    icons::STAT_CRIT,
+                    theme::RED,
                     format_count(p.largest_crit),
                     "Largest Critical Strike",
                 ),
@@ -285,7 +319,7 @@ pub fn hero(
             ],
         )
     };
-    let dot = || div().text_color(theme::TEXT_HINT).child("•");
+    let dot = || div().size(px(5.)).rounded_full().bg(theme::SHADE4);
     let title = div()
         .flex()
         .items_center()
@@ -321,7 +355,7 @@ pub fn hero(
         )
         .when(mvp && !game.is_arena(), |d| {
             d.child(dot())
-                .child(div().text_color(theme::ACCENT).child("MVP"))
+                .child(div().text_color(theme::MVP).child("MVP"))
         })
         .child(dot())
         .child(
@@ -338,8 +372,8 @@ pub fn hero(
         .id("hero-augments")
         .relative()
         .flex()
-        .gap(px(6.))
-        .children(list.iter().map(|a| augment_icon(a, px(40.))))
+        .gap(px(10.))
+        .children(list.iter().map(|a| augment_icon(a, px(42.))))
         .when(!list.is_empty() && !pinned, |d| {
             d.tooltip(move |_, cx| cx.new(|_| AugmentTip(tip.clone())).into())
         })
@@ -350,12 +384,12 @@ pub fn hero(
         });
     let items = div()
         .flex()
-        .gap(px(4.))
+        .gap(px(6.))
         .children(p.items.iter().filter(|&&id| id > 0).map(|&id| {
             div()
                 .rounded(px(4.))
                 .overflow_hidden()
-                .child(item_icon(state.item_image(id), px(36.)))
+                .child(item_icon(state.item_image(id), px(40.)))
         }));
 
     let art: Option<AnyElement> = state.champion_loading_image(p.champion_id).map(|path| {
@@ -365,22 +399,28 @@ pub fn hero(
             .bottom_0()
             .right_0()
             .w(px(600.))
-            .opacity(0.8)
-            .child(sized_img(path).size_full().object_fit(ObjectFit::Cover))
+            .child(
+                sized_img(path)
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(0.8),
+            )
+            // Fades the art into the card from its left edge.
+            .child(div().absolute().inset_0().left(px(-1.)).bg(linear_gradient(
+                90.,
+                linear_color_stop(theme::SHADE8, 0.),
+                linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.55),
+            )))
             .into_any_element()
     });
-    // Fades the art into the card on the left and at the bottom.
-    let fade_left = div().absolute().inset_0().bg(linear_gradient(
-        90.,
-        linear_color_stop(theme::SHADE8, 0.35),
-        linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.75),
-    ));
+    // Fades the art into the card at the bottom.
     let fade_bottom = div().absolute().inset_0().bg(linear_gradient(
         180.,
         linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.45),
         linear_color_stop(theme::SHADE8, 0.95),
     ));
 
+    let area = area.clone();
     div()
         .relative()
         .h(px(HEIGHT))
@@ -389,8 +429,12 @@ pub fn hero(
         .border_color(theme::SHADE6)
         .overflow_hidden()
         .bg(theme::SHADE8)
+        .child(
+            canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
+                .absolute()
+                .size_full(),
+        )
         .children(art)
-        .child(fade_left)
         .child(fade_bottom)
         .child(
             div()
@@ -412,10 +456,11 @@ pub fn hero(
                                 .flex()
                                 .items_center()
                                 .gap(px(12.))
-                                .child(icon(big_glyph, px(48.), big_color))
+                                .child(icon(big_glyph, px(52.), big_color))
                                 .child(
-                                    tabular(div())
-                                        .text_size(px(56.))
+                                    div()
+                                        .text_size(px(58.))
+                                        .line_height(px(58.))
                                         .font_weight(theme::BOLD)
                                         .italic()
                                         .text_color(theme::TEXT)
@@ -424,9 +469,9 @@ pub fn hero(
                         )
                         .child(
                             div()
-                                .pl(px(70.))
-                                .mt(px(-4.))
+                                .pl(px(64.))
                                 .text_size(px(24.))
+                                .line_height(px(32.))
                                 .font_weight(theme::MEDIUM)
                                 .italic()
                                 .text_color(theme::TEXT_SECONDARY)
@@ -444,6 +489,7 @@ pub fn hero(
                         ),
                 ),
         )
+        .children(share)
 }
 
 #[cfg(test)]

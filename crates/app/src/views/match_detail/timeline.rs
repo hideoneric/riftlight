@@ -1,17 +1,17 @@
 //! The Timeline, Graphs and Win Probability tabs. All three need the
 //! match timeline; without it they say so.
 
-use gpui::{Context, Div, Rgba, div, prelude::*, px};
+use gpui::{Context, Div, Rgba, div, linear_color_stop, linear_gradient, prelude::*, px};
 use rl_engine::match_analysis::{team_gold_lead, win_probability};
 use rl_engine::profile::{EventKind, MatchTimeline, MatchView};
 
 use crate::components::{avatar, champion_icon, item_icon, tabular, tooltip};
 use crate::state::AppState;
 use crate::theme;
-use crate::views::charts::{Bar, Line, Plot, bar_chart, framed, grid, nice_max, plot};
+use crate::views::charts::{Bar, Grid, Line, Plot, bar_chart, framed, grid, nice_max, plot};
 use crate::views::match_detail::scoreboard::team_color;
 use crate::views::match_detail::stats::short_number;
-use crate::views::match_detail::{GraphKind, MatchDetailPage};
+use crate::views::match_detail::{GraphKind, MatchDetailPage, inner_panel};
 use crate::views::match_row::format_duration;
 
 /// Shown when the game has no timeline.
@@ -44,9 +44,9 @@ pub fn timeline_tab(
             Some(p) => champion_icon(
                 state.champion_image(p.champion_id),
                 state.champion_name(p.champion_id).unwrap_or(""),
-                px(22.),
+                px(24.),
             ),
-            None => div().size(px(22.)).into_any_element(),
+            None => div().size(px(24.)).into_any_element(),
         }
     };
     let name = |i: usize| {
@@ -60,7 +60,7 @@ pub fn timeline_tab(
         .events
         .iter()
         .filter_map(|e| {
-            let line = div().flex().items_center().gap(px(5.)).child(face(index));
+            let line = div().flex().items_center().gap(px(8.)).child(face(index));
             let (bad, line) = match &e.kind {
                 EventKind::Kill {
                     killer,
@@ -73,7 +73,7 @@ pub fn timeline_tab(
                             Some(k) => div()
                                 .flex()
                                 .items_center()
-                                .gap(px(5.))
+                                .gap(px(8.))
                                 .child(face(*k))
                                 .child(strong(name(*k)))
                                 .child(hint("killed"))
@@ -107,7 +107,7 @@ pub fn timeline_tab(
                         "BLUE_TRINKET" => ("Placed a farsight ward", 3363),
                         _ => ("Placed a ward", 0),
                     };
-                    let ward = (item > 0).then(|| item_icon(state.item_image(item), px(22.)));
+                    let ward = (item > 0).then(|| item_icon(state.item_image(item), px(24.)));
                     (false, line.child(strong(what.to_owned())).children(ward))
                 }
                 EventKind::WardKilled { player } if *player == index => {
@@ -154,46 +154,65 @@ pub fn timeline_tab(
             .text_color(theme::TEXT_SECONDARY)
             .child("No kills, deaths, wards or objectives for this player.");
     }
-    div().h(px(560.)).child(
-        div()
-            .id("match-timeline")
-            .size_full()
-            .overflow_y_scroll()
-            .px(px(24.))
-            .py(px(20.))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(18.))
-                    .border_l_1()
-                    .border_color(theme::SHADE5)
-                    .children(entries.into_iter().map(|(at, bad, line)| {
-                        div()
-                            .relative()
-                            .pl(px(12.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left(px(-3.))
-                                    .top(px(4.))
-                                    .size(px(5.))
-                                    .rounded_full()
-                                    .bg(if bad { theme::LOSS } else { theme::BLUE }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(theme::CAPTION)
-                                    .text_color(theme::TEXT_HINT)
-                                    .child(format!("{} mins", format_duration(at / 1000))),
-                            )
-                            .child(line.text_size(theme::BODY).font_weight(theme::SEMIBOLD))
-                    })),
-            ),
-    )
+    let list = div()
+        .id("match-timeline")
+        .size_full()
+        .overflow_y_scroll()
+        .px(px(29.))
+        .py(px(26.))
+        .children(entries.into_iter().map(|(at, bad, line)| {
+            let color = if bad { theme::RED } else { theme::BLUE };
+            div()
+                .relative()
+                .h(px(62.))
+                .pl(px(14.))
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top(px(6.))
+                        .size(px(5.))
+                        .rounded_full()
+                        .bg(color),
+                )
+                // The line down to the next dot, with a gap at both.
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(1.5))
+                        .top(px(14.))
+                        .bottom(px(-3.))
+                        .w(px(2.))
+                        .bg(theme::mix(theme::SHADE8, color, 0.2)),
+                )
+                .child(
+                    div()
+                        .text_size(theme::META)
+                        .line_height(px(17.))
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT_LABEL)
+                        .child(format!("{} mins", format_duration(at / 1000))),
+                )
+                .child(line.text_size(theme::TAB).font_weight(theme::SEMIBOLD))
+        }));
+    let fade = div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .h(px(70.))
+        .rounded_b(px(15.))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.),
+            linear_color_stop(theme::SHADE8, 1.),
+        ));
+    div()
+        .p(px(8.))
+        .child(inner_panel().relative().h(px(560.)).child(list).child(fade))
 }
 
 // ---------------------------------------------------------------- graphs
@@ -307,9 +326,9 @@ fn player_lines(
         .map(|(i, pts)| {
             let team = game.players.get(i).map_or(100, |p| p.team(arena));
             let color = if team == my_team {
-                theme::alpha(theme::BLUE, 0.35)
+                theme::alpha(theme::AP, 0.22)
             } else {
-                theme::alpha(theme::RED, 0.35)
+                theme::alpha(theme::LOSS, 0.2)
             };
             Line::stroke(pts.clone(), color, 1.0)
         })
@@ -345,6 +364,8 @@ fn player_lines(
             x: (0.0, last),
             y: (0.0, top),
             grid_rows: steps + 1,
+            grid: Grid::Solid,
+            ticks: Vec::new(),
             markers: Vec::new(),
         }))
         .children(ends)
@@ -353,7 +374,7 @@ fn player_lines(
         if kind == GraphKind::Level {
             format!("{v:.0}")
         } else {
-            short_number(v as i64)
+            short_number(v as i64).replace(".0k", "k")
         }
     };
     let y_labels = (0..=steps).rev().map(|i| fmt(i as f64 * step)).collect();
@@ -391,13 +412,18 @@ fn player_lines(
                 let p = &game.players[i];
                 let me = i == index;
                 div()
-                    .h(px(34.))
+                    .h(px(32.))
+                    .mb(px(2.))
                     .flex()
                     .items_center()
                     .justify_between()
                     .px(px(6.))
                     .rounded(px(4.))
-                    .when(me, |d| d.bg(theme::alpha(theme::YELLOW, 0.25)))
+                    .bg(if me {
+                        theme::alpha(theme::YELLOW, 0.18)
+                    } else {
+                        theme::BUILD_LIST_BG
+                    })
                     .child(avatar(
                         state.champion_image(p.champion_id),
                         state.champion_name(p.champion_id).unwrap_or(""),
@@ -405,9 +431,9 @@ fn player_lines(
                     ))
                     .child(
                         tabular(div())
-                            .text_size(theme::CAPTION)
+                            .text_size(theme::META)
                             .font_weight(theme::SEMIBOLD)
-                            .text_color(if me { theme::TEXT } else { theme::TEXT_LABEL })
+                            .text_color(if me { theme::YELLOW } else { theme::TEXT_LABEL })
                             .child(fmt(final_value(i))),
                     )
             }))
@@ -430,6 +456,12 @@ fn player_lines(
             x_labels,
             px(352.),
             px(36.),
+            |label| {
+                label
+                    .text_size(theme::META)
+                    .font_weight(theme::SEMIBOLD)
+                    .text_color(theme::TEXT_LABEL)
+            },
         )))
         .child(
             div()

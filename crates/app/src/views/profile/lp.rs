@@ -6,14 +6,14 @@
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, MouseButton, anchored, div, point, prelude::*,
-    px,
+    px, relative,
 };
 use rl_engine::lp_history::{LpSnapshot, tier_index};
 use rl_engine::profile::ProfileView;
 
 use crate::components::{dropdown_button, empty_state};
 use crate::theme;
-use crate::views::charts::{Line, Plot, framed, plot};
+use crate::views::charts::{Grid, Line, Plot, plot};
 use crate::views::profile::ProfilePage;
 use crate::views::profile::cards::left_card;
 
@@ -45,6 +45,7 @@ fn tier_lines(pts: &[(i64, i64, String)], dot: f32) -> Vec<Line> {
                 width: 0.0,
                 area: None,
                 dot,
+                dashed: false,
             });
             last_tier = tier;
         }
@@ -91,6 +92,8 @@ pub fn sparkline(history: &[LpSnapshot]) -> AnyElement {
             x: (0.0, (pts.len() - 1) as f64),
             y: (min - pad, max + pad),
             grid_rows: 0,
+            grid: Grid::Dashed,
+            ticks: Vec::new(),
             markers: Vec::new(),
         }))
         .into_any_element()
@@ -266,7 +269,7 @@ pub fn lp_tab(page: &ProfilePage, profile: &ProfileView, cx: &Context<ProfilePag
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(theme::TITLE)
+                        .text_size(px(22.))
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(format!("{name} LP History")),
@@ -334,27 +337,53 @@ fn chart(pts: &[(i64, i64, String)]) -> Div {
         .rev()
         .map(|i| division_label(lo + i as i64 * step))
         .collect();
-    let first = pts.first().map(|p| p.0).unwrap_or(0);
-    let last = pts.last().map(|p| p.0).unwrap_or(0);
-    let ticks = 9.min(pts.len());
-    let x_labels: Vec<String> = (0..ticks)
-        .map(|i| {
-            let at = first + (last - first) * i as i64 / (ticks.max(2) - 1) as i64;
-            month_day(at)
-        })
-        .collect();
+    // A date under every tenth dot or so, for at most ten dates.
+    let ticks: Vec<usize> = (0..pts.len()).step_by(pts.len().div_ceil(10)).collect();
+    let slots = pts.len() as f32 + 1.;
+    let x_labels = ticks.iter().filter_map(|&i| {
+        let at = pts.get(i)?.0;
+        Some(
+            div()
+                .absolute()
+                .left(relative((i + 1) as f32 / slots))
+                .top(px(318.))
+                .ml(px(-25.))
+                .w(px(50.))
+                .text_center()
+                .text_size(theme::MICRO)
+                .text_color(theme::TEXT)
+                .child(month_day(at)),
+        )
+    });
+    let mut lines = vec![Line {
+        dashed: true,
+        ..Line::stroke(
+            pts.iter()
+                .enumerate()
+                .map(|(i, p)| (i as f64, p.1 as f64))
+                .collect(),
+            theme::SHADE4,
+            2.0,
+        )
+    }];
+    lines.extend(tier_lines(pts, 8.0));
     let chart = plot(Plot {
-        lines: tier_lines(pts, 8.0),
+        lines,
         bands: Vec::new(),
-        x: (-0.5, pts.len() as f64 - 0.5),
+        x: (-1.0, pts.len() as f64),
         y: (lo as f64, hi as f64),
         grid_rows: rows,
+        grid: Grid::Dashed,
+        ticks: ticks.iter().map(|&i| i as f64).collect(),
         markers: Vec::new(),
     });
     let label_width = px(46.);
-    div().px(px(20.)).pt(px(66.)).pb(px(32.)).child(
-        framed(chart, Vec::new(), x_labels, px(310.), label_width)
+    div().px(px(20.)).pt(px(66.)).pb(px(56.)).child(
+        div()
             .relative()
+            .h(px(310.))
+            .pl(label_width)
+            .child(div().relative().size_full().child(chart).children(x_labels))
             .child(
                 div()
                     .absolute()

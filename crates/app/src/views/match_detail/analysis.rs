@@ -25,7 +25,7 @@ use crate::assets::icons;
 use crate::components::{champion_icon, error_state, icon, rank_crest, skeleton, tabular, tooltip};
 use crate::state::{AppState, BenchmarkState};
 use crate::theme;
-use crate::views::charts::{Band, Line, Plot, framed, nice_max, plot};
+use crate::views::charts::{Band, Grid, Line, Plot, framed, nice_max, plot};
 use crate::views::match_detail::{AnalysisTab, MatchDetailPage};
 use crate::views::match_row::format_duration;
 
@@ -222,6 +222,13 @@ pub fn panel(
 
 /// Width of the Rank menu list.
 const RANK_MENU_WIDTH: f32 = 184.;
+/// Height of the Rank menu; it scrolls.
+const RANK_MENU_HEIGHT: f32 = 318.;
+/// Height of a row of the Rank menu.
+const RANK_ROW: f32 = 36.;
+/// Space above and below the scrollbar of the Rank menu, so it stays clear
+/// of the round corners.
+const RANK_MENU_INSET: f32 = 14.;
 /// Width of the Rank button.
 const RANK_BUTTON_WIDTH: f32 = 92.;
 
@@ -238,14 +245,22 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
         .justify_center()
         .gap(px(14.))
         .rounded(theme::RADIUS_SMALL)
-        .bg(theme::mix(theme::SHADE5, theme::SHADE4, 0.2))
+        .border_1()
+        .border_color(theme::MENU_HOVER)
+        .bg(if open {
+            theme::MENU_HOVER
+        } else {
+            theme::RAISED
+        })
         .text_size(theme::BODY)
         .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT)
         .cursor_pointer()
-        .hover(|s| s.bg(theme::SHADE4))
+        .hover(|s| s.bg(theme::MENU_HOVER))
         .on_click(cx.listener(move |page, _, _, cx| {
             page.tier_menu = !open;
+            let selected = BenchmarkTier::ALL.iter().position(|t| *t == page.tier);
+            page.tier_scroll.scroll_to_item(selected.unwrap_or(0));
             cx.notify();
         }))
         .child("Rank")
@@ -258,22 +273,36 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
             px(16.),
             theme::TEXT,
         ));
+    // The part of the list that shows, for the scrollbar.
+    let content = BenchmarkTier::ALL.len() as f32 * RANK_ROW + 12.;
+    let track = RANK_MENU_HEIGHT - 2. - 2. * RANK_MENU_INSET;
+    let thumb = track * (RANK_MENU_HEIGHT - 2.) / content;
+    let scrolled = -f32::from(page.tier_scroll.offset().y) / (content - RANK_MENU_HEIGHT + 2.);
+    let bar = div()
+        .absolute()
+        .right(px(2.))
+        .top(px(
+            RANK_MENU_INSET + (track - thumb) * scrolled.clamp(0., 1.)
+        ))
+        .w(px(6.))
+        .h(px(thumb))
+        .rounded(px(3.))
+        .bg(theme::RAISED);
     let list = div()
-        .occlude()
-        .w(px(RANK_MENU_WIDTH))
+        .id("match-rank-list")
+        .size_full()
+        .overflow_y_scroll()
+        .track_scroll(&page.tier_scroll)
         .p(px(6.))
+        .pr(px(14.))
         .flex()
         .flex_col()
-        .bg(theme::SHADE9)
-        .border_1()
-        .border_color(theme::SHADE6)
-        .rounded(px(8.))
-        .shadow_lg()
         .children(BenchmarkTier::ALL.into_iter().enumerate().map(|(i, tier)| {
             let selected = tier == page.tier;
             div()
                 .id(("match-rank", i))
-                .h(px(36.))
+                .h(px(RANK_ROW))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -300,6 +329,18 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
                 ))
                 .child(tier.name())
         }));
+    let list = div()
+        .occlude()
+        .relative()
+        .w(px(RANK_MENU_WIDTH))
+        .h(px(RANK_MENU_HEIGHT))
+        .bg(theme::SHADE9)
+        .border_1()
+        .border_color(theme::SHADE6)
+        .rounded(px(16.))
+        .shadow_lg()
+        .child(list)
+        .child(bar);
     div().relative().child(trigger).when(open, |d| {
         d.on_mouse_down_out(cx.listener(|page, _, _, cx| {
             page.tier_menu = false;
@@ -311,7 +352,7 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
                 // The anchor sits under the trigger already.
                 .position(point(
                     px((RANK_BUTTON_WIDTH - RANK_MENU_WIDTH) / 2.),
-                    px(8.),
+                    px(4.),
                 ))
                 .snap_to_window_with_margin(px(8.))
                 .child(list),
@@ -774,24 +815,20 @@ fn farming_side(f: &FarmingAnalysis, group: &str) -> Div {
                     gpui::linear_color_stop(theme::alpha(green, 0.0), 1.),
                 )),
                 dot: 0.0,
+                dashed: false,
             },
             Line::stroke(pts(&f.cs), theme::TEXT, 2.0),
         ],
-        bands: vec![
-            Band {
-                from: from as f64,
-                to: to as f64,
-                fill: theme::alpha(hatch, 0.08).into(),
-            },
-            Band {
-                from: from as f64,
-                to: to as f64,
-                fill: pattern_slash(theme::alpha(hatch, 0.45).into(), 1.0, 8.0),
-            },
-        ],
+        bands: vec![Band {
+            from: from as f64,
+            to: to as f64,
+            fill: pattern_slash(theme::alpha(hatch, 0.18).into(), 1.0, 5.0),
+        }],
         x: (0.0, last as f64),
         y: (0.0, top),
         grid_rows: 8,
+        grid: Grid::Dashed,
+        ticks: Vec::new(),
         markers: Vec::new(),
     });
     let y_labels = (0..=7)
@@ -804,7 +841,7 @@ fn farming_side(f: &FarmingAnalysis, group: &str) -> Div {
             .flex()
             .items_center()
             .gap(px(5.))
-            .child(div().size(px(8.)).rounded_full().bg(color))
+            .child(div().w(px(12.)).h(px(8.)).rounded_full().bg(color))
             .child(text)
     };
     div()
@@ -827,7 +864,19 @@ fn farming_side(f: &FarmingAnalysis, group: &str) -> Div {
                 ))
                 .child(legend(theme::TEXT, "Your CS".to_owned())),
         )
-        .child(framed(chart, y_labels, x_labels, px(236.), px(32.)))
+        .child(framed(
+            chart,
+            y_labels,
+            x_labels,
+            px(236.),
+            px(32.),
+            |label| {
+                label
+                    .text_size(theme::MICRO)
+                    .font_weight(theme::BOLD)
+                    .text_color(theme::alpha(theme::SHADE3, 0.75))
+            },
+        ))
         .child(
             div()
                 .flex()
@@ -970,39 +1019,88 @@ fn death_map(
                 .flex()
                 .items_center()
                 .gap(px(4.))
-                .text_size(theme::CAPTION)
-                .font_weight(theme::SEMIBOLD)
+                .text_size(theme::META)
+                .font_weight(theme::BOLD)
                 .text_color(theme::TEXT)
                 .child(icon(icons::TRIANGLE, px(12.), theme::TEXT))
                 .child(title),
         )
         .child(
             div()
-                .text_size(theme::HEADING)
-                .font_weight(theme::MEDIUM)
-                .text_color(theme::LOSS)
+                .text_size(px(20.))
+                .line_height(px(26.))
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::PRIMARY)
                 .child(format!("-{} Gold Swing", death.gold_swing)),
         )
         .child(
             div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
+                .text_size(theme::META)
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
                 .child(format!(
                     "{:.1}% Win Probability Change (estimate)",
                     death.win_chance * 100.0
                 )),
-        );
+        )
+        .child(
+            div()
+                .id("death-details")
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(theme::META)
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
+                .cursor_pointer()
+                .on_click(cx.listener(|page, _, _, cx| {
+                    page.death_details = !page.death_details;
+                    cx.notify();
+                }))
+                .child(icon(
+                    if page.death_details {
+                        icons::CARET_DOWN
+                    } else {
+                        icons::CARET_RIGHT
+                    },
+                    px(14.),
+                    theme::TEXT,
+                ))
+                .child("Death Details Breakdown"),
+        )
+        .when(page.death_details, |d| {
+            let assist_gold = death.gold_swing - death.kill_gold;
+            let killer = death
+                .killer
+                .and_then(|k| game.players.get(k))
+                .map(|k| ("Killed by", k.game_name.clone()));
+            let assists = (assist_gold > 0).then(|| ("Assist gold", assist_gold.to_string()));
+            let rows = killer
+                .into_iter()
+                .chain([("Kill gold", death.kill_gold.to_string())])
+                .chain(assists);
+            d.children(rows.map(|(label, value)| {
+                div()
+                    .flex()
+                    .justify_between()
+                    .gap(px(12.))
+                    .pl(px(18.))
+                    .text_size(theme::META)
+                    .child(div().text_color(theme::TEXT_LABEL).child(label))
+                    .child(div().text_color(theme::TEXT).child(value))
+            }))
+        });
     let count = c.deaths.len();
     let nav = |id: &'static str, glyph: &'static str, to: usize, enabled: bool| {
         div()
             .id(id)
-            .w(px(30.))
+            .w(px(34.))
             .h(px(26.))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(4.))
-            .bg(theme::SHADE6)
+            .bg(theme::BAR_TRACK)
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(theme::SHADE5))
@@ -1049,24 +1147,54 @@ fn death_map(
         .child(
             div()
                 .flex()
-                .items_center()
                 .justify_end()
                 .gap(px(8.))
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(format!("Death {} of {count}", current + 1))
-                .child(nav(
-                    "death-prev",
-                    icons::CHEVRON_LEFT,
-                    current.saturating_sub(1),
-                    current > 0,
-                ))
-                .child(nav(
-                    "death-next",
-                    icons::CHEVRON_RIGHT,
-                    (current + 1).min(count - 1),
-                    current + 1 < count,
-                )),
+                .text_size(theme::META)
+                .text_color(theme::TEXT_LABEL)
+                .child(
+                    div()
+                        .h(px(26.))
+                        .flex()
+                        .items_center()
+                        .child("View Deaths This Game"),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .flex()
+                                .gap(px(4.))
+                                .child(nav(
+                                    "death-prev",
+                                    icons::CHEVRON_LEFT,
+                                    current.saturating_sub(1),
+                                    current > 0,
+                                ))
+                                .child(nav(
+                                    "death-next",
+                                    icons::CHEVRON_RIGHT,
+                                    (current + 1).min(count - 1),
+                                    current + 1 < count,
+                                )),
+                        )
+                        // One dash per death, the shown one lit.
+                        .child(div().w(px(72.)).px(px(4.)).flex().gap(px(2.)).children(
+                            (0..count).map(|i| {
+                                div()
+                                    .flex_1()
+                                    .h(px(2.))
+                                    .rounded(px(1.))
+                                    .bg(if i == current {
+                                        theme::TEXT
+                                    } else {
+                                        theme::SHADE4
+                                    })
+                            }),
+                        )),
+                ),
         )
 }
 

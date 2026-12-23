@@ -53,6 +53,10 @@ icons! {
     WORDMARK => "wordmark.svg",
     /// Dropdown caret.
     CARET_DOWN => "caret-down.svg",
+    /// Closed section caret.
+    CARET_RIGHT => "caret-right.svg",
+    /// Share as an image.
+    SHARE => "share.svg",
     /// Copy link.
     LINK => "link.svg",
     /// Top lane.
@@ -151,8 +155,10 @@ icons! {
     BUILDS => "builds.svg",
     /// Epic monster (objective alert).
     OBJECTIVE => "objective.svg",
-    /// Badge: most damage.
-    FLAME => "flame.svg",
+    /// Attack damage stat.
+    STAT_AD => "stat-ad.svg",
+    /// Largest critical strike stat.
+    STAT_CRIT => "stat-crit.svg",
     /// Badge: most gold.
     COIN => "coin.svg",
     /// Badge: deathless or most damage taken; armor stat.
