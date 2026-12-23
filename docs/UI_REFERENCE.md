@@ -180,8 +180,9 @@ Every page state has a loading (skeletons at final sizes), empty and error
 
 ### Left column, top to bottom
 
-1. **Ranked Solo card.** Rank emblem 52px, tier name in the tier text color,
-   LP right-aligned, an 8px LP bar toward the next division, "50.3% WR" and
+1. **Ranked Solo card.** Title 16px, 123px down to the divider. The titles of
+   the other cards are 14px. Rank emblem 52px, tier name in the tier text color,
+   LP right-aligned, an 8px LP bar (its fill ends square) toward the next division, "50.3% WR" and
    "24W - 21L". Then "LP History": a dot sparkline (height 46) of the last
    15 solo snapshots, one line per tier run in that tier's color, and a
    "VIEW FULL HISTORY" link to the LP History tab. Fewer than two snapshots

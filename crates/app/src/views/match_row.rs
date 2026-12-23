@@ -384,8 +384,9 @@ pub fn match_card(
         .gap(px(7.))
         .child(
             div()
-                .text_size(theme::SECTION)
-                .font_weight(theme::SEMIBOLD)
+                .text_size(theme::HEADING)
+                .line_height(px(22.))
+                .font_weight(theme::BOLD)
                 .text_color(tint)
                 .child(outcome.label()),
         )
@@ -410,10 +411,11 @@ pub fn match_card(
             .w(px(width))
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(1.))
             .child(tabular(
                 div()
                     .text_size(theme::TAB)
+                    .line_height(px(19.))
                     .font_weight(theme::BOLD)
                     .text_color(color)
                     .child(value),
@@ -421,6 +423,7 @@ pub fn match_card(
             .child(tabular(
                 div()
                     .text_size(theme::META)
+                    .line_height(px(18.))
                     .text_color(theme::TEXT_HINT)
                     .child(detail),
             ))
@@ -463,11 +466,11 @@ pub fn match_card(
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(12.))
         .child(result_line)
         .child(stats)
         .when(!pills.is_empty(), |d| {
-            d.child(div().flex().gap(px(8.)).mt(px(4.)).children(pills))
+            d.child(div().flex().gap(px(8.)).children(pills))
         });
 
     let entity = entity.clone();
@@ -478,7 +481,7 @@ pub fn match_card(
         .flex()
         .gap(px(16.))
         .px(px(15.))
-        .pt(px(16.))
+        .pt(px(15.))
         .pb(px(14.))
         .rounded(theme::RADIUS_CARD)
         .border_1()

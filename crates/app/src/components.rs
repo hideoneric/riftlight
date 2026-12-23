@@ -561,6 +561,7 @@ pub fn wr_chip(text: impl Into<SharedString>, color: Rgba) -> Div {
 /// A horizontal bar `height` tall on a raised track, filled to `fraction`
 /// (clamped to 0..1) in `color`. Takes the parent's width.
 pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
+    let fraction = fraction.clamp(0., 1.);
     div()
         .w_full()
         .h(height)
@@ -569,8 +570,9 @@ pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
         .child(
             div()
                 .h_full()
-                .w(relative(fraction.clamp(0., 1.)))
-                .rounded(height / 2.)
+                .w(relative(fraction))
+                .rounded_l(height / 2.)
+                .when(fraction >= 1., |d| d.rounded_r(height / 2.))
                 .bg(color),
         )
 }

@@ -297,7 +297,7 @@ fn match_sessions(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(10.))
+                        .gap(px(9.))
                         .pl(px(13.))
                         .border_l_1()
                         .border_color(theme::SHADE6)
