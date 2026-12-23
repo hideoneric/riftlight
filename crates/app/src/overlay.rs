@@ -233,6 +233,9 @@ fn keep_on_top(window: &gpui::Window) {
     use objc::{msg_send, sel, sel_impl};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+    /// `NSWindowStyleMaskTitled`.
+    const TITLED: usize = 1;
+
     let view = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
         Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr().cast::<Object>(),
         _ => {
@@ -254,8 +257,11 @@ fn keep_on_top(window: &gpui::Window) {
         let _: () = msg_send![panel, setLevel: level];
         // AppKit can hide a panel while its application is not active.
         let _: () = msg_send![panel, setHidesOnDeactivate: NO];
-        // The shadow comes with a thin border around the whole window, which
-        // is larger than what some widgets draw.
+        // gpui gives every window the title bar style. macOS draws a thin
+        // line and a shadow around such a window, which is larger than what
+        // some widgets draw.
+        let style: usize = msg_send![panel, styleMask];
+        let _: () = msg_send![panel, setStyleMask: style & !TITLED];
         let _: () = msg_send![panel, setHasShadow: NO];
         let _: () = msg_send![panel, orderFrontRegardless];
     }
