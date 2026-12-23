@@ -1098,12 +1098,11 @@ fn change_cell(delta: f64, f: f32) -> AnyElement {
 /// Portraits and the name ("Xayah & Rakan"); trios show portraits only.
 fn champions_cell(line: &Line, state: &AppState) -> AnyElement {
     let trio = line.ids.len() > 2;
-    let size = if trio { 26. } else { 32. };
-    let portraits = div().flex().gap(px(if trio { 6. } else { 8. })).children(
+    let portraits = div().flex().gap(px(8.)).children(
         line.ids
             .iter()
             .zip(&line.names)
-            .map(|(&id, name)| champion_icon(state.champion_image(id), name, px(size))),
+            .map(|(&id, name)| champion_icon(state.champion_image(id), name, px(32.))),
     );
     div()
         .flex()
@@ -1125,7 +1124,8 @@ fn champions_cell(line: &Line, state: &AppState) -> AnyElement {
         .into_any_element()
 }
 
-/// Win rate by mastery level as a small area chart.
+/// Win rate by mastery level as a small area chart, with a dashed line at
+/// 50%.
 fn trend_cell(line: &Line) -> AnyElement {
     let values: Vec<f64> = [5, 0, 1, 2, 3]
         .iter()
@@ -1135,7 +1135,7 @@ fn trend_cell(line: &Line) -> AnyElement {
     let (lo, hi) = range(values.iter().copied());
     let (lo, hi) = (lo - 0.005, hi.max(lo + 0.02));
     div()
-        .w(px(72.))
+        .w(px(124.))
         .h(px(24.))
         .child(
             canvas(
@@ -1160,6 +1160,15 @@ fn trend_cell(line: &Line) -> AnyElement {
                     area.close();
                     if let Ok(path) = area.build() {
                         window.paint_path(path, theme::alpha(theme::WIN, 0.18));
+                    }
+                    if (lo..=hi).contains(&0.5) {
+                        let y = h * (1. - ((0.5 - lo) / (hi - lo)) as f32);
+                        let mut half = PathBuilder::stroke(px(1.)).dash_array(&[px(4.), px(3.)]);
+                        half.move_to(bounds.origin + point(px(0.), px(y)));
+                        half.line_to(bounds.origin + point(px(w), px(y)));
+                        if let Ok(path) = half.build() {
+                            window.paint_path(path, theme::alpha(theme::SHADE2, 0.6));
+                        }
                     }
                     let mut line = PathBuilder::stroke(px(1.5));
                     line.move_to(at(0, values[0]));
