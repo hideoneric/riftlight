@@ -79,7 +79,9 @@ These apply on every screen unless a section overrides them.
   gradient tint of the accent at low opacity across the row.
 - **Selected segmented button.** The group is filled `MENU_SURFACE` with a
   `MENU_HOVER` border and dividers; the active segment is filled `MENU_HOVER`.
-  Role icon groups use this.
+  Role icon groups use this. Groups with text labels (the augment rarity
+  filter) have `shade8` segments without dividers, and the active segment has a
+  1px `shade4` border.
 - **Disabled.** Text drops to the hint token and the element ignores input.
   Blitz shows this for a queue tab whose mode is out of rotation.
 - **Loading.** no reference found. The screenshots were taken after data
