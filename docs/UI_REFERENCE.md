@@ -329,7 +329,8 @@ Arena and ARAM Mayhem replace the analysis card with a 500px hero card
 ARAM Mayhem; five stats; augments; items) and have only Overview and Stats.
 The hero card has a `shade9` fill, a 4px border and the champion's centered
 splash art, faded on all sides. The analysis card shows the splash art dim
-in its top right corner.
+(19%) in its top right corner, fading out from 80px to 320px below the card's
+top, so little of it is left behind the chart.
 Arena has no bans.
 
 States: no match selected (a card with "Go to profile"), the player is not
