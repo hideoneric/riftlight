@@ -62,7 +62,7 @@ fn crop(shot: &Shot, [left, top, right, bottom]: [u32; 4]) -> Option<Vec<u8>> {
         let row = shot
             .bgrx
             .get(row + left as usize * 4..row + right as usize * 4)?;
-        for pixel in row.chunks_exact(4) {
+        for pixel in row.as_chunks::<4>().0 {
             pixels.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
         }
     }

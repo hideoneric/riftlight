@@ -16,7 +16,7 @@
 //! `Div` without a card frame, so the caller wraps it in
 //! `components::card()` and adds its own header (games, import toggles).
 //! The parts are public too ([`rune_page`], [`summoner_spells`],
-//! [`item_groups`], [`skill_order`]) for pages that lay them out
+//! [`item_groups`], [`skill_order_with`]) for pages that lay them out
 //! differently.
 //!
 //! Element ids are built from `id_prefix`, which must be unique on the page

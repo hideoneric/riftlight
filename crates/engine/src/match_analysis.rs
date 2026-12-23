@@ -980,11 +980,15 @@ mod tests {
         let totals = champion_totals([&g1, &g2], "me");
         assert_eq!(totals[0].games(), 2);
         assert_eq!(totals[0].role(), None);
-        let mut roles = Totals::default();
-        roles.roles = [1, 0, 2, 0, 0];
-        assert_eq!(roles.role(), Some(Role::Middle));
+        let role = |roles| {
+            Totals {
+                roles,
+                ..Totals::default()
+            }
+            .role()
+        };
+        assert_eq!(role([1, 0, 2, 0, 0]), Some(Role::Middle));
         // The earlier lane wins a tie.
-        roles.roles = [2, 0, 2, 0, 0];
-        assert_eq!(roles.role(), Some(Role::Top));
+        assert_eq!(role([2, 0, 2, 0, 0]), Some(Role::Top));
     }
 }
