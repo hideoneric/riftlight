@@ -97,6 +97,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.11",
+        date: Some((2026, 12, 23)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[Note {
+                heading: "Your account stays visible",
+                body: "While the League client is closed, the title bar, the profile switcher \
+                       and the settings show the last account that logged in instead of \
+                       \"Offline\" and \"Not signed in\".",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.10",
         date: Some((2026, 12, 23)),
         sections: &[

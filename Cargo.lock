@@ -4620,7 +4620,7 @@ dependencies = [
 
 [[package]]
 name = "riftlight"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "async-channel 2.5.0",
  "core-graphics 0.24.0",
@@ -4653,7 +4653,7 @@ dependencies = [
 
 [[package]]
 name = "rl-bench"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "rl-engine",
  "sysinfo 0.40.4",
@@ -4661,7 +4661,7 @@ dependencies = [
 
 [[package]]
 name = "rl-blitz"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "reqwest",
  "serde",
@@ -4674,7 +4674,7 @@ dependencies = [
 
 [[package]]
 name = "rl-ddragon"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "reqwest",
  "serde",
@@ -4686,7 +4686,7 @@ dependencies = [
 
 [[package]]
 name = "rl-engine"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "async-channel 2.5.0",
  "directories",
@@ -4710,7 +4710,7 @@ dependencies = [
 
 [[package]]
 name = "rl-lcu"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -4728,7 +4728,7 @@ dependencies = [
 
 [[package]]
 name = "rl-live-client"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "reqwest",
  "serde",
@@ -4740,7 +4740,7 @@ dependencies = [
 
 [[package]]
 name = "rl-riot-api"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "parking_lot 0.13.0",
  "reqwest",
@@ -4753,7 +4753,7 @@ dependencies = [
 
 [[package]]
 name = "rl-stats"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "parking_lot 0.13.0",
  "reqwest",
