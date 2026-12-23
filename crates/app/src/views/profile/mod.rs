@@ -121,7 +121,7 @@ impl Render for ProfilePage {
                 .child(if tab == ProfileTab::ChampionPool {
                     pool::pool_tab(self, profile, state, &entity, cx)
                 } else {
-                    lp::lp_tab(self, profile, cx)
+                    lp::lp_tab(self, profile, state, cx)
                 }),
         };
         let index = match tab {

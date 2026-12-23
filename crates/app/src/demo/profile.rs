@@ -496,7 +496,9 @@ fn lp_history(games: usize, end_lp: i64) -> Vec<LpSnapshot> {
         let abs = (*abs).max(0);
         let tier = tiers[(abs / 400).min(4) as usize];
         let division = divisions[((abs % 400) / 100) as usize];
-        let wins = 40 + g as i64 * 58 / 100;
+        // Recorded from the season's first game on, which marks its start.
+        let games = g as i64 + 1;
+        let wins = games * 58 / 100;
         out.push(LpSnapshot {
             at_ms: now - (span_days - span_days * g as i64 / points.len() as i64) * 86_400_000,
             queue: "RANKED_SOLO_5x5".to_owned(),
@@ -504,7 +506,7 @@ fn lp_history(games: usize, end_lp: i64) -> Vec<LpSnapshot> {
             division: division.to_owned(),
             league_points: abs % 100,
             wins,
-            losses: g as i64 - wins + 40,
+            losses: games - wins,
         });
     }
     out

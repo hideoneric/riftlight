@@ -161,7 +161,7 @@ fn tile(t: &Totals, state: &AppState, entity: &Entity<AppState>, id: usize) -> i
             d.child(
                 div()
                     .mt(px(8.))
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .text_color(theme::TEXT_LABEL)
                     .child(lp_label(t.lp)),
             )

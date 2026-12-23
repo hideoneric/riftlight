@@ -19,14 +19,14 @@ use crate::views::{Page, ProfileTab};
 /// Rows shown before "Show More".
 const COLLAPSED_ROWS: usize = 4;
 
-/// A left column card: surface fill, 1px border, 10px radius.
+/// A left column card: surface fill, 1px border, 16px radius.
 pub fn left_card() -> Div {
     div()
         .flex()
         .flex_col()
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD)
         .overflow_hidden()
 }
@@ -288,13 +288,13 @@ pub fn queues(profile: &ProfileView) -> Div {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::TEXT_LABEL)
                             .child(name),
                     )
                     .child(tabular(
                         div()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::MEDIUM)
                             .text_color(theme::TEXT_SECONDARY)
                             .child(value),
@@ -322,7 +322,7 @@ fn list_row(picture: gpui::AnyElement, name: String, detail: Div, wr: f64, recor
                 .gap(px(1.))
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .whitespace_nowrap()
