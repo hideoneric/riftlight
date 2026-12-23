@@ -56,7 +56,8 @@ impl ChampionPage {
                     (1, "Gold Augments"),
                     (0, "Silver Augments"),
                 ];
-                let mut body = card().gap(theme::SPACE_3);
+                // Six 166px tiles with 6px gaps fill a row.
+                let mut body = card().px(px(14.)).gap(theme::SPACE_3);
                 for (rarity, title) in groups {
                     let list: Vec<(&Augment, u8)> = picks
                         .iter()
@@ -75,9 +76,10 @@ impl ChampionPage {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(1.))
                             .child(
                                 div()
+                                    .pl(px(9.))
                                     .text_size(theme::TAB)
                                     .font_weight(theme::SEMIBOLD)
                                     .text_color(match rarity {
@@ -87,7 +89,7 @@ impl ChampionPage {
                                     })
                                     .child(title),
                             )
-                            .child(div().flex().flex_wrap().gap(theme::SPACE_2).children(
+                            .child(div().flex().flex_wrap().gap(px(6.)).children(
                                 list.into_iter().map(|(augment, tier)| {
                                     augment_tile(ctx, augment, tier, AugmentMode::AramMayhem)
                                 }),
@@ -359,9 +361,9 @@ fn augment_tile(ctx: &Ctx, augment: &Augment, tier: u8, mode: AugmentMode) -> An
         .flex()
         .items_center()
         .gap(theme::SPACE_2)
-        .w(px(163.))
+        .w(px(166.))
         .h(px(56.))
-        .px(px(5.))
+        .px(px(4.))
         .bg(theme::AUGMENT_CARD)
         .border_1()
         .border_color(theme::STATS_BORDER)
@@ -374,8 +376,7 @@ fn augment_tile(ctx: &Ctx, augment: &Augment, tier: u8, mode: AugmentMode) -> An
             div()
                 .relative()
                 .flex_none()
-                .size(px(44.))
-                .mb(px(6.))
+                .size(px(46.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -394,7 +395,7 @@ fn augment_tile(ctx: &Ctx, augment: &Augment, tier: u8, mode: AugmentMode) -> An
                         .right_0()
                         .flex()
                         .justify_center()
-                        .child(tier_cell(Some(tier), px(18.))),
+                        .child(tier_cell(Some(tier), px(16.))),
                 ),
         )
         .child(
@@ -402,6 +403,7 @@ fn augment_tile(ctx: &Ctx, augment: &Augment, tier: u8, mode: AugmentMode) -> An
                 .flex_1()
                 .min_w(px(0.))
                 .text_size(theme::META)
+                .line_height(px(16.))
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::TEXT)
                 .child(augment.name.clone()),

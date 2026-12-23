@@ -357,6 +357,8 @@ pub const KEY_R: Rgba = hex(0xFCD600);
 
 // ---------------------------------------------------------------- content pages
 
+/// Level numbers over the skill grid.
+pub const GRID_LEVEL: Rgba = hex(0x898D94);
 /// League Classic gold frame around champion and item icons.
 pub const CLASSIC_GOLD: Rgba = hex(0x865817);
 /// Augment and headliner card fill.
@@ -378,7 +380,7 @@ pub const AUGMENT_PRISMATIC: Rgba = hex(0xE5B4FF);
 /// Gold augment section title.
 pub const AUGMENT_GOLD: Rgba = hex(0xF4C874);
 /// Silver augment section title.
-pub const AUGMENT_SILVER: Rgba = hex(0xC9D3E0);
+pub const AUGMENT_SILVER: Rgba = hex(0x8AA3A6);
 /// League Classic parchment panel.
 pub const PARCHMENT: Rgba = hex(0xE3C48A);
 /// League Classic parchment edge.

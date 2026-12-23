@@ -584,16 +584,17 @@ uses a negative margin to keep neighbors in place. The badge circle is
 
 **Ability Max Order and skill grid (bottom).**
 
-- The two blocks sit 24px apart, centered under the runes and items.
-- Left block: "Ability Max Order" (`section`), a WR chip and "10,229 GAMES"
+- The two blocks sit 16px apart, centered under the runes and items.
+- Left block: "Ability Max Order" (14px semibold), a WR chip and "10,229 GAMES"
   `micro`, then three 36px ability icons joined by small chevrons. Each
   icon sits in a 2px frame of its key color (mixed 60% into `shade10`)
   with the key letter in a dark tab in the bottom right corner. Without
   the champion's Data Dragon detail, letter keys stand in.
 - Right block: a grid with 19 columns. The header row starts with the
-  champion's passive icon and shows levels 1 to 18 in `meta` secondary.
-  Rows: Q, W, E, R, each led by the plain 20px ability icon (no letter).
-  Cells 20x20 with a 2px gap (22px pitch), `shade9` fill. The cell for the
+  champion's passive icon and shows levels 1 to 18 in `meta`
+  semibold `GRID_LEVEL`.
+  Rows: Q, W, E, R, each led by the plain 18px ability icon (no letter).
+  Cells 18x18 with a 4px gap (22px pitch), `shade9` fill. The cell for the
   ability taken at that level shows the letter in `meta` bold in that
   ability's color: Q orange `#FF5F00`, W cyan `#00F0E5`, E blue `#00B0FF`,
   R yellow `#FCD600`, sampled from the reference. Grid width is about
@@ -741,9 +742,9 @@ card, or the error with Retry.
   the order's win rate.
 - ARAM and URF: region and patch, 4-cell strip (Tier, Win rate, Pick rate,
   Matches), build card, damage breakdown, similar champions.
-- ARAM Mayhem: augments card (Prismatic, Gold, Silver groups, 163x56 tiles
-  with a 44px icon box framed in the tier color, the tier shield and a 12px
-  name, six per group until "Show All Augments"), then the build card
+- ARAM Mayhem: augments card (Prismatic, Gold, Silver groups, 166x56 tiles
+  with a 6px gap, a 46px icon box framed in the tier color, the tier shield and
+  a 12px name; group titles are inset 8px, six per group until "Show All Augments"), then the build card
   without runes (items wide, spells on the right), then similar champions.
 - Arena: 7-cell strip (Tier, Patch, Avg. Place, 1st Place, Top 4, Pick Rate,
   Appearances), Prismatics and Common Items side by side, Starting & Boots
