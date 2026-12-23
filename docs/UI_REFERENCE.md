@@ -366,7 +366,9 @@ right under it: Max Health in Arena, Damage in ARAM Mayhem; five stats with
 24px values; 42px augments; 40px items) and have only Overview and Stats.
 The hero card has a `shade9` fill, a 4px border and the champion's centered
 splash art, faded on all sides. The analysis card shows the splash art dim
-in its top right corner. Arena has no bans. The augments tooltip has a 16px radius, 14px names and
+(19%) in its top right corner, fading out from 80px to 320px below the card's
+top, so little of it is left behind the chart.
+Arena has no bans. The augments tooltip has a 16px radius, 14px names and
 12px descriptions.
 
 A Share button at the bottom right of the hero card copies the card as an

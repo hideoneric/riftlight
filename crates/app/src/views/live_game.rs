@@ -1427,6 +1427,18 @@ fn panel() -> Div {
 /// A champion's splash art in the top right corner of a [`theme::SURFACE`]
 /// card, faded into the card to the left and bottom, like the reference.
 pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
+    splash_art_faded(path, opacity, (0., 0.45), (0.5, 1.))
+}
+
+/// [`splash_art`] with its own fades, as parts of its width and height:
+/// `left` is where the art starts to show and where it is in full, `bottom`
+/// where it starts to fade and where it is gone.
+pub(crate) fn splash_art_faded(
+    path: std::path::PathBuf,
+    opacity: f32,
+    left: (f32, f32),
+    bottom: (f32, f32),
+) -> Div {
     let clear = theme::alpha(theme::SHADE8, 0.);
     // Clipping is square, so every layer follows the card's corners itself.
     let radius = theme::RADIUS_CARD - px(1.);
@@ -1448,13 +1460,13 @@ pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
         )
         .child(layer().bg(linear_gradient(
             90.,
-            linear_color_stop(theme::SHADE8, 0.),
-            linear_color_stop(clear, 0.45),
+            linear_color_stop(theme::SHADE8, left.0),
+            linear_color_stop(clear, left.1),
         )))
         .child(layer().bg(linear_gradient(
             180.,
-            linear_color_stop(clear, 0.5),
-            linear_color_stop(theme::SHADE8, 1.),
+            linear_color_stop(clear, bottom.0),
+            linear_color_stop(theme::SHADE8, bottom.1),
         )))
 }
 

@@ -26,7 +26,7 @@ use crate::components::{champion_icon, error_state, icon, rank_crest, skeleton, 
 use crate::state::{AppState, BenchmarkState};
 use crate::theme;
 use crate::views::charts::{Band, Grid, Line, Plot, framed, nice_max, plot};
-use crate::views::live_game::splash_art;
+use crate::views::live_game::splash_art_faded;
 use crate::views::match_detail::{AnalysisTab, MatchDetailPage};
 use crate::views::match_row::format_duration;
 
@@ -219,9 +219,11 @@ pub fn panel(
         .relative()
         .overflow_hidden()
         .children(
+            // Mostly gone behind the chart, so bright art does not compete
+            // with its lines.
             state
                 .champion_splash_image(p.champion_id)
-                .map(|path| splash_art(path, 0.2)),
+                .map(|path| splash_art_faded(path, 0.19, (0.3, 0.52), (0.18, 0.71))),
         )
         .child(div().relative().child(top))
         .child(div().relative().child(body))
