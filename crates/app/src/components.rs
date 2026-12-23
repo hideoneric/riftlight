@@ -317,7 +317,7 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
 // ---------------------------------------------------------------- page structure
 
 /// The header at the top of champion, profile and tier list pages
-/// (UI_REFERENCE "Page header"): breadcrumb, a 64px portrait, a two-tone
+/// (UI_REFERENCE "Page header"): breadcrumb, a 68px portrait at the top left, a two-tone
 /// title, a description line, an "updated" line, and actions pinned to the
 /// right. Every part except the title is optional.
 ///
@@ -325,7 +325,7 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
 /// PageHeader::new("Ahri")
 ///     .title_rest("Mid build, runes and items")
 ///     .breadcrumb("Champions / Ahri")
-///     .portrait(champion_icon(path, "Ahri", px(64.)))
+///     .portrait(champion_icon(path, "Ahri", px(68.)))
 ///     .description("Patch 26.23, Emerald+")
 ///     .action(button("x-refresh", "Refresh", ButtonStyle::Secondary))
 /// ```
@@ -366,7 +366,7 @@ impl PageHeader {
         self
     }
 
-    /// 64px portrait on the left: a rounded square for champions, a circle
+    /// 68px portrait on the left: a rounded square for champions, a circle
     /// for players. Overlay badges (tier, level) are the caller's part.
     pub fn portrait(mut self, portrait: impl IntoElement) -> Self {
         self.portrait = Some(portrait.into_any_element());
@@ -428,7 +428,7 @@ impl RenderOnce for PageHeader {
             });
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap(theme::SPACE_3)
             .min_h(px(56.))
             .children(self.portrait)
@@ -508,14 +508,14 @@ pub fn stat_strip(cells: impl IntoIterator<Item = AnyElement>) -> Div {
         .rounded(theme::RADIUS_CARD);
     for (i, cell) in cells.into_iter().enumerate() {
         if i > 0 {
-            row = row.child(vertical_divider(theme::SPACE_4));
+            row = row.child(vertical_divider(theme::SPACE_4).bg(theme::SHADE6));
         }
         row = row.child(div().flex_1().min_w_0().flex().child(cell));
     }
     row
 }
 
-/// A stat strip cell: `body` label over a value, centered.
+/// A stat strip cell: `meta` label over a value, centered.
 /// Use [`stat_value`] for a plain value or pass a badge.
 pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> AnyElement {
     div()
@@ -524,10 +524,11 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::META)
+                .line_height(px(18.))
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::STATS_LABEL)
                 .child(label.into()),
         )
@@ -535,10 +536,11 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .into_any_element()
 }
 
-/// A stat strip value: 24px bold in `color`, tabular figures.
+/// A stat strip value: 21px bold in `color`.
 pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
-    tabular(div())
-        .text_size(px(24.))
+    div()
+        .text_size(px(21.))
+        .line_height(px(26.))
         .font_weight(theme::BOLD)
         .text_color(color)
         .child(text.into())
@@ -548,8 +550,9 @@ pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
 pub fn wr_chip(text: impl Into<SharedString>, color: Rgba) -> Div {
     div()
         .flex_none()
-        .px(px(6.))
+        .px(px(5.))
         .py(px(2.))
+        .line_height(px(15.))
         .rounded(px(4.))
         .bg(theme::SHADE5)
         .text_size(theme::CAPTION)
@@ -924,6 +927,17 @@ pub fn champion_icon(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElem
     image_or_placeholder(path, name, size, theme::RADIUS_SMALL)
 }
 
+/// A square image with its own corner `radius`, `name` for the placeholder
+/// initials.
+pub fn rounded_image(
+    path: Option<PathBuf>,
+    name: &str,
+    size: Pixels,
+    radius: Pixels,
+) -> AnyElement {
+    image_or_placeholder(path, name, size, radius)
+}
+
 /// Round player avatar (profile icon) or circular champion portrait.
 pub fn avatar(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElement {
     image_or_placeholder(path, name, size, size / 2.)
@@ -1079,35 +1093,69 @@ pub fn icon_button(
         .child(icon(icon_path, size * 0.55, theme::TEXT_LABEL))
 }
 
-/// A 42x22 on/off switch: green track and knob when on, gray when off.
+/// A 42x24 on/off switch: green track and knob when on, gray when off.
 /// `on_change` receives the new value.
 pub fn toggle(
     id: impl Into<ElementId>,
     on: bool,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let (track, knob, knob_left) = if on {
-        (theme::TOGGLE_ON, theme::ONLINE, px(23.))
+    // The knob grows when the switch turns on.
+    let (track, knob, knob_size, knob_left) = if on {
+        (theme::TOGGLE_ON, theme::ONLINE, 16., 22.)
     } else {
-        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, px(3.))
+        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, 13., 5.5)
     };
     div()
         .id(id)
         .relative()
         .flex_none()
         .w(px(42.))
-        .h(px(22.))
-        .rounded(px(11.))
+        .h(px(24.))
+        .rounded(px(12.))
         .bg(track)
         .cursor_pointer()
         .on_click(move |_, window, cx| on_change(!on, window, cx))
         .child(
             div()
                 .absolute()
-                .top(px(3.))
+                .top(px((24. - knob_size) / 2.))
+                .left(px(knob_left))
+                .size(px(knob_size))
+                .rounded_full()
+                .bg(knob),
+        )
+}
+
+/// The small switch of a table's filter (20x12px): [`toggle`]'s colors with
+/// a 10px knob.
+pub fn small_toggle(
+    id: impl Into<ElementId>,
+    on: bool,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let (track, knob, knob_left) = if on {
+        (theme::TOGGLE_ON, theme::ONLINE, px(9.))
+    } else {
+        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, px(1.))
+    };
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .w(px(20.))
+        .h(px(12.))
+        .rounded(px(6.))
+        .bg(track)
+        .cursor_pointer()
+        .on_click(move |_, window, cx| on_change(!on, window, cx))
+        .child(
+            div()
+                .absolute()
+                .top(px(1.))
                 .left(knob_left)
-                .size(px(16.))
-                .rounded(px(8.))
+                .size(px(10.))
+                .rounded(px(5.))
                 .bg(knob),
         )
 }
@@ -1124,10 +1172,19 @@ pub fn segmented(
     let group = segment_group();
     group.children(labels.into_iter().enumerate().map(|(i, label)| {
         let on_select = on_select.clone();
-        segment(ElementId::named_usize(id.clone(), i), i, i == selected)
-            .px(theme::SPACE_4)
+        let active = i == selected;
+        segment(ElementId::named_usize(id.clone(), i), i, active)
+            .px(theme::SPACE_3)
+            .border_l_0()
             .text_size(theme::BODY)
             .font_weight(theme::SEMIBOLD)
+            .text_color(theme::TEXT)
+            .when(!active, |d| d.bg(theme::SHADE8))
+            .when(active, |d| {
+                d.bg(theme::MENU_HOVER)
+                    .border_1()
+                    .border_color(theme::SHADE4)
+            })
             .on_click(move |_, window, cx| on_select(i, window, cx))
             .child(label.into())
     }))

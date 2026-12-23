@@ -191,19 +191,20 @@ fn mode_art(mode: GameMode) -> Option<&'static str> {
     }
 }
 
-/// The 64px header tile of a mode: Riot's game mode icon once it is
+/// The 68px header tile of a mode: Riot's game mode icon once it is
 /// downloaded, before that (and for League Classic) the mode glyph on a
 /// tinted square.
 pub fn mode_tile(mode: GameMode) -> Div {
     if let Some(path) = mode_art(mode).and_then(game_art::file) {
         return div()
-            .size(px(64.))
+            .size(px(68.))
+            .p(px(2.))
             .flex_none()
             .child(sized_img(path).size(px(64.)));
     }
     let (glyph, color) = mode_look(mode);
     div()
-        .size(px(64.))
+        .size(px(68.))
         .flex_none()
         .flex()
         .items_center()

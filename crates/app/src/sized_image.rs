@@ -631,11 +631,34 @@ fn decode(path: &Path, size: (u32, u32), fit: Fit) -> Loaded {
             unpremultiply(&mut pixels);
         }
     }
+    // gpui draws the overflow of a covering image past the box, and rounds
+    // the corners of that larger picture. Without the overflow the corners
+    // are the box's own.
+    if let Some((x, y, w, h)) = cover_crop(pixels.dimensions(), size, fit) {
+        pixels = image::imageops::crop_imm(&pixels, x, y, w, h).to_image();
+    }
     // gpui draws BGRA.
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
     Ok(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+}
+
+/// The middle part (x, y, width, height) of an image of `size` that has the
+/// shape of the `target` box, or `None` when `fit` does not cover the box or
+/// the image has its shape already.
+fn cover_crop(size: (u32, u32), target: (u32, u32), fit: Fit) -> Option<(u32, u32, u32, u32)> {
+    if fit != Fit::Cover || target.0 == 0 || target.1 == 0 {
+        return None;
+    }
+    let (w, h) = size;
+    let side = |of: u32, a: u32, b: u32, most: u32| {
+        let side = f64::from(of) * f64::from(a) / f64::from(b);
+        (side.round() as u32).clamp(1, most)
+    };
+    let cw = side(h, target.0, target.1, w.max(1));
+    let ch = side(w, target.1, target.0, h.max(1));
+    ((cw, ch) != size).then_some(((w - cw) / 2, (h - ch) / 2, cw, ch))
 }
 
 /// The size an image of `size` is drawn at in a `target` box with `fit`, or
@@ -723,6 +746,18 @@ mod tests {
             target_size((1215, 717), (1054, 0), Fit::Cover),
             Some((1054, 622))
         );
+    }
+
+    #[test]
+    fn covering_images_keep_the_middle() {
+        let crop = |size, target| cover_crop(size, target, Fit::Cover);
+        assert_eq!(crop((290, 290), (290, 130)), Some((0, 80, 290, 130)));
+        assert_eq!(crop((400, 130), (290, 130)), Some((55, 0, 290, 130)));
+        // Smaller than the box: only the shape changes.
+        assert_eq!(crop((100, 100), (400, 200)), Some((0, 25, 100, 50)));
+        assert_eq!(crop((64, 64), (32, 32)), None);
+        assert_eq!(crop((64, 64), (32, 0)), None);
+        assert_eq!(cover_crop((64, 64), (32, 16), Fit::Contain), None);
     }
 
     #[test]
