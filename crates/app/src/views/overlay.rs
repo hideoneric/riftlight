@@ -300,17 +300,13 @@ fn panel(header: impl IntoElement, body: impl IntoElement) -> gpui::Div {
         .bg(theme::OVERLAY_BG)
         .border_1()
         .border_color(theme::OVERLAY_BORDER)
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .text_color(theme::TEXT)
         .child(header)
-        .child(
-            div().flex_1().min_h_0().child(
-                scroll_container("overlay-body")
-                    .px(theme::SPACE_3)
-                    .pb(theme::SPACE_3)
-                    .child(body),
-            ),
-        )
+        .child(div().flex_1().min_h_0().child(scroll_container(
+            "overlay-body",
+            div().px(theme::SPACE_3).pb(theme::SPACE_3).child(body),
+        )))
 }
 
 /// Header line: drag handle with label and game clock, then a close button
@@ -330,7 +326,7 @@ fn header(
         .child(icon(icons::LOGO, px(14.), theme::PRIMARY))
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::BOLD)
                 .text_color(theme::TEXT)
                 .child("RIFTLIGHT"),
@@ -495,13 +491,13 @@ fn camp_section(camps: &[CampTimer], now: Seconds, commands: &Commands) -> gpui:
         let (name_color, time, at, hint) = match running {
             Some((timer, countdown)) => (
                 theme::TEXT,
-                countdown_text(countdown, theme::BODY),
+                countdown_text(countdown, theme::LABEL),
                 respawn_at(timer),
                 "Click to reset",
             ),
             None => (
                 theme::TEXT_SECONDARY,
-                idle_time(theme::BODY),
+                idle_time(theme::LABEL),
                 div(),
                 "Click when the camp dies",
             ),
@@ -524,7 +520,7 @@ fn camp_section(camps: &[CampTimer], now: Seconds, commands: &Commands) -> gpui:
             })
             .child(camp_line(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(name_color)
                     .child(kind.label()),

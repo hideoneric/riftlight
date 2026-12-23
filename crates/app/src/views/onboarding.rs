@@ -689,11 +689,12 @@ impl Render for OnboardingDialog {
             .child(self.header(cx))
             .child(self.tabs(cx))
             .child(
-                scroll_container(("setup-body", self.step.index()))
-                    .flex_1()
-                    .min_h_0()
-                    .child(scene)
-                    .child(div().px(px(20.)).pt(px(20.)).pb(px(8.)).child(body)),
+                div().flex_1().min_h_0().child(scroll_container(
+                    ("setup-body", self.step.index()),
+                    div()
+                        .child(scene)
+                        .child(div().px(px(20.)).pt(px(20.)).pb(px(8.)).child(body)),
+                )),
             )
             .child(self.footer(cx))
     }
@@ -824,7 +825,7 @@ fn status_pill(text: impl Into<SharedString>, dot: gpui::Rgba) -> Div {
         .bg(theme::alpha(theme::SHADE10, 0.7))
         .border_1()
         .border_color(theme::alpha(theme::SHADE0, 0.08))
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::MEDIUM)
         .text_color(theme::SHADE1)
         .child(div().size(px(7.)).rounded_full().bg(dot))
@@ -960,7 +961,7 @@ fn account_scene(state: &AppState) -> AnyElement {
                                     )
                                     .child(
                                         div()
-                                            .text_size(theme::BODY)
+                                            .text_size(theme::LABEL)
                                             .text_color(theme::SHADE2)
                                             .child(format!("Last {} games", own_games.len())),
                                     ),
@@ -1092,7 +1093,7 @@ fn champ_select_scene(state: &AppState) -> AnyElement {
                         .flex()
                         .items_center()
                         .gap(px(4.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .text_color(theme::SHADE1)
                         .child(role_icon(Some(Role::Middle), px(14.), theme::SHADE1))
                         .child("Mid, example build"),
@@ -1109,7 +1110,7 @@ fn champ_select_scene(state: &AppState) -> AnyElement {
                     .px(px(10.))
                     .rounded(theme::RADIUS_SMALL)
                     .bg(theme::ENABLED_FILL)
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::ONLINE)
                     .child(icon(icons::CHECK, px(12.), theme::ONLINE))
@@ -1224,7 +1225,7 @@ fn camp_row(name: &'static str, time: &'static str) -> Div {
         .flex()
         .items_center()
         .h(px(26.))
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .child(div().flex_1().text_color(theme::SHADE1).child(name))
         .child(tabular(div()).font_weight(theme::SEMIBOLD).child(time))
 }
@@ -1239,7 +1240,7 @@ fn in_game_scene(settings: &Settings) -> AnyElement {
         .top(px(16.))
         .w(px(232.))
         .p(px(12.))
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .bg(theme::OVERLAY_BG)
         .border_1()
         .border_color(theme::OVERLAY_BORDER)
@@ -1304,7 +1305,7 @@ fn in_game_scene(settings: &Settings) -> AnyElement {
                             .bg(theme::OVERLAY_BG)
                             .border_1()
                             .border_color(theme::OVERLAY_BORDER)
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::MEDIUM)
                             .text_color(theme::SHADE1)
                             .child(text),
@@ -1379,7 +1380,7 @@ fn search_scene(state: &AppState, has_key: bool) -> AnyElement {
             .gap(px(10.))
             .h(px(40.))
             .px(px(14.))
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .text_color(theme::SHADE1)
             .child(
                 div()

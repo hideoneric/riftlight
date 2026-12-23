@@ -442,6 +442,7 @@ pub fn patch_label(patch: &str) -> Div {
     div()
         .px(theme::SPACE_1)
         .text_size(theme::BODY)
+        .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT_SECONDARY)
         .child(format!("Patch: {}", crate::format::display_patch(patch)))
 }
@@ -502,7 +503,7 @@ fn dropdown<V: HasFilters>(
                         .h(px(32.))
                         .px(theme::SPACE_2)
                         .rounded(px(4.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .cursor_pointer()
                         .text_color(if selected {
                             theme::TEXT
@@ -550,9 +551,19 @@ fn dropdown<V: HasFilters>(
 /// shields (under 28px) use the thinner outline of the reference's table
 /// shields.
 pub fn tier_shield(grade: TierGrade, width: f32) -> Div {
+    shield(grade, width, width >= 28.)
+}
+
+/// A small [`tier_shield`] with the thick outline of the large ones, for a
+/// shield drawn over an icon.
+pub fn tier_shield_on_icon(grade: TierGrade, width: f32) -> Div {
+    shield(grade, width, true)
+}
+
+fn shield(grade: TierGrade, width: f32, thick_outline: bool) -> Div {
     // Measured in viewBox units, where the colored shield is 36.5 wide:
     // outline width, viewBox size, and the height of the colored part.
-    let (fill, outline_path, outline, view_w, view_h, inner_h) = if width >= 28. {
+    let (fill, outline_path, outline, view_w, view_h, inner_h) = if thick_outline {
         (
             icons::TIER_SHIELD,
             icons::TIER_SHIELD_OUTLINE,

@@ -32,10 +32,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
-    Context, Deferred, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render,
-    RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, deferred, div,
-    prelude::*, px, radians, relative, svg,
+    Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, Bounds,
+    ClickEvent, Context, Deferred, DispatchPhase, Div, ElementId, Entity, HitboxBehavior, Hsla,
+    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Render, RenderOnce, Rgba, ScrollHandle, SharedString, Stateful, Styled, Svg, Transformation,
+    Window, canvas, deferred, div, fill, point, prelude::*, px, radians, relative, size, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
@@ -91,7 +92,7 @@ impl Render for Tooltip {
     }
 }
 
-/// A panel: surface fill, 1px border, 10px radius, 16px padding, children
+/// A panel: surface fill, 1px border, 16px radius, 16px padding, children
 /// stacked with 12px gaps.
 pub fn card() -> Div {
     div()
@@ -101,7 +102,7 @@ pub fn card() -> Div {
         .p(theme::SPACE_4)
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD)
 }
 
@@ -244,9 +245,173 @@ pub fn error_state(
         .child(button(id, "Retry", ButtonStyle::Ghost).on_click(on_retry))
 }
 
-/// A vertical scroll area that fills its parent. Needs a unique id.
-pub fn scroll_container(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).size_full().overflow_y_scroll()
+/// A vertical scroll area that fills its parent, with a scrollbar over its
+/// right edge while `content` is taller. Needs a unique id.
+pub fn scroll_container(id: impl Into<ElementId>, content: impl IntoElement) -> ScrollContainer {
+    ScrollContainer {
+        id: id.into(),
+        handle: None,
+        content: content.into_any_element(),
+    }
+}
+
+/// See [`scroll_container`].
+#[derive(IntoElement)]
+pub struct ScrollContainer {
+    id: ElementId,
+    handle: Option<ScrollHandle>,
+    content: AnyElement,
+}
+
+impl ScrollContainer {
+    /// Scrolls through `handle` instead of one of its own.
+    pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
+    }
+}
+
+impl RenderOnce for ScrollContainer {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = SharedString::from(format!("{}-bar", self.id));
+        let state = window.use_keyed_state(id, cx, |_, _| ScrollbarState::default());
+        let state = state.read(cx).clone();
+        let handle = self.handle.unwrap_or(state.handle);
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id(self.id)
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .child(self.content),
+            )
+            .child(scrollbar(handle, state.grab))
+    }
+}
+
+/// What a [`ScrollContainer`] keeps between frames.
+#[derive(Clone, Default)]
+struct ScrollbarState {
+    handle: ScrollHandle,
+    /// While the thumb is dragged: how far below its top it was grabbed.
+    grab: Rc<Cell<Option<Pixels>>>,
+}
+
+/// Width of a scrollbar's thumb, and its distance from the right edge.
+const SCROLLBAR_WIDTH: Pixels = px(7.);
+const SCROLLBAR_INSET: Pixels = px(2.);
+/// Space for the arrow above and below the thumb's track.
+const SCROLLBAR_ARROW: Pixels = px(11.);
+/// Shortest thumb, so it stays easy to grab on long pages.
+const SCROLLBAR_MIN_THUMB: Pixels = px(32.);
+
+/// Top (from the track's top) and height of a scrollbar's thumb, or `None`
+/// when everything fits. `view` is the visible height, `hidden` how much
+/// taller the content is, `scrolled` how far down it is.
+fn scrollbar_thumb(
+    track: Pixels,
+    view: Pixels,
+    hidden: Pixels,
+    scrolled: Pixels,
+) -> Option<(Pixels, Pixels)> {
+    if hidden < px(1.) || track <= SCROLLBAR_MIN_THUMB {
+        return None;
+    }
+    let height = (track * (view / (view + hidden))).max(SCROLLBAR_MIN_THUMB);
+    let top = (track - height) * (scrolled / hidden).clamp(0., 1.);
+    Some((top, height))
+}
+
+/// The bar of a [`ScrollContainer`]: a draggable thumb between two small
+/// arrows. It reads `handle` while painting, after the scroll area's own
+/// layout, so it is never a frame behind.
+fn scrollbar(handle: ScrollHandle, grab: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll),
+        move |bounds, hitbox, window, _| {
+            let track = bounds.size.height - SCROLLBAR_ARROW * 2.;
+            let (view, hidden) = (handle.bounds().size.height, handle.max_offset().height);
+            let Some((thumb_top, thumb_height)) =
+                scrollbar_thumb(track, view, hidden, -handle.offset().y)
+            else {
+                return;
+            };
+            let track_top = bounds.top() + SCROLLBAR_ARROW;
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(bounds.left(), track_top + thumb_top),
+                    size(SCROLLBAR_WIDTH, thumb_height),
+                ),
+                theme::MENU_HOVER,
+            ));
+            // The arrows: rows of 1, 3 and 5 pixels.
+            let center = bounds.left() + SCROLLBAR_WIDTH / 2.;
+            for row in 0..3 {
+                let width = px(1. + 2. * row as f32);
+                let row = px(row as f32);
+                for y in [bounds.top() + px(5.) + row, bounds.bottom() - px(6.) - row] {
+                    window.paint_quad(fill(
+                        Bounds::new(point(center - width / 2., y), size(width, px(1.))),
+                        theme::MENU_HOVER,
+                    ));
+                }
+            }
+
+            // Moves the thumb's top to `top` below the track's top.
+            let scroll_to = {
+                let handle = handle.clone();
+                move |top: Pixels, window: &mut Window| {
+                    let part = (top / (track - thumb_height)).clamp(0., 1.);
+                    handle.set_offset(point(handle.offset().x, -hidden * part));
+                    window.refresh();
+                }
+            };
+            window.on_mouse_event({
+                let (grab, scroll_to) = (grab.clone(), scroll_to.clone());
+                move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || event.button != MouseButton::Left
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    let y = event.position.y - track_top;
+                    if y >= thumb_top && y <= thumb_top + thumb_height {
+                        grab.set(Some(y - thumb_top));
+                    } else {
+                        // A click beside the thumb brings it to the pointer.
+                        grab.set(Some(thumb_height / 2.));
+                        scroll_to(y - thumb_height / 2., window);
+                    }
+                    cx.stop_propagation();
+                }
+            });
+            window.on_mouse_event({
+                let grab = grab.clone();
+                move |event: &MouseMoveEvent, phase, window, cx| {
+                    let Some(grabbed) = grab.get().filter(|_| phase == DispatchPhase::Capture)
+                    else {
+                        return;
+                    };
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        scroll_to(event.position.y - track_top - grabbed, window);
+                        cx.stop_propagation();
+                    } else {
+                        grab.set(None);
+                    }
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| grab.set(None));
+        },
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .right_0()
+    .w(SCROLLBAR_WIDTH + SCROLLBAR_INSET)
 }
 
 /// A 1px horizontal divider in the border color.
@@ -413,6 +578,7 @@ impl RenderOnce for PageHeader {
                 d.child(
                     div()
                         .text_size(theme::BODY)
+                        .font_weight(theme::MEDIUM)
                         .text_color(theme::TEXT_SECONDARY)
                         .child(t),
                 )
@@ -504,7 +670,7 @@ pub fn stat_strip(cells: impl IntoIterator<Item = AnyElement>) -> Div {
         .h(theme::STAT_STRIP_HEIGHT)
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD);
     for (i, cell) in cells.into_iter().enumerate() {
         if i > 0 {
@@ -527,7 +693,7 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .text_color(theme::STATS_LABEL)
                 .child(label.into()),
         )
@@ -580,11 +746,11 @@ pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
 pub fn dashed_bar(fraction: f32, color: Rgba) -> Div {
     let lit = (fraction.clamp(0., 1.) * 6.).round() as usize;
     div().flex().gap(px(2.)).children((0..6).map(|i| {
-        div()
-            .w(px(6.))
-            .h(px(2.))
-            .rounded(px(1.))
-            .bg(if i < lit { color } else { theme::SHADE5 })
+        div().w(px(6.)).h(px(2.)).rounded(px(1.)).bg(if i < lit {
+            color
+        } else {
+            theme::DASH_TRACK
+        })
     }))
 }
 
@@ -651,8 +817,8 @@ fn table_cell(column: &TableColumn) -> Div {
 /// Click handler of a sortable table header; gets the column index.
 pub type SortHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A 34px table header row in `micro` text on the raised fill. `sorted`
-/// marks the sorted column (primary text and a caret; `true` = descending).
+/// A 34px table header row in 11px labels, on the card's fill with a line
+/// under it. `sorted` marks the sorted column (primary text and a caret; `true` = descending).
 /// With `on_sort`, every header is clickable.
 pub fn table_header(
     id: impl Into<SharedString>,
@@ -664,11 +830,12 @@ pub fn table_header(
     div()
         .flex()
         .h(theme::TABLE_HEADER_HEIGHT)
-        .bg(theme::RAISED)
-        .rounded_t(theme::RADIUS_SMALL)
+        .border_b_1()
+        .border_color(theme::STATS_BORDER)
         .children(columns.iter().enumerate().map(|(i, column)| {
             let sort = sorted.filter(|(c, _)| *c == i).map(|(_, desc)| desc);
             let label = micro_text(column.label.clone())
+                .text_size(theme::CAPTION)
                 .when(sort.is_some(), |d| d.text_color(theme::TEXT));
             let caret = sort.map(|desc| {
                 icon(icons::CARET_DOWN, px(16.), theme::TEXT).when(!desc, |s| {
@@ -694,10 +861,24 @@ pub fn table_header(
         }))
 }
 
-/// A 59px table body row with a 1px bottom divider and a hover fill. Pass
-/// one cell element per column, in order.
+/// The card around a [`table_header`] and its [`table_row`]s.
+pub fn table_card() -> Div {
+    card()
+        .p_0()
+        .gap_0()
+        .overflow_hidden()
+        .bg(theme::STATS_CARD)
+        .border_color(theme::STATS_BORDER)
+}
+
+/// The 59px table body row number `index`, with a 1px bottom divider and a
+/// hover fill; every other row is darker. The `last` row has no divider and
+/// follows the round corners of [`table_card`]. Pass one cell element per
+/// column, in order.
 pub fn table_row(
     id: impl Into<ElementId>,
+    index: usize,
+    last: bool,
     columns: &[TableColumn],
     cells: impl IntoIterator<Item = AnyElement>,
 ) -> Stateful<Div> {
@@ -705,8 +886,14 @@ pub fn table_row(
         .id(id)
         .flex()
         .h(theme::TABLE_ROW_HEIGHT)
-        .border_b_1()
-        .border_color(theme::BORDER)
+        .map(|d| {
+            if last {
+                d.rounded_b(theme::RADIUS_CARD)
+            } else {
+                d.border_b_1().border_color(theme::STATS_BORDER)
+            }
+        })
+        .when(index % 2 == 1, |d| d.bg(theme::STATS_ROW_ALT))
         .hover(|s| s.bg(theme::SHADE6))
         .children(
             columns
@@ -828,7 +1015,7 @@ pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .bg(theme::mix(theme::SURFACE, colors.fill, 0.25))
         .border_2()
         .border_color(colors.fill)
@@ -908,14 +1095,26 @@ fn image_or_placeholder(
     let placeholder =
         move |label: String| fade_in_late("image-placeholder", placeholder(label, size, radius));
     match path {
-        Some(path) => sized_img(path)
-            .size(size)
-            .flex_none()
-            .rounded(radius)
-            .with_fallback(move || placeholder(label.clone()).into_any_element())
-            .into_any_element(),
+        Some(path) => {
+            let portrait = is_champion_square(&path);
+            let image = sized_img(path);
+            let image = if portrait { image.crop_edges() } else { image };
+            image
+                .size(size)
+                .flex_none()
+                .rounded(radius)
+                .with_fallback(move || placeholder(label.clone()).into_any_element())
+                .into_any_element()
+        }
         None => placeholder(label).into_any_element(),
     }
+}
+
+/// True for a champion square from Data Dragon (the image cache's
+/// `champion` folder), whose black border is cut off. Profile icons, which
+/// [`avatar`] also draws, have none.
+fn is_champion_square(path: &std::path::Path) -> bool {
+    path.parent().and_then(|p| p.file_name()) == Some("champion".as_ref())
 }
 
 /// Champion portrait (rounded square). `path` from
@@ -1038,7 +1237,7 @@ pub fn button(
         .h(theme::CONTROL_HEIGHT)
         .px(theme::SPACE_4)
         .rounded(theme::RADIUS_SMALL)
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::SEMIBOLD)
         .cursor_pointer()
         .child(label.into());
@@ -1126,7 +1325,7 @@ pub fn segmented(
         let on_select = on_select.clone();
         segment(ElementId::named_usize(id.clone(), i), i, i == selected)
             .px(theme::SPACE_4)
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .font_weight(theme::SEMIBOLD)
             .on_click(move |_, window, cx| on_select(i, window, cx))
             .child(label.into())
@@ -1231,7 +1430,8 @@ pub fn dropdown_button(
         .border_1()
         .border_color(theme::BORDER)
         .rounded(theme::RADIUS_SMALL)
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
+        .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
         .cursor_pointer()
         .hover(|s| s.bg(theme::SHADE5))

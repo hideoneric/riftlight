@@ -304,7 +304,7 @@ impl SettingsPage {
             .border_1()
             .border_color(if open { theme::SHADE4 } else { theme::SHADE5 })
             .bg(theme::SHADE9)
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .font_weight(theme::MEDIUM)
             .text_color(theme::TEXT)
             .cursor_pointer()
@@ -341,7 +341,7 @@ impl SettingsPage {
                     .h(px(32.))
                     .px(theme::SPACE_2)
                     .rounded(px(4.))
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .cursor_pointer()
                     .text_color(if is_selected {
                         theme::TEXT
@@ -493,21 +493,24 @@ fn saved_key(settings: &Settings) -> String {
         .unwrap_or_default()
 }
 
-/// A rounded `shade8` card of rows separated by 1px lines.
+/// A rounded `shade8` card of rows separated by 1px lines. The outer rows
+/// bring the card's radius, which does not clip their fill.
 pub(crate) fn group(rows: Vec<Div>) -> Div {
+    let last = rows.len().saturating_sub(1);
+    let radius = theme::RADIUS_CARD - px(1.);
     div()
         .flex()
         .flex_col()
         .rounded(theme::RADIUS_CARD)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .bg(theme::SHADE8)
         .overflow_hidden()
-        .children(
-            rows.into_iter()
-                .enumerate()
-                .map(|(i, r)| r.when(i > 0, |r| r.border_t_1().border_color(theme::SHADE6))),
-        )
+        .children(rows.into_iter().enumerate().map(|(i, r)| {
+            r.when(i > 0, |r| r.border_t_1().border_color(theme::SHADE6))
+                .when(i == 0, |r| r.rounded_t(radius))
+                .when(i == last, |r| r.rounded_b(radius))
+        }))
 }
 
 /// A group with a section title above it.
@@ -570,7 +573,8 @@ fn row_text(title: impl Into<SharedString>, description: impl Into<SharedString>
         )
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
+                .font_weight(theme::MEDIUM)
                 .line_height(px(18.))
                 .text_color(theme::SHADE2)
                 .child(description.into()),

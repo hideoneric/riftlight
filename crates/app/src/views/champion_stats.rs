@@ -302,6 +302,10 @@ impl ChampionStatsPage {
                         } else {
                             theme::STATS_ROW_ALT
                         })
+                        // The card's radius does not clip the row's fill.
+                        .when(i + 1 == lines.len(), |d| {
+                            d.rounded_b(theme::RADIUS_CARD - px(1.))
+                        })
                         .border_t_1()
                         .border_color(theme::STATS_BORDER)
                         .cursor_pointer()

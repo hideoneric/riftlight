@@ -788,7 +788,7 @@ impl Render for TextInput {
                     })
                     .text_color(theme::TEXT)
             })
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .line_height(px(20.))
             .gap(theme::SPACE_2)
             .child(

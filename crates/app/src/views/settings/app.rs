@@ -241,7 +241,7 @@ impl SettingsPage {
                     div()
                         .flex()
                         .gap(px(12.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .child(
                             div()
                                 .w(px(150.))
@@ -356,6 +356,7 @@ pub(crate) fn league_tile(state: &AppState, width: f32, height: f32) -> Div {
                     .left_0()
                     .w(px(width))
                     .h(px(height))
+                    .rounded(theme::RADIUS_SMALL)
                     .object_fit(ObjectFit::Cover),
             ),
             None => d.child(
@@ -382,6 +383,7 @@ pub(crate) fn league_tile(state: &AppState, width: f32, height: f32) -> Div {
                 .left_0()
                 .w_full()
                 .h(px(height * 0.45))
+                .rounded_b(theme::RADIUS_SMALL)
                 .bg(gpui::linear_gradient(
                     180.,
                     gpui::linear_color_stop(theme::alpha(theme::SHADE10, 0.), 0.),
@@ -412,11 +414,12 @@ fn games_card(state: &AppState) -> Div {
         .py(px(14.))
         .rounded(theme::RADIUS_CARD)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .bg(theme::SHADE8)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::SHADE1)
                 .child("Riftlight supports League of Legends. It starts working when the League client opens."),
         )

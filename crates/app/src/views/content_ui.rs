@@ -63,6 +63,7 @@ pub fn header(
                 .child(
                     div()
                         .text_size(theme::BODY)
+                        .font_weight(theme::MEDIUM)
                         .line_height(px(20.))
                         .text_color(theme::TEXT_LABEL)
                         .child(description.into()),

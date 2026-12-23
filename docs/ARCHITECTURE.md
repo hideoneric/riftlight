@@ -859,8 +859,8 @@ icons. Font: Inter (fall back to the system UI font).
 | `shade4` | `#53575F` | Strong borders, scrollbars |
 | `shade5` | `#2E3138` | Hover, selected rows, input borders |
 | `shade6` | `#1D1F26` | Raised cards, inputs, table headers |
-| `shade7` | `#16181D` | Cards and panels |
-| `shade8` | `#15181E` | Sidebar background |
+| `shade7` | `#16181D` | Wells inside cards |
+| `shade8` | `#15181E` | Cards, panels, sidebar |
 | `shade9` | `#0E1015` | Window background |
 | `shade10` | `#07090E` | Deepest wells, overlay background |
 | `nav_bar` | `#101318` | Top bar |

@@ -192,6 +192,7 @@ fn section_title(
         .child(
             div()
                 .text_size(theme::BODY)
+                .font_weight(theme::MEDIUM)
                 .line_height(px(18.))
                 .text_color(theme::TEXT_LABEL)
                 .child(text.into()),
@@ -493,7 +494,7 @@ impl AugmentsPage {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(theme::RADIUS_CARD)
+                    .rounded(theme::RADIUS_INNER)
                     .border_1()
                     .border_color(if active { theme::SHADE4 } else { theme::SHADE6 })
                     .bg(if active { theme::SHADE5 } else { theme::SHADE7 })

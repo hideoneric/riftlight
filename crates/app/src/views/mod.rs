@@ -128,6 +128,7 @@
 
 pub mod articles;
 pub mod augments;
+pub mod backdrop;
 pub mod build_widget;
 pub mod champ_select;
 pub mod champion;

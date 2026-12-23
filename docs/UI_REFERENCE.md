@@ -37,7 +37,8 @@ with weight and size doing all the hierarchy work. Riftlight uses these steps:
 | `heading` | 17px semibold | Match result word, card titles in match detail |
 | `section` | 16px semibold | Card titles ("Runes", "Champion Performance"), table titles |
 | `tab` | 15px medium | Tabs and sub-nav links |
-| `body` | 14px regular or semibold | Names, cell values, dropdown labels |
+| `body` | 14px regular to semibold | Names, cell values, descriptions |
+| `label` | 13px semibold or medium | Dropdown and button labels, settings descriptions, dense rows |
 | `meta` | 13px regular | Queue, duration, time ago, CS totals, secondary lines |
 | `caption` | 12px regular | Stat strip labels, small champion names |
 | `micro` | 11px semibold, uppercase, +0.04em tracking | Table headers, "GAMES" counts, "LAST WEEK" |
@@ -54,12 +55,18 @@ Two text treatments recur everywhere:
 
 - Spacing steps: 4, 8, 12, 16, 24px. Cards sit 16 to 17px apart. Inner card
   padding is 16px (12px in dense tables, 20px in prose cards).
-- Card radius is 10px. Chips, pills, inputs and segmented buttons use 6px.
+- Card radius is 16px. List panels inside a card and large portraits use
+  10px. Chips, pills, inputs and segmented buttons use 6px.
   Champion portraits in lists use 6px; portraits in profile headers and team
   tables are circles.
-- Borders are 1px in the border token. Cards have a surface fill and a 1px
-  border, no shadow.
-- Table rows are separated by a 1px divider, not zebra striping.
+- Borders are 1px in the border token. Cards have a `shade8` fill and a
+  faint 1px `card_border` border, no shadow. Images and fills in a corner of
+  a card follow its radius.
+- Table rows are separated by a 1px divider and alternate two fills.
+- Champion portraits lose the soft black edge of Riot's square images
+  (`SizedImg::crop_edges`).
+- Scroll areas have a 7px `shade4` scrollbar at the right edge that can be
+  dragged (`components::scroll_container`).
 - Density is high: a 1000px tall window shows 8 to 10 table rows or 5 to 6
   match cards at once.
 
@@ -114,9 +121,14 @@ window
     overlay switch 24px, then the profile switcher (20px avatar, name 14
               medium, 20px up-down chevron), 8px gap
     entries   14px text, 12px side padding (about 24px between labels);
-              the current page is semibold with a 20x2 accent bar
+              the current page is semibold with a 24x3 accent bar on the
+              nav row's bottom line and a soft glow above it
   page        scrolls, 1056px column centered
 ```
+
+Pages about a champion, a player, a game or an article show a blurred, dim
+copy of their art behind the top 480px (`views/backdrop.rs`). Tables, tier
+lists and the article list stay flat.
 
 Menus open 36px below the entry: `menu_surface`, 1px `shade6` border,
 radius 8, 4px padding, 33px rows of 13px medium `shade1` text (current page
@@ -217,7 +229,9 @@ portrait 48, WR (colored), W-L, KDA (accent from 5.0) and the LP change.
 Title "{name} LP History", the subtitle "LP recorded by Riftlight over the
 last N games", and a queue menu (138px: Ranked Solo, Ranked Flex). The chart
 card is 310px tall: division labels ("G1", "S3", "M 200") in a column on the
-left, one dot per snapshot joined per tier run, MM/DD labels under it.
+left, one dot per snapshot joined per tier run, MM/DD labels under it. A
+dashed line with "Season <year> Start" marks where the season's record
+starts again. Riot's Summoner's Rift landscape lies dim behind the card.
 Without snapshots the card explains how Riftlight records LP.
 
 ## Match history row (match card)
@@ -310,9 +324,12 @@ column, gap 16
                 Probability, bans at the right
 ```
 
-Arena and ARAM Mayhem replace the analysis card with a 290px hero card
+Arena and ARAM Mayhem replace the analysis card with a 500px hero card
 (queue, result, MVP, duration; a big number: Max Health in Arena, Damage in
 ARAM Mayhem; five stats; augments; items) and have only Overview and Stats.
+The hero card has a `shade9` fill, a 4px border and the champion's centered
+splash art, faded on all sides. The analysis card shows the splash art dim
+in its top right corner.
 Arena has no bans.
 
 States: no match selected (a card with "Go to profile"), the player is not
@@ -322,9 +339,11 @@ skeletons while the timeline loads.
 ### Score card
 
 "ESTIMATED SCORE" with an INFO tooltip that says the numbers are estimates.
-A 126px gauge with a 270-degree arc and the score inside, the rating word
-(Poor, Fair, Good, Excellent), then three bars: label and value with a
-fill against the benchmark average (green at or above, red below). Farming
+A 124x88 gauge with a 230-degree arc, a gap at 50 and the score inside
+(36px), the rating word (Poor, Fair, Good, Excellent), then three bars:
+label and value with a fill against the benchmark average. Scores from 50 are
+`online` green, with a glow and a spark at the end of the arc; lower ones
+are gray, with ticks between the score and 50. Farming
 shows CS Gained Lane, Mid and Late. Combat shows Damage Dealt, Damage Dealt
 / Death and Ability Uses, or Kill Participation with an average marker when
 ability uses are unknown. A Combat / Farming switch at the bottom; the
@@ -376,9 +395,11 @@ player's other values are yellow and their KDA is bold white. Labels use
   "Placed a trinket".
 - Graphs: sub-tabs Damage Dealt, Damage Taken, CS, Gold, Level, Team Gold
   Lead. Every player's line, others faded in blue or red, the page player in
-  yellow 2px, a 14px portrait at the end of each line, a 352px plot,
-  legends with totals. Team Gold Lead is a bar chart around a
-  zero line. LCU timelines have no per-frame damage; the damage graphs say so.
+  yellow 2px, a 352px plot, legends with totals. A column of 22px portraits
+  with a border in the team color (yellow for the page player) stands right
+  of the plot; a short connector joins each to its line. Team Gold Lead is a
+  bar chart around a zero line: 3px rounded caps over a fading fill, a grid
+  line every 22px. LCU timelines have no per-frame damage; the damage graphs say so.
 - Win Probability: one bar per minute above or below 50%, an "Estimate"
   note with a tooltip, and the highest and lowest values ("+98%", "34%").
 
@@ -397,8 +418,9 @@ premium rows too: builds against the matchup, one-trick and pro builds.
 
 ```
 column, gap 12
-  ARAM only: "Teammates (Click to trade)" | "Bench Champions (Click to swap)", 30px portraits
-  panel card: SHADE8 fill, 10px radius, 12px padding
+  ARAM only: "Teammates (Click to trade)" | "Bench Champions (Click to swap)", 48px slots
+  panel card: SHADE8 fill, card radius, 12px padding; behind it dim art: the
+             map (Suggestions) or the picked champion's splash (Builds)
     header 36px
       left: [Suggestions | Builds] tabs, 16px icon + label, selected tab raised
       right: "Focus Riftlight" (caption, 20x12 green switch), champion chip
@@ -457,7 +479,7 @@ once the team has data; three empty slots before that.
 
 **Player cards** (about 206 x 352): 2px border in a dark mix of the rank
 color (SHADE6 when unranked) with a 2px SHADE10 ring inside it, champion
-loading art faded into SHADE8. The local player gets the logo mark before
+loading art at 22% (14% before the lock) faded into SHADE8. The local player gets the logo mark before
 the name. From the top: rank wings over the top border, division and
 "132W - 117L" in the rank color ("Unranked" in `TEXT_HINT`, or two skeleton
 bars while the rank loads), spells (top left) and the three most played
@@ -468,12 +490,16 @@ from recent games), and a 23px damage bar at the bottom (AP, AD, true,
 labels at the left). Clicking an enemy card opens [Champion] (primary),
 [Counters], [Synergies].
 
-**ARAM and ARAM Mayhem.** The strip portraits are 48px (42px image),
-with the champion's win rate over the bottom edge. Only the Builds tab, the focus switch and the
-champion chip. While the client offers a choice, the panel shows "Pick a
-Champion" (`title`) with one 270 x 325 art card per champion (name over
-"41% WR", red under 50%, cyan from 50%) and "Focus Riftlight in Champ
-Select" under them.
+**ARAM and ARAM Mayhem.** The strip slots are 48px (42px image) with a 2px
+frame in the champion's tier color (yellow for the player) and a 15px tier
+shield over the bottom edge. A small switch left of the bench, a shield over
+"%", shows win rates instead of tiers. Empty slots are near black with a
+helmet. The rerolls left stand at the right end of the bench label. Only the
+Builds tab, the focus switch and the champion chip. While the client offers a
+choice, the panel shows "Pick a Champion" (22px) with one 260 x 321 card per
+champion: centered splash art under a dark tint, name over "41% WR", red
+under 50%, cyan from 50%, and a 2px frame in that color 4px outside the art.
+"Focus Riftlight in Champ Select" is under them.
 
 **Arena.** Suggestions: "Your Favorite Arena Picks (Click to Pick)" with 12
 slots, then three columns: "Crowd Favorites" and "Best Arena Champions",
@@ -680,7 +706,7 @@ Segments below 8% show only the number.
 
 - Tab row above it (two tabs) with a "Min pick rate" label and switch at the
   right.
-- Header row 34px, `micro` secondary. Columns: ITEM (flex, ~330px), WRI (with
+- Header row 34px, 11px labels, no fill, a line below. Columns: ITEM (flex, ~330px), WRI (with
   an info icon), PRE-BUY WR, WIN RATE, PICK RATE (sorted column, primary text
   plus a caret), PURCHASES. All numeric columns centered, ~150px each.
 - Rows 59px. The ITEM cell is a 32px icon and name (`body` semibold) on top of
@@ -693,15 +719,16 @@ Segments below 8% show only the number.
 ### Prose cards
 
 Build guide: title in `title` regular, paragraphs in `body` secondary with
-underlined links to other tabs. Insights card: three groups, each a colored
-label (`section` regular: cool accent for insights, win for strengths, loss for
-weaknesses) and a bulleted list in `body` primary with 20px ability icons
-inline in the text. Riftlight generates its own text for these.
+underlined links to other tabs. Insights card (24px padding): three groups,
+each a colored 16px label (cool accent for insights, win for strengths, loss
+for weaknesses) and a list in 16px primary text with ring bullets. Ability
+icons are 24px, inline in the text, with the key letter over the top right
+corner. Riftlight generates its own text for these.
 
 ### Similar champions
 
-A card with a `section` title and a row of six equal tiles: portrait, name,
-WR. Clicking opens that champion's build in the same role.
+A card with a title, a subtitle, a full-width divider and a row of six equal
+tiles, 21px padding above and below: 62px portrait and 14px name. Clicking opens that champion's build in the same role.
 
 ### Interaction flow
 
@@ -725,7 +752,7 @@ card, or the error with Retry.
   build card, damage breakdown (AD, AP, True segments sized by share), the
   Item Performance / Item Builder sub tabs with the "Min pick rate" switch
   (hides items under 1%), Key Insights (ability icons inline) and Similar
-  Champions (six 48px tiles).
+  Champions (six tiles).
 - Build card list: a full-height column on `BUILD_LIST_BG` (#1A1D24, no
   border) with rows edge to edge. On top, three equal 84x32 pills (Best /
   Win Rate / Common) in a 260x40 `shade8` frame; then 14px group labels,
@@ -744,25 +771,29 @@ card, or the error with Retry.
   without runes (items wide, spells on the right), then similar champions.
 - Arena: 7-cell strip (Tier, Patch, Avg. Place, 1st Place, Top 4, Pick Rate,
   Appearances), Prismatics and Common Items side by side, Starting & Boots
-  and Skill Order (the level grid only), then Augments; 54px cells (76px
-  pitch) with a 20px tier shield and "x% PR". The two columns are 40px
+  and Skill Order (the level grid only), then Augments; 56px cells (76px
+  pitch): a 1px frame in the tier color, a 3px dark gap, the icon, a 17px
+  tier shield over the bottom edge and "x% PR". The two columns are 40px
   apart.
 - Classic: parchment card (`classic_*` tokens): build tabs, item boxes,
-  runes with totals, three mastery trees (`mastery_*` gradients, chosen
-  masteries outlined with rank/max), the navy skill table; then ability
-  cards.
+  runes (46px rows with Riot's rune icon) with totals, three mastery trees
+  over the client's painted panel (the `mastery_*` gradients until it is on
+  disk), the navy skill table; then ability cards with 56px icons. Mastery
+  icons are 48px in a frame with metal corners: gold at the highest rank,
+  green below it, gray when not taken. A bar joins a mastery to the one it
+  needs.
 - Pro Builds: role group, summary row (18px values, 28px icons, skill keys
   as 28px tinted tiles), 80px game rows 4px apart: 4x56 result bar (red
   loss, lime win) on a matching tint, 48px framed player picture with the
-  region tag, 32px champion portraits, 34px keystone, 26px spells and seven
+  region tag, 32px round champion portraits, 34px keystone, 26px spells and seven
   28px items.
 - One Tricks: role group and region, sortable table with micro bars.
 - Counters: role, rank, region, "Laning Only" switch, patch; two tables
   side by side sorted by percentage points; a row opens that champion.
 - Synergies: search, role group, "with" ally role group, rank, region;
   table RANK, CHAMPION, TIER, WIN RATE, WIN RATE DELTA, GAMES.
-- Abilities: P/Q/W/E/R row of 32px icons with the key letter left of each
-  (selected one outlined), then the name with key (18px bold), Cooldown,
+- Abilities: P/Q/W/E/R row of 40px icons with the key letter in a 20px tab
+  in the top left corner (blue tab and outline on the selected one), then the name with key (18px bold), Cooldown,
   Cost, Range in blue and the description. No video, so the card is 420px
   tall instead of about 690px.
 
@@ -827,7 +858,7 @@ column, 1056px wide
 ### Table
 
 - Card: background `STATS_CARD`, 1px border and row dividers `STATS_BORDER`,
-  radius 10. Rows alternate `STATS_CARD` and `STATS_ROW_ALT`.
+  card radius. Rows alternate `STATS_CARD` and `STATS_ROW_ALT`.
 - Header 35px plus divider, labels `caption` semibold uppercase in
   `STATS_LABEL`. Clicking a numeric header sorts by it (best first, again
   for worst first); the sorted header has a small chevron.
@@ -1233,11 +1264,12 @@ tokens, and adds the few extra tokens the layouts need.
 | --- | --- | --- |
 | Window background | `shade9` | `#0E1015` |
 | Deepest well (overlay base, empty item slots) | `shade10` | `#07090E` |
-| Sidebar | `shade8` | `#15181E` |
+| Cards, panels, sidebar | `shade8` | `#15181E` |
+| Card border | `card_border` | `#1C1F25` |
 | Top bar | `nav_bar` | `#101318` |
-| Cards, panels, table bodies | `shade7` | `#16181D` |
+| Wells inside cards | `shade7` | `#16181D` |
 | Inputs, dropdowns, chips, table headers, skill grid cells | `shade6` | `#1D1F26` |
-| Row hover, selected segment, card borders, row dividers | `shade5` | `#2E3138` |
+| Row hover, selected segment, input borders | `shade5` | `#2E3138` |
 | Scrollbars, strong outlines | `shade4` | `#53575F` |
 | Primary text | `shade0` | `#F3F4F6` |
 | Secondary text | `shade1` | `#AFB1B6` |
@@ -1366,10 +1398,11 @@ left out.
   badge "0 / 4" (16px, `ONLINE` text and border on near-black) at the bottom
   right. Unspent masteries that cannot take a point use the grey icon.
 - Runes: parchment panel. Left 166px: slot filter dropdown, light 30px
-  search, rune list (50px rows). Board 656x437 with 27 hexagon slots (marks
-  red, seals olive, glyphs blue, each with a 3px darker rim) and three 62px
-  round quintessence slots; "Clear Runes" at the bottom right. Right:
-  "Statistics", one box per stat.
+  search, rune list (50px rows). Board 656x437 with the client's painted
+  board, 27 stone hexagon slots (46x53: marks red, seals olive, glyphs blue)
+  and three glowing quintessence glyphs, all Riot's art. Until a file is on
+  disk, flat drawn shapes stand in. "Clear Runes" at the bottom right.
+  Right: "Statistics", one joined list with 44px rows.
 
 ### Augment tier lists
 
@@ -1406,7 +1439,11 @@ Fame.
   line with a link to the original, 528px hero image with 10px radius. Below,
   a 150px table of contents (level 2 headings) and a 720px body: 15px text
   with 25px lines, 19px bold headings, bullets, quotes, images, video cards
-  (open the video in the browser) and embedded build blocks.
+  and embedded build blocks. A video card shows YouTube's thumbnail with a
+  67x47 play button and opens the video in the browser. A build block has the
+  full rune page at 75%, the build patch, core items (48px), the item build
+  path and situational items (28px), and the champion's splash art at the
+  right.
 
 ## Screens and their references
 

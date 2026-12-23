@@ -554,25 +554,24 @@ impl Render for ChangelogDialog {
                             .h_full()
                             .border_r_2()
                             .border_color(theme::SHADE5)
-                            .child(
-                                scroll_container("changelog-list")
-                                    .child(div().flex().flex_col().gap(px(2.)).children(list)),
-                            ),
+                            .child(scroll_container(
+                                "changelog-list",
+                                div().flex().flex_col().gap(px(2.)).children(list),
+                            )),
                     )
                     .child(
-                        div().flex_1().min_w_0().h_full().child(
-                            scroll_container("changelog-notes").child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(60.))
-                                    .pl(px(58.))
-                                    .pr(px(60.))
-                                    .pt(px(7.))
-                                    .pb(px(24.))
-                                    .children(sections),
-                            ),
-                        ),
+                        div().flex_1().min_w_0().h_full().child(scroll_container(
+                            "changelog-notes",
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(60.))
+                                .pl(px(58.))
+                                .pr(px(60.))
+                                .pt(px(7.))
+                                .pb(px(24.))
+                                .children(sections),
+                        )),
                     ),
             )
     }

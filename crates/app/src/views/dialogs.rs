@@ -305,6 +305,7 @@ fn settings_dialog(
         // The reference keeps a scrollbar gutter at the right.
         .pr(px(26.))
         .bg(theme::SHADE8)
+        .rounded_l(theme::RADIUS_CARD - px(1.))
         .border_r_1()
         .border_color(theme::SHADE6)
         .child(
@@ -411,16 +412,18 @@ fn settings_dialog(
                 .flex_col()
                 .child(header)
                 .child(
-                    div().flex_1().min_h_0().child(
-                        crate::components::scroll_container("settings-scroll").child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(crate::components::scroll_container(
+                            "settings-scroll",
                             div()
                                 .p(px(33.))
                                 // Demo only: RIFTLIGHT_DEMO_SCROLL shows the
                                 // dialog scrolled down.
                                 .mt(crate::demo::profile::scroll_margin())
                                 .child(pages.settings()),
-                        ),
-                    ),
+                        )),
                 ),
         )
         .into_any_element()
@@ -532,7 +535,7 @@ fn search_dialog(
                     )
                     .child(
                         div()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::SEMIBOLD)
                             .child(SharedString::from(query.clone())),
                     )
@@ -658,7 +661,7 @@ fn champion_result(
         .child(
             div()
                 .flex_1()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::SEMIBOLD)
                 .child(SharedString::from(name)),
         );
@@ -674,7 +677,7 @@ fn champion_result(
                 .items_center()
                 .rounded(px(3.))
                 .bg(theme::SHADE5)
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .text_color(theme::SHADE1)
                 .hover(|c| c.bg(theme::SHADE4).text_color(theme::TEXT))
                 .on_click(move |_, _, cx| {

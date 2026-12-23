@@ -32,11 +32,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AnyView, App, Context, Decorations, Element, ElementId, Entity, FocusHandle,
-    GlobalElementId, ImageCache, ImageCacheError, InspectorElementId, IntoElement, KeyBinding,
-    LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
-    RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window, WindowControlArea,
-    actions, deferred, div, image_cache, linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, AnyView, App, BoxShadow, Context, Decorations, Element, ElementId, Entity,
+    FocusHandle, GlobalElementId, ImageCache, ImageCacheError, InspectorElementId, IntoElement,
+    KeyBinding, LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage,
+    Resource, RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window,
+    WindowControlArea, actions, deferred, div, image_cache, point, prelude::*, px,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -48,6 +48,7 @@ use crate::components::{
 use crate::overlay;
 use crate::state::{AppState, LiveUpdated};
 use crate::theme;
+use crate::views::backdrop::backdrop;
 use crate::views::{
     AugmentsTab, ClassicTab, GameMode, Modal, Page, Pages, ProfileTab, SettingsTab, StatsTab,
     dialogs,
@@ -487,7 +488,7 @@ impl AppView {
             .child(icon(icons::USER, px(18.), theme::alpha(theme::SHADE2, 0.9)))
             .child(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::SHADE2)
                     .child(SharedString::from(
@@ -776,6 +777,8 @@ impl AppView {
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| this.go(target, cx)))
+                // First, so it paints behind the label.
+                .when(current, |item| item.child(nav_glow()))
                 .child(
                     div()
                         .text_size(theme::NAV)
@@ -803,12 +806,18 @@ impl AppView {
                     item.child(
                         div()
                             .absolute()
-                            .bottom(px(6.))
+                            .bottom_0()
                             .left_0()
                             .right_0()
                             .flex()
                             .justify_center()
-                            .child(div().w(px(20.)).h(px(2.)).rounded(px(1.)).bg(theme::ACCENT)),
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(3.))
+                                    .rounded_t(px(3.))
+                                    .bg(theme::ACCENT),
+                            ),
                     )
                 });
             if has_menu && open == Some(index) {
@@ -851,7 +860,7 @@ impl AppView {
                     .pr(px(48.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(if selected {
                         theme::SEMIBOLD
                     } else {
@@ -1114,6 +1123,30 @@ fn update_button(
         .child(tabular(div().child(label)))
 }
 
+/// The soft light behind the selected nav entry, rising from the nav
+/// border. gpui has no radial gradient, so it is the shadow of a small box.
+fn nav_glow() -> impl IntoElement {
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .flex()
+        .items_end()
+        .justify_center()
+        .child(
+            div()
+                .w(px(50.))
+                .h(px(6.))
+                .rounded(px(3.))
+                .shadow(vec![BoxShadow {
+                    color: theme::alpha(theme::ACCENT, 0.3).into(),
+                    offset: point(px(0.), px(4.)),
+                    blur_radius: px(26.),
+                    spread_radius: px(4.),
+                }]),
+        )
+}
+
 /// A 30px square icon button of the title bar.
 fn title_button(
     id: &'static str,
@@ -1182,9 +1215,9 @@ fn key_chip(text: &'static str) -> impl IntoElement {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (page, modal, show_banner) = {
+        let (backdrop, modal, show_banner) = {
             let s = self.state.read(cx);
-            (s.page, s.modal, s.shows_live_banner())
+            (backdrop(s.shown, s), s.modal, s.shows_live_banner())
         };
         // A closed dialog or a page change can drop the focused element.
         if !self.focus.contains_focused(window, cx) {
@@ -1238,17 +1271,10 @@ impl Render for AppView {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    // Profiles fade from the nav row color into the page;
-                    // other pages are flat.
-                    .when(matches!(page, Page::Profile(_)), |d| {
-                        d.bg(linear_gradient(
-                            180.,
-                            linear_color_stop(theme::SHADE8, 0.),
-                            linear_color_stop(theme::SHADE9, 0.35),
-                        ))
-                    })
+                    .children(backdrop)
                     .child(page_view),
             )
             .when(show_banner, |d| d.child(live_banner(cx)))
@@ -1474,7 +1500,8 @@ impl Render for PageHost {
         self.keep_caches(shown, prefetch, cx);
         let area = self.page_area(page, shown, waiting, prefetch, cx);
         div().relative().size_full().child(
-            scroll_container("page-scroll").track_scroll(&handle).child(
+            scroll_container(
+                "page-scroll",
                 div()
                     .flex()
                     .justify_center()
@@ -1488,7 +1515,8 @@ impl Render for PageHost {
                             .max_w(theme::PAGE_MAX_WIDTH)
                             .child(area),
                     ),
-            ),
+            )
+            .track_scroll(&handle),
         )
     }
 }
