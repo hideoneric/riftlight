@@ -68,6 +68,7 @@ crates/app/             riftlight: gpui binary
   src/game_focus.rs     hides the overlays while the game is not in front
   src/offer_reader.rs   reads the offered augments and items from the screen
   src/sized_image.rs    images decoded at the size they are drawn
+  src/window_image.rs   copies a part of the app's window for the Share button
   assets/icons/         Riftlight's own SVG icons
   assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)

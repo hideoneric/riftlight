@@ -185,15 +185,22 @@ Every page state has a loading (skeletons at final sizes), empty and error
    "VIEW FULL HISTORY" link to the LP History tab. Fewer than two snapshots
    show "No LP recorded yet.".
 2. **Queues card.** Rows 49px with 1px dividers: ARAM Mayhem, Ranked Flex,
-   ARAM, Arena. Rank in the tier color, "6W - 5L" for unranked modes, or
-   "Unranked" in hint.
-3. **Champion Performance card.** Rows 50px: portrait 40 with a role glyph,
-   name over "2.4 KDA"; WR (win color from 50%) over W-L. "Show More" after
-   four rows expands the list in place.
+   ARAM, Arena. Icons 22px, the player's rank emblem for Ranked Flex. The
+   flex rank is semibold in the tier color; "6W - 5L" and "Unranked" are in
+   hint.
+3. **Champion Performance card.** Rows 50px without gaps: portrait 40 with a
+   role glyph in its corner, name over "2.4 KDA" 17px below it; WR over W-L.
+   "Show More" after four rows expands the list in place.
 4. **Recently Played With card.** Teammates in two or more recent games,
-   same row shape; a row opens that player's profile. Hidden when there are
-   none.
-5. **ARAM Mayhem card.** The last ten ARAM Mayhem games. Hidden without any.
+   same row shape with square avatars and a WR without decimals; a row opens
+   that player's profile. Hidden when there are none.
+5. **ARAM Mayhem card.** The last ten ARAM Mayhem games: a 4px win rate bar
+   (`RATE_BAR_FROM` to `RATE_BAR_TO` on `BAR_TRACK`) and the champions at
+   23px, each with a green or red result dot. "Show More" lists the record
+   per champion over all loaded games. Hidden without any.
+6. **Arena God Challenge card.** "(6/60)", a blue bar (`CHALLENGE_BAR_FROM`
+   to `CHALLENGE_BAR_TO`) and the champions that count, 30px with a green
+   check. Only for the logged-in player, from the League client.
 
 The web version places ads and premium banners between cards. Riftlight has
 none.
@@ -201,23 +208,28 @@ none.
 ### Right column
 
 Match cards (next section) grouped into play sessions, a session header
-above each group. Clicking a card opens Match Details.
+above each group. A 1px bracket starts at the header, runs down the left
+side and curves in under the last card. The header is indented 15px and
+shows the session's champions at 29px, 7px apart, with a bold 10px record
+over their bottom edge. Clicking a card opens Match Details.
 
 ### Champion Pool tab
 
 A queue menu (130px: All Queues, Ranked Solo, Ranked Flex, Normal Draft,
 ARAM, ARAM Mayhem, Arena), then one card per role, most games first; games
-without a role form a "No Role" card at the end. The role block (266px) has
-a 52px circle with the role icon, the role name at 24px, the LP change at
-20px and "W - L" in `meta`. Then a 6-column grid of tiles 117px wide:
-portrait 48, WR (colored), W-L, KDA (accent from 5.0) and the LP change.
+without a role form a "No Role" card at the end. Cards are 16px apart with
+24px padding. The role block (266px) has a 52px bordered circle with the
+white role icon, the role name at 24px, the LP change at 22px semibold and
+"W - L" at 13px. Then a 6-column grid of tiles 117px wide: portrait 48, WR
+(colored), W-L, KDA (KDA color) and the LP change.
 
 ### LP History tab
 
 Title "{name} LP History", the subtitle "LP recorded by Riftlight over the
 last N games", and a queue menu (138px: Ranked Solo, Ranked Flex). The chart
-card is 310px tall: division labels ("G1", "S3", "M 200") in a column on the
-left, one dot per snapshot joined per tier run, MM/DD labels under it.
+is 310px tall: division labels ("G1", "S3", "M 200") in a column on the
+left, a dashed grid, one dot per snapshot in its tier's color joined by a
+dotted line, an axis with ticks and white MM/DD labels under it.
 Without snapshots the card explains how Riftlight records LP.
 
 ## Match history row (match card)
@@ -228,9 +240,9 @@ profile image.
 ### Size
 
 Web: 731px wide, 155px tall (cards with no badge row are about 140px), 10px
-radius, 9px gap between cards. The card background is the surface color with a
-diagonal tint toward the result color at low opacity, and a 1px border in the
-result color at low opacity.
+radius, 9px gap between cards. A diagonal tint of the result color starts at
+the top left and is gone at the right. The 1px border in the result color is
+barely visible.
 
 ### Structure
 
@@ -246,7 +258,8 @@ row, padding 16, gap 16
 
 ### Elements in order
 
-1. **Champion portrait.** 52px rounded square, 2px border in the result color.
+1. **Champion portrait.** 52px rounded square, 2px border and a soft 10px
+   glow in the result color.
 2. **Line 1.** Result word ("Victory", "Defeat", or a placement like "1st" in
    Arena) in `heading` in the result color. Then, separated by 4px dots, queue
    name, duration (m:ss) and relative time, all `meta` secondary.
@@ -254,12 +267,12 @@ row, padding 16, gap 16
    - Three stat pairs, each a `body` semibold value over a `meta` secondary
      detail: "8.7 KDA" over "10 / 3 / 16", "8.7 CS/Min." over "339 CS", "489
      GPM" over the gold or CS total. Arena swaps CS/min for DPM. The KDA value
-     takes a quality color: gold token at 5.0 or higher, accent-cool at 3.0 to
-     4.9, primary text below.
+     takes its color from `theme::kda_color`, as every KDA does.
    - Summoner spells (two 22px icons stacked) next to runes (keystone 22px over
      secondary tree 18px).
-   - Items in two rows of 4 (24px icons, 2px gap); the trinket is the eighth
-     slot. Empty slots are raised-token squares.
+   - Items in two rows of 4 (24px icons, 2px gap); the trinket ends the
+     first row and the item of the role quest the second. Empty slots are
+     `EMPTY_SLOT` squares, a bit lighter than the card.
 4. **Line 3,** 12px below. Badge pills, 26px tall, 6px radius, 1px border:
    a round medal (2px ring, dark gradient inside, filled glyph at 70% of
    its size) then a `meta` semibold label ("MVP!", "First Blood",
@@ -267,8 +280,10 @@ row, padding 16, gap 16
    inline on click. Each badge has a medal color used for the ring, glyph,
    label and a 35% border: `BADGE_GOLD` (MVP, 1st, Penta Kill, stat
    badges), `BADGE_SILVER` (2nd, Triple and Quadra Kill) or `BADGE_BRONZE`
-   (3rd and lower, Double Kill). In the match details header the medal is
-   3px taller than the 34px pill and the pill starts behind its center.
+   (3rd and lower, Double Kill). The pill starts behind the center of the
+   medal, which overhangs it on the left. "+N More" takes the color of the
+   first hidden badge. In the match details header the medal is 5px taller
+   than the pill and glows, and the text is 13px.
 5. **Players.** Two columns (your team left, enemies right), 5 rows of 22px:
    champion icon 16px and the name truncated with an ellipsis at about 9
    characters, `caption` secondary. The profile owner's name is primary text.
@@ -280,10 +295,11 @@ information.
 
 ### States
 
-- **Win, loss, remake.** Tint and portrait border use win, loss, or the hint
-  token for a remake.
+- **Win, loss, remake.** Tint, result word and portrait border use `turq`,
+  `red`, or the hint token for a remake. Win rates and LP losses keep the
+  softer `win` and `loss`; LP gains are `turq`.
 - **MVP win.** The website tints an MVP win gold instead of the win color, and
-  the result word turns gold. Riftlight keeps this: gold token tint when the
+  the result word turns gold. Riftlight keeps this: `MVP` tint when the
   player is MVP of a won game.
 - **Hover.** The tint gets stronger by one step and the border becomes fully
   opaque.
@@ -306,14 +322,26 @@ column, gap 16
                 {tier} {champion} players" in the tier color, then the
                 score card (302 x 410) and the farming or combat side
   "Hide analysis" link, right-aligned
-  tabs card     tabs 56px: Overview | Stats | Timeline | Graphs | Win
-                Probability, bans at the right
+  tabs card     tabs 56px, 31px apart, no divider: Overview | Stats |
+                Timeline | Graphs | Win Probability, 24px bans at the
+                right; then the panels with a 16px radius
 ```
 
+The rank menu's closed button is `RAISED` with a border. Its list opens 4px
+below, has a 16px radius, is at most 318px tall and scrolls.
+
 Arena and ARAM Mayhem replace the analysis card with a 290px hero card
-(queue, result, MVP, duration; a big number: Max Health in Arena, Damage in
-ARAM Mayhem; five stats; augments; items) and have only Overview and Stats.
-Arena has no bans.
+(queue, result, MVP, duration; a big number in bold italic with its label
+right under it: Max Health in Arena, Damage in ARAM Mayhem; five stats with
+24px values; 42px augments; 40px items) and have only Overview and Stats.
+Arena has no bans. The augments tooltip has a 16px radius, 14px names and
+12px descriptions.
+
+A Share button at the bottom right of the hero card copies the card as an
+image to the clipboard, without the button. It reads only Riftlight's own
+window (`window_image.rs`) and is hidden on Linux, which has no such copy.
+The reference also has a gear next to it; what it opens is not known, so it
+is left out.
 
 States: no match selected (a card with "Go to profile"), the player is not
 in the game, remake, and load error with Retry. Timeline-based parts show
@@ -335,49 +363,58 @@ default is the lower score.
 A headline ("Low late game farming. You missed 1,722 gold ... 6.3%") with
 numbers in the yellow token, a legend, and a chart of your CS per minute
 (white) against the benchmark (green line over a gradient area). The weakest
-phase is a hatched window. The x axis ends on an even minute. Caption "CS at
-every minute of the game".
+phase is a faintly hatched window without a fill. The grid is dashed, axis
+labels are bold, and the legend uses 12 x 8px pills. The x axis ends on an
+even minute. Caption "CS at every minute of the game".
 
 ### Combat side
 
 A headline ("You died 7 times, 2 more than the average ... in a game this
 long."), a 268px square map sketch (lanes, river, bases) with the killer's
 portrait at the death spot, and an info box: "Most Impactful Death" or
-"Death: Solo Killed @mm:ss", the gold swing and the win probability change
-(estimate). "Death i of n" with previous and next buttons.
+"Death: Solo Killed @mm:ss", the gold swing (20px semibold `primary`) and the
+win probability change (estimate). "Death Details Breakdown" expands to the
+parts of the gold swing. "View Deaths This Game" with previous and next
+buttons (34px wide) and one progress dash per death.
 
 ### Overview tab (team table)
 
 - Team header 35px: team name in the side color, K / D / A, tower, dragon
   and baron counts with icons and tooltips, gold, damage. Arena lists teams
   by placement ("1st Place - Poro").
-- Player rows 47px: champion with a level badge, spells and runes 16px,
-  name (yellow for the page player; others open their profile), placement
-  pill ("MVP" gold), rank emblem and short rank ("G4"), six items and the
-  trinket at 22px, K / D / A over KDA, CS over KP, damage over a 70 x 4 bar
-  in the side color.
-- Arena and ARAM Mayhem rows are 60px: no spells or runes (the name sits
-  next to the portrait) and the augments as 20px circles in two rows of
-  three after the trinket.
+- Player rows 47px, all text 12px with 16px lines: champion with the level,
+  spells and runes 16px, name (yellow for the page player; others open their
+  profile), placement pill (`PLACE_MVP`, `PLACE_SECOND`, `PLACE_THIRD` or
+  `PLACE_REST`), rank emblem and short rank ("G4"), eight 24px item slots 2px
+  apart (six items, the trinket, the item of the role quest), K / D / A over
+  KDA, CS over KP, damage over a 70 x 4 bar in the side color.
+- Arena and ARAM Mayhem rows have no spells or runes (the name sits next to
+  the portrait) and show plain 24px augments, four per line. Rows are 42px,
+  or 59px with a second line of augments. Arena shows the rank instead of
+  the placement pill, K / D / A of the team in the middle of its header, and
+  the second place in `ARENA_SECOND`.
 
 ### Stats tab
 
 One column per player (portraits 22px), label column 190px. Groups: Combat,
-Damage Dealt, Damage Taken and Healed, Vision, Income, Objectives. A row's
-highest value is bold white, even in the page player's column. The page
-player's other values are yellow and their KDA is bold white. Labels use
-`TEXT_LABEL`, other values `TEXT_HINT`.
+Damage Dealt, Damage Taken and Healed, Vision, Income, Objectives. Each group
+is a bordered panel with a 16px radius and a 30px header band, 7px apart. A
+row's highest value is bold white, even in the page player's column. The page
+player's other values are yellow, the KDA too. Labels use `TEXT_LABEL`, other
+values `SHADE4`.
 
 ### Timeline, Graphs, Win Probability tabs
 
 - Timeline: the player's kills, deaths, assists, wards, buildings and
-  monsters by time on a dot line, in a scroll area. Entries 18px apart,
-  22px faces, verbs like "Killed" in hint gray, the ward's item icon after
-  "Placed a trinket".
+  monsters by time, in a bordered scroll area that fades out at the bottom.
+  Under each dot runs a 2px line in the event's color. 24px faces, 14px
+  text, verbs like "Killed" in hint gray, the ward's item icon after "Placed
+  a trinket".
 - Graphs: sub-tabs Damage Dealt, Damage Taken, CS, Gold, Level, Team Gold
-  Lead. Every player's line, others faded in blue or red, the page player in
-  yellow 2px, a 14px portrait at the end of each line, a 352px plot,
-  legends with totals. Team Gold Lead is a bar chart around a
+  Lead. Every player's line, others strongly faded in blue or red, the page
+  player in yellow 2px, a 14px portrait at the end of each line, a 352px plot
+  with a 2px grid and 12px semibold labels ("25k"), legends with totals in
+  filled 32px rows. Team Gold Lead is a bar chart around a
   zero line. LCU timelines have no per-frame damage; the damage graphs say so.
 - Win Probability: one bar per minute above or below 50%, an "Estimate"
   note with a tooltip, and the highest and lowest values ("+98%", "34%").
@@ -398,48 +435,55 @@ premium rows too: builds against the matchup, one-trick and pro builds.
 ```
 column, gap 12
   ARAM only: "Teammates (Click to trade)" | "Bench Champions (Click to swap)", 30px portraits
-  panel card: SHADE8 fill, 10px radius, 12px padding
+  panel card: SHADE8 fill, 16px radius, 12px padding
     header 36px
       left: [Suggestions | Builds] tabs, 16px icon + label, selected tab raised
-      right: "Focus Riftlight" (caption, 20x12 green switch), champion chip
-             (Builds tab), role dropdown, "vs", matchup dropdown, "Lock in X" or
-             "Ban X" (primary) while the turn runs and a champion is hovered
+      right: "Focus Riftlight" (12px, 20x12 green switch), champion chip
+             (Builds tab, at least 124px, caret), role dropdown, "vs", matchup
+             dropdown, all with an 8px radius, then "Lock in X" or "Ban X"
+             (primary) while the turn runs and a champion is hovered
     body (Suggestions, Builds, ARAM "Pick a Champion", or Arena)
   team damage: "Your Team Damage" | "Enemy Team Damage", gap 24
   player cards: 5 per row (6 in Arena), gap 6, rows 16 apart
 ```
 
-**Suggestions tab.** Left column 328 px: tier list card (raised fill, 10px
-radius): 18px shield and "Bans Tier List" (red) or "Picks Tier List"
+**Suggestions tab.** Left column 328 px: tier list card (`BUILD_LIST_BG`,
+1px `STATS_BORDER`, 8px radius): 18px shield and "Bans Tier List" (red) or
+"Picks Tier List"
 (green), five 48px rows (40px portrait, name `body` semibold, tier shield and
 "5,292 GAMES" `caption`, "WR 53.4%" right), a divider and "Show More". In the
 pick turn, one "<Ally> Synergies (N)" card per ally follows with "Game WR"
 rows. Right column, 24 px to the right:
 
 - "Your Favorite Bans/Picks" (`heading`, 12px description) with six 40px
-  portraits right, 8px apart. Hover shows "[Left Click] to hover X as your ban" and
+  portraits right (44px in the pick turn), 8px apart. Hover shows "[Left Click]
+  to hover X as your ban" and
   "[Right Click] to remove X from favorites".
 - "Ban Suggestions" or "Personalized Pick Suggestions" with the preset pill
   (28px, fully rounded, blue on a blue-tinted fill) and a 36px gear. The
   right column has 22px top and 24px right padding. The left column
   scrolls inside the panel, so the right column sets the panel height.
-- A 3 x 2 grid of cards (202 px tall, gap 12): score and ring top right,
-  56px portrait (10px radius, 1px border in the tier color) with a 22px
-  tier shield over its bottom edge, name `heading`,
+- A 3 x 2 grid of cards (202 px tall, gap 12, 16px radius) over a blurred
+  tint of the champion's portrait: score and ring top right,
+  56px portrait (10px radius, 1px border in the tier color) with an 18px
+  outlined tier shield over its bottom edge, name `heading`,
   "#1 Suggestion" `meta`, "Click to Hover Ban" or "Click to Lock In" `tab`
   hint.
   The hovered card gets a 2px accent border; the others dim to 35%.
 - "Patch X" `caption` hint at the bottom right.
 
 Hovering a tier list row dims it and writes "Click to Hover Ban X" (red) or
-"Click to Lock In X" (green) over it, and opens a 270 px popup beside the list:
-tier shield, portrait, role, name, patch; Win Rate with the place in the
-list, WR Change, Ban Rate, Pick Rate; "STRONG AGAINST" and "WEAK AGAINST"
+"Click to Lock In X" (green) centered in bold over it, and opens a 270 px
+popup beside the list (`SHADE10`, 12px radius, a dim glow in the champion's
+colors at the top): tier shield, portrait, role, name, patch; Win Rate with
+the place in the list, WR Change (white), Ban Rate, Pick Rate, each label
+joined to its value by a dotted line; "STRONG AGAINST" and "WEAK AGAINST"
 rows of up to five 42px portraits.
 
 The gear opens the 302 px weights popover: "Suggestion Weights" and Reset,
-"Categories always total 100%.", seven preset chips, Meta / Counter / Team
-fit / Comfort sliders with a lock and the percent, a "COUNTER BALANCE" box
+"Categories always total 100%.", seven fully rounded preset chips, Meta /
+Counter / Team fit / Comfort sliders (`SHADE4` track, white knob in a blue
+ring) with a lock and the percent, a "COUNTER BALANCE" box
 with Game and Lane win rate sliders, "Apply weights to sidebar lists",
 "1-Click Champion Picks", and "Mastery vs. your top champion" (0% to 90%+).
 Sliders move in steps of 5 on click.
@@ -452,19 +496,24 @@ spells side by side without runes.
 
 **Team damage.** 28px bars: AD (red text on a red-tinted fill), AP (blue on
 a blue-tinted fill) and true damage (white on gray), each as wide as its
-share, 3px apart. "Click to send to lobby chat" at the right of the label
+share, 3px apart. The text is 13px; the true damage box can shrink to 17px
+and then shows no percent. Hovering a block draws a frame around it. "Click
+to send to lobby chat" at the right of the label
 once the team has data; three empty slots before that.
 
-**Player cards** (about 206 x 352): 2px border in a dark mix of the rank
+**Player cards** (about 206 x 352, 16px radius): 2px border in a dark mix of
+the rank
 color (SHADE6 when unranked) with a 2px SHADE10 ring inside it, champion
 loading art faded into SHADE8. The local player gets the logo mark before
 the name. From the top: rank wings over the top border, division and
 "132W - 117L" in the rank color ("Unranked" in `TEXT_HINT`, or two skeleton
 bars while the rank loads), spells (top left) and the three most played
-champions (top right, 16px; hover shows their records), name `tab` semibold,
-champion name uppercase `micro`, a 40px round portrait or a helmet in a
-SHADE5 circle, "Mastery N", "-- WR / -- KDA / -- Games / - / - / -" (filled
-from recent games), and a 23px damage bar at the bottom (AP, AD, true,
+champions (top right, 16px circles; hover shows their records), name `tab`
+semibold, champion name uppercase `micro`, a 40px round portrait or a helmet
+in a `HELMET_WELL` circle, the role icon beside it where the role is known,
+"Mastery N", "-- WR / -- KDA / -- Games / - / - / -" at 11px (`SHADE4`,
+filled from recent games in `STATS_LABEL`), and a 23px damage bar at the
+bottom (AP, AD, true,
 labels at the left). Clicking an enemy card opens [Champion] (primary),
 [Counters], [Synergies].
 
@@ -476,13 +525,16 @@ Champion" (`title`) with one 270 x 325 art card per champion (name over
 Select" under them.
 
 **Arena.** Suggestions: "Your Favorite Arena Picks (Click to Pick)" with 12
-slots, then three columns: "Crowd Favorites" and "Best Arena Champions",
-"Best Synergies with Teammate", "Best Arena 3v3" (three portraits and a
+slots, then three columns with 14px titles: "Crowd Favorites" and "Best Arena
+Champions", "Best Synergies with <champion>" (the portrait of the teammate's
+champion, or "with Teammate" before one is picked), "Best Arena 3v3" (rows of
+40px with three 33px portraits and a
 tier shield). Rows are 46px (36px portrait) and end with "1st. Place 16%" over "Avg.
 Place 3.3". A hovered row gets a yellow "Click to Lock In X" bar under it
-and the other rows dim. Builds:
+and the other rows of that list dim. Builds:
 "Prismatics", "Common Items", "Starting & Boots" (36px items with a tier
-shield and the pick rate) and the skill order. One "Lobby Damage" bar and
+shield and the pick rate) and a ruled "Skill Order" with the ability icons
+and `SHADE9` cells. One "Lobby Damage" bar and
 twelve cards in rows of six. Arena God, Season Journey and Hide Completed
 are left out: there is no data for them.
 
@@ -516,8 +568,9 @@ footer row under runes + items: Ability Max Order block and skill grid
    keystone, two item icons, "vs", and the opponent's 22px portrait.
 5. The list scrolls inside the card; the card does not grow.
 
-In champ select, a "vs <Champion> Builds" group (the header's matchup, with
-the opponent's 18px portrait) comes before the one-trick group. One-trick and
+In champ select, a "Matchup Builds (vs <Champion>)" group (the header's
+matchup) comes before the one-trick group. Its rows start with "VS" and the
+opponent's round 36px portrait. One-trick and
 pro rows there use the 50px build row (player name, keystone, two items), and
 a group that is loading shows one skeleton row. A failed group shows the
 reason and "Retry".
@@ -538,8 +591,10 @@ reason and "Retry".
    - Secondary tree: tree icon row, then three rows of 3 (46px), two chosen,
      then three rows of 3 stat shards (30px circles, 38px pitch), chosen ones
      with a gold ring.
-   - In champion select, a 6px dot at the top right of each rune marks a rune
-     that differs from the player's current client page.
+   - In champion select, a 6px dot at the top right of a rune that is not
+     picked marks an alternative: this build has games with it. The reference
+     shows such dots on several runes of one row, so they cannot mean the
+     rune on the client's page.
    - Champion select shows the keystone chips for their numbers only;
      clicking one does not swap the page.
 
@@ -945,21 +1000,23 @@ The page column is 1056px wide and maps 1:1 onto the 2560px reference.
 column
   two halves, gap 25: "Your Team Damage" | "Enemy Team Damage", each a 29px damage bar
   card rows, mt 14: allies, then enemies 16px lower; 5 cards of 208x353, gap 4
-  build panel: "Builds" badge, champion / role / vs dropdowns, "Patch:" line,
-    Best / Win Rate / Common pills, a 328px build list, items and skill order
+  build panel: "Builds" badge, champion / role / vs dropdowns, "Focus
+    Riftlight", "Patch:" line, Best / Win Rate / Common pills, a 328px build
+    list, items and skill order
 ```
 
 Player card, positions from the card top: rank crest over the top edge,
 division at 20, W - L at 35 (rank text color), Riot ID at 90 (14px bold),
 champion name at 106 (micro, #828186), portrait 40px centered at 175,
 "Mastery N" at 250, win rate and KDA at 270, games and average K / D / A at
-286 (win rate teal at 50% and over, red under, gray "--" without games), the
+286 at 11px (win rate in its color, gray "--" without games), the
 damage bars 23px tall at the bottom with 14px insets. The loading art fills the
 card at 22% opacity under a gradient to the card fill; a 2px border in a mix
-of the rank color sits outside a 2px dark ring. The top three mastery
-champions are 18px circles in the top right corner and a DUO or TRIO badge
-marks premades in the top left. ARAM cards keep "Mastery N" and drop the
-stats block.
+of the rank color (16px radius) sits outside a 2px dark ring. The top three
+mastery champions are 18px circles in the top right corner. Premades have a
+badge in the top left: one dot per player and DUO or TRIO, without a fill. In
+Arena DUO is purple and TRIO blue. The local player has the Riftlight mark
+before the name. ARAM cards keep "Mastery N" and drop the stats block.
 
 In ARAM the build panel loads Blitz.gg ARAM builds (no role). ARAM Mayhem
 hides the runes, as in the reference.
@@ -969,17 +1026,20 @@ the match history, then the match details (summary card, Overview, tabs) in
 place.
 
 Damage bars: physical (AD red) and magic (AP blue) share the width by their
-shares, true damage is a fixed box on the right. Each bar has a dark tint of
-its color, a 30% border and the percentage in bold.
+shares, true damage is a fixed box on the right (on team bars at least 17px,
+without its percent when that does not fit). Each bar has a dark tint of its
+color, a dim border and the percentage in bold.
 
 ### Arena
 
 The build panel shows Prismatics, Common Items and Starting & Boots as 36px
-items with a tier letter and pick rate under each, and a skill order grid.
+items with a tier letter and pick rate under each, and a skill order grid
+with the ability icons.
 Riftlight adds an Augments row under them (the champion's best augments
 as the same tiles). Choosing another player's champion in the menu shows a
 note, since the data is loaded for your champion only.
-Under it a lobby damage bar, then 16 cards of 172x300, 6 per row.
+Under it a lobby damage bar, then 16 cards of 172x300, 6 per row, with the
+mastery 236px and the stats 256px from the top.
 
 ### States
 
@@ -1232,7 +1292,7 @@ tokens, and adds the few extra tokens the layouts need.
 | Role | Token | Value |
 | --- | --- | --- |
 | Window background | `shade9` | `#0E1015` |
-| Deepest well (overlay base, empty item slots) | `shade10` | `#07090E` |
+| Deepest well (overlay base) | `shade10` | `#07090E` |
 | Sidebar | `shade8` | `#15181E` |
 | Top bar | `nav_bar` | `#101318` |
 | Cards, panels, table bodies | `shade7` | `#16181D` |
@@ -1248,22 +1308,32 @@ tokens, and adds the few extra tokens the layouts need.
 
 | Role | Token | Value |
 | --- | --- | --- |
-| Selected tab bar, selected nav bar, focus ring, primary buttons | `primary` | `#F5003D` |
+| Selected tab bar, selected nav bar, focus ring | `primary` | `#F5003D` |
+| Primary buttons, left end of the gradient | `primary_from` | `#FF005C` |
+| Primary buttons, right end of the gradient | `primary_to` | `#FF0027` |
 | Primary button hover | `primary_hover` | `#DE4A5E` |
-| Victory tint, positive deltas, high WR | `win` | `#30D9D3` |
-| Defeat tint, negative deltas, low WR | `loss` | `#E44E4E` |
-| MVP tint, gold values, KDA 5+, countdown warning | `yellow` | `#FCD600` |
-| Key insights label, KDA 3 to 4.9 | `turq` | `#00F0E5` |
+| Positive deltas, high WR | `win` | `#30D9D3` |
+| Negative deltas, low WR | `loss` | `#E44E4E` |
+| Page player's values, countdown warning | `yellow` | `#FCD600` |
+| Victory, LP gains, key insights label, build titles | `turq` | `#00F0E5` |
+| MVP games | `mvp` | `#FFC562` |
 | Blue team name and damage bars | `blue` | `#00B0FF` |
-| Red team name and damage bars | `red` | `#FF3900` |
+| Defeat, red team name and damage bars | `red` | `#FF3900` |
+| Second place in Arena | `arena_second` | `#BA65C6` |
 | Magic damage segment | `ap` | `#7E88F7` |
 | Physical damage segment | `ad` | `#FF5757` |
 | True damage segment | `true_dmg` | `#F3F4F6` (same as `shade0`) |
 | Dashed micro bars under pick rate | `bar` | `#30D9D3` (same as `win`) |
 | Remake / neutral result | `shade3` | `#787C87` |
 
-Result tints on match cards: mix the result color into `shade7` at 14% for the
-card fill and 35% for the border; hover raises them to 20% and 60%.
+Result tints on match cards: mix the result color into `shade8` at 10% at the
+top left and fade it to `STATS_CARD` at the right. The border has 5% opacity,
+35% on hover.
+
+KDA colors (`theme::kda_color`) get warmer the higher the KDA is: `#828790`
+below 2, `#978D87` from 2, `#C4A889` from 3.5, `#DEAF78` from 5, `#E6A850`
+from 7, and `#FF9417` from 10 and for games without a death. A win rate
+around 50% is `tier_4`.
 
 ### Settings controls
 
