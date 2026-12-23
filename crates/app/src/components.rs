@@ -1500,3 +1500,23 @@ pub fn toast_stack(state: &Entity<AppState>, cx: &App) -> Div {
                 )
         }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrollbar_thumb_follows_the_page() {
+        let thumb =
+            |hidden, scrolled| scrollbar_thumb(px(400.), px(400.), px(hidden), px(scrolled));
+        // Nothing to scroll.
+        assert_eq!(thumb(0., 0.), None);
+        // Half of the page shows, so the thumb is half the track.
+        assert_eq!(thumb(400., 0.), Some((px(0.), px(200.))));
+        assert_eq!(thumb(400., 200.), Some((px(100.), px(200.))));
+        assert_eq!(thumb(400., 400.), Some((px(200.), px(200.))));
+        // Past the end it stays on the track, and it never gets too short.
+        assert_eq!(thumb(400., 500.), Some((px(200.), px(200.))));
+        assert_eq!(thumb(40_000., 0.), Some((px(0.), SCROLLBAR_MIN_THUMB)));
+    }
+}

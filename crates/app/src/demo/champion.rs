@@ -657,7 +657,7 @@ fn classic(role: Role) -> ChampionPart {
         role: Some(blitz_role(role)),
         starting_items: vec![771056, 772003],
         core_items: vec![773089, 773020, 773157],
-        optional_items: vec![773135, 773165, 773102, 773116, 774645],
+        optional_items: vec![773135, 773165, 773102, 773116, 773100],
         spells: vec![4, 14],
         skill_order: vec![1, 2, 3, 1, 1, 4, 1, 2, 1, 2, 4, 2, 2, 3, 3, 4, 3, 3],
         masteries: vec![

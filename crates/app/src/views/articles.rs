@@ -80,7 +80,13 @@ impl Render for ArticlesPage {
             Some(Page::Articles(filter)) => self.list(filter, cx),
             _ => self.list(ArticleFilter::All, cx),
         };
-        div().flex().flex_col().gap(px(20.)).pb(px(48.)).child(body)
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .mt(crate::demo::profile::scroll_margin())
+            .pb(px(48.))
+            .child(body)
     }
 }
 
@@ -616,13 +622,9 @@ impl ArticlesPage {
             .child(row(&path, 28.))
             .child(heading("Situational Items".to_owned()).mt(px(14.)))
             .child(row(&build.situational_items, 28.));
-        let splash = state.champion_splash_image(id).map(|path| {
-            div()
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .child(splash_art(path, 0.22))
-        });
+        let splash = state
+            .champion_splash_image(id)
+            .map(|path| splash_art(path, 0.22).size_full());
         let pill = div()
             .id("article-build-open")
             .flex()

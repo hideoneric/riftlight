@@ -656,7 +656,7 @@ fn classic_runes(ctx: &Ctx, build: &ClassicBuild, runes: &[ClassicRune]) -> Div 
             rune_box()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(4.))
                 .h(px(46.))
                 .child(
                     div()

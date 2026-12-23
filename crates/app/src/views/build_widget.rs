@@ -608,7 +608,7 @@ pub fn rune_page_scaled(
                 .flex_col()
                 .items_center()
                 .w(PRIMARY_WIDTH * scale)
-                .child(tree_icons(&tree_ids, primary.id, None, state, scale))
+                .child(tree_icons(&tree_ids, primary.id, None, state))
                 .child(
                     keystone_row(
                         id_prefix,
@@ -642,8 +642,7 @@ pub fn rune_page_scaled(
                 .items_center()
                 .gap(RUNE_ROW_GAP * scale)
                 .child(
-                    tree_icons(&tree_ids, secondary.id, Some(primary.id), state, scale)
-                        .mb(px(9.) * scale),
+                    tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.) * scale),
                 )
                 .children(minor_rows(
                     id_prefix,
@@ -667,21 +666,16 @@ pub fn rune_page_scaled(
 }
 
 /// The row of tree icons over a tree column; `skip` leaves out the primary
-/// tree over the secondary column.
-fn tree_icons(
-    tree_ids: &[i64],
-    active: i64,
-    skip: Option<i64>,
-    state: &AppState,
-    scale: f32,
-) -> Div {
-    div().flex().gap(theme::SPACE_3 * scale).children(
-        tree_ids.iter().filter(|&&id| Some(id) != skip).map(|&id| {
+/// tree over the secondary column. Its size is the same at every scale.
+fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState) -> Div {
+    div()
+        .flex()
+        .gap(theme::SPACE_3)
+        .children(tree_ids.iter().filter(|&&id| Some(id) != skip).map(|&id| {
             div()
                 .when(id != active, |d| d.opacity(0.3))
-                .child(rune_icon(state.rune_image(id), TREE_ICON_SIZE * scale))
-        }),
-    )
+                .child(rune_icon(state.rune_image(id), TREE_ICON_SIZE))
+        }))
 }
 
 /// The keystone row: 52px icons, the chosen one lit.

@@ -1407,6 +1407,9 @@ fn panel() -> Div {
 /// card, faded into the card to the left and bottom, like the reference.
 pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
     let clear = theme::alpha(theme::SHADE8, 0.);
+    // Clipping is square, so every layer follows the card's corners itself.
+    let radius = theme::RADIUS_CARD - px(1.);
+    let layer = || div().absolute().inset_0().rounded(radius);
     div()
         .absolute()
         .top_0()
@@ -1418,16 +1421,16 @@ pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
                 .absolute()
                 .inset_0()
                 .size_full()
-                .rounded_tr(theme::RADIUS_CARD - px(1.))
+                .rounded(radius)
                 .object_fit(ObjectFit::Cover)
                 .opacity(opacity),
         )
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             90.,
             linear_color_stop(theme::SHADE8, 0.),
             linear_color_stop(clear, 0.45),
         )))
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             180.,
             linear_color_stop(clear, 0.5),
             linear_color_stop(theme::SHADE8, 1.),

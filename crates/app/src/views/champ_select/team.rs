@@ -78,7 +78,7 @@ pub(super) fn damage_bar(share: Option<&DamageShare>, height: gpui::Pixels, labe
             tabular(div())
                 .flex_basis(relative(pct as f32 / 100.))
                 .flex_shrink()
-                .min_w(if labels { px(26.) } else { px(31.) })
+                .min_w(if labels { px(26.) } else { px(34.) })
                 .h_full()
                 .flex()
                 .items_center()
