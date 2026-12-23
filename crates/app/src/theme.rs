@@ -44,11 +44,11 @@ pub const fn mix(base: Rgba, top: Rgba, amount: f32) -> Rgba {
 // ---------------------------------------------------------------- grays
 
 /// Primary text.
-pub const SHADE0: Rgba = hex(0xF3F4F6);
+pub const SHADE0: Rgba = hex(0xEBECF0);
 /// Secondary text.
 pub const SHADE1: Rgba = hex(0xAFB1B6);
 /// Labels, inactive tabs and nav icons, table headers.
-pub const SHADE2: Rgba = hex(0x94979E);
+pub const SHADE2: Rgba = hex(0x999CA3);
 /// Hints, placeholders, disabled text, "--".
 pub const SHADE3: Rgba = hex(0x787C87);
 /// Strong borders, scrollbars.

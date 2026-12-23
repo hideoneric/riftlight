@@ -1239,10 +1239,10 @@ tokens, and adds the few extra tokens the layouts need.
 | Inputs, dropdowns, chips, table headers, skill grid cells | `shade6` | `#1D1F26` |
 | Row hover, selected segment, card borders, row dividers | `shade5` | `#2E3138` |
 | Scrollbars, strong outlines | `shade4` | `#53575F` |
-| Primary text | `shade0` | `#F3F4F6` |
+| Primary text | `shade0` | `#EBECF0` |
 | Secondary text | `shade1` | `#AFB1B6` |
-| Labels, inactive tabs and nav icons, table headers | `shade2` | `#94979E` |
-| Hints, placeholders, disabled, "--" | `shade3` | `#787C87` |
+| Labels, inactive tabs and nav icons, table headers | `shade2` | `#999CA3` |
+| Hints, placeholders (at 75%), disabled, "--" | `shade3` | `#787C87` |
 
 ### Accent and semantic colors
 
@@ -1258,7 +1258,7 @@ tokens, and adds the few extra tokens the layouts need.
 | Red team name and damage bars | `red` | `#FF3900` |
 | Magic damage segment | `ap` | `#7E88F7` |
 | Physical damage segment | `ad` | `#FF5757` |
-| True damage segment | `true_dmg` | `#F3F4F6` (same as `shade0`) |
+| True damage segment | `true_dmg` | `#EBECF0` (same as `shade0`) |
 | Dashed micro bars under pick rate | `bar` | `#30D9D3` (same as `win`) |
 | Remake / neutral result | `shade3` | `#787C87` |
 

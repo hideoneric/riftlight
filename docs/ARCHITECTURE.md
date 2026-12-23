@@ -852,9 +852,9 @@ icons. Font: Inter (fall back to the system UI font).
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `shade0` | `#F3F4F6` | Primary text |
+| `shade0` | `#EBECF0` | Primary text |
 | `shade1` | `#AFB1B6` | Secondary text |
-| `shade2` | `#94979E` | Labels, inactive nav items |
+| `shade2` | `#999CA3` | Labels, inactive nav items |
 | `shade3` | `#787C87` | Hints, disabled text |
 | `shade4` | `#53575F` | Strong borders, scrollbars |
 | `shade5` | `#2E3138` | Hover, selected rows, input borders |
