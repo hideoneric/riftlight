@@ -216,9 +216,18 @@ pub fn build_card_full(
             .flex()
             .flex_wrap()
             .gap(theme::SPACE_4)
-            .child(runes.child(
-                rune_page(id_prefix, &build.runes, extras.rune_stats.as_ref(), state).mt(px(9.)),
-            ))
+            .child(
+                runes.child(
+                    rune_page(
+                        id_prefix,
+                        &build.runes,
+                        extras.rune_stats.as_ref(),
+                        false,
+                        state,
+                    )
+                    .mt(px(9.)),
+                ),
+            )
             .child(
                 div()
                     .flex()
@@ -276,6 +285,7 @@ pub fn build_card_full(
 /// tint.
 pub fn build_list_row(
     id: impl Into<ElementId>,
+    lead: Option<AnyElement>,
     name: impl Into<SharedString>,
     build: &Build,
     keystone: bool,
@@ -292,6 +302,7 @@ pub fn build_list_row(
         .rounded(theme::RADIUS_SMALL)
         .cursor_pointer()
         .when(!selected, |d| d.hover(|s| s.bg(theme::SHADE6)))
+        .children(lead)
         .child(
             div()
                 .flex()
@@ -302,6 +313,8 @@ pub fn build_list_row(
                     div()
                         .text_size(theme::SECTION)
                         .font_weight(theme::SEMIBOLD)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
                         .text_color(if selected { theme::TURQ } else { theme::TEXT })
                         .child(name.into()),
                 )
@@ -565,11 +578,14 @@ fn element_id(prefix: &str, part: &str, index: usize) -> ElementId {
 /// (30px circles). Chosen runes are lit with a ring in the tree color (gold for
 /// shards), the others dimmed. Falls back to a plain row of the nine icons
 /// when static data or a tree is missing. With `stats`, each tooltip
-/// shows the rune's win rate, games and pick rate in this build.
+/// shows the rune's win rate, games and pick rate in this build. With
+/// `marks`, a dot on a rune outside the page says that `stats` has games
+/// with it, so it is an alternative players of this build take.
 pub fn rune_page(
     id_prefix: &str,
     page: &RunePage,
     stats: Option<&RuneStats>,
+    marks: bool,
     state: &AppState,
 ) -> Div {
     if page.perks.iter().all(|&perk| perk == 0) {
@@ -604,6 +620,7 @@ pub fn rune_page(
                         primary,
                         page.perks[0],
                         stats.map(|s| (&s.primary, total)),
+                        marks,
                         state,
                     )
                     .my(KEYSTONE_ROW_GAP),
@@ -618,6 +635,7 @@ pub fn rune_page(
                             primary,
                             &page.perks[1..4],
                             stats.map(|s| (&s.primary, total)),
+                            marks,
                             state,
                         )),
                 ),
@@ -634,6 +652,7 @@ pub fn rune_page(
                     secondary,
                     &page.perks[4..6],
                     stats.map(|s| (&s.secondary, total)),
+                    marks,
                     state,
                 ))
                 .child(
@@ -641,6 +660,7 @@ pub fn rune_page(
                         id_prefix,
                         &page.perks[6..9],
                         stats.map(|s| (&s.shards, total)),
+                        marks,
                         state,
                     )
                     .mt(px(2.)),
@@ -667,6 +687,7 @@ fn keystone_row(
     tree: &RuneTree,
     chosen: i64,
     stats: Option<(&HashMap<i64, Sample>, u64)>,
+    marks: bool,
     state: &AppState,
 ) -> Div {
     let Some(slot) = tree.slots.first() else {
@@ -677,7 +698,8 @@ fn keystone_row(
         .justify_center()
         .gap(KEYSTONE_GAP)
         .children(slot.runes.iter().map(|rune| {
-            rune_option(
+            let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
+            let option = rune_option(
                 element_id(id_prefix, "rune", rune_index(rune.id)),
                 state.rune_image(rune.id),
                 rune.id == chosen,
@@ -686,11 +708,39 @@ fn keystone_row(
                 rune_tooltip(
                     rune.name.clone(),
                     state.rune_image(rune.id),
-                    stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                    stats.map(|(_, total)| (sample, total)),
                     rune_text(&rune.long_desc, &rune.short_desc),
                 ),
+            );
+            let marked = marks && rune.id != chosen && sample.is_some_and(|s| s.games > 0);
+            marked_option(
+                option,
+                marked.then(|| theme::rune_tree_color(tree.id)),
+                px(1.),
             )
         }))
+}
+
+/// A rune option with a 6px dot of the given color at its top right.
+/// `inset` is the dot's distance from the option's corner.
+fn marked_option(option: AnyElement, dot: Option<Rgba>, inset: Pixels) -> AnyElement {
+    let Some(color) = dot else {
+        return option;
+    };
+    div()
+        .relative()
+        .flex_none()
+        .child(option)
+        .child(
+            div()
+                .absolute()
+                .top(inset)
+                .right(inset)
+                .size(px(6.))
+                .rounded_full()
+                .bg(color),
+        )
+        .into_any_element()
 }
 
 /// Minor rune rows 1 to 3 of `tree` as 46px circles.
@@ -699,6 +749,7 @@ fn minor_rows(
     tree: &RuneTree,
     chosen: &[i64],
     stats: Option<(&HashMap<i64, Sample>, u64)>,
+    marks: bool,
     state: &AppState,
 ) -> Vec<Div> {
     let color = theme::rune_tree_color(tree.id);
@@ -712,7 +763,10 @@ fn minor_rows(
                 .justify_center()
                 .gap(RUNE_ROW_GAP)
                 .children(slot.runes.iter().map(|rune| {
-                    rune_option(
+                    let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
+                    let marked =
+                        marks && !chosen.contains(&rune.id) && sample.is_some_and(|s| s.games > 0);
+                    let option = rune_option(
                         element_id(id_prefix, "rune", rune_index(rune.id)),
                         state.rune_image(rune.id),
                         chosen.contains(&rune.id),
@@ -721,10 +775,11 @@ fn minor_rows(
                         rune_tooltip(
                             rune.name.clone(),
                             state.rune_image(rune.id),
-                            stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                            stats.map(|(_, total)| (sample, total)),
                             rune_text(&rune.long_desc, &rune.short_desc),
                         ),
-                    )
+                    );
+                    marked_option(option, marked.then_some(color), px(2.))
                 }))
         })
         .collect()
@@ -739,6 +794,7 @@ fn shard_rows(
     id_prefix: &str,
     chosen: &[i64],
     stats: Option<(&ShardSamples, u64)>,
+    marks: bool,
     state: &AppState,
 ) -> Div {
     let data = state.static_data.as_deref();
@@ -757,7 +813,9 @@ fn shard_rows(
                         .and_then(|d| d.rune(shard))
                         .map(|r| (r.name.clone(), rune_text(&r.long_desc, &r.short_desc)))
                         .unwrap_or_else(|| (format!("Stat shard {shard}"), String::new()));
-                    rune_option(
+                    let sample = stats.and_then(|(s, _)| s.get(&(row, shard)).copied());
+                    let marked = marks && shard != pick && sample.is_some_and(|s| s.games > 0);
+                    let option = rune_option(
                         element_id(id_prefix, "shard", row * 3 + col),
                         state.rune_image(shard),
                         shard == pick,
@@ -766,10 +824,11 @@ fn shard_rows(
                         rune_tooltip(
                             name.0,
                             state.rune_image(shard),
-                            stats.map(|(s, total)| (s.get(&(row, shard)).copied(), total)),
+                            stats.map(|(_, total)| (sample, total)),
                             name.1,
                         ),
-                    )
+                    );
+                    marked_option(option, marked.then_some(theme::YELLOW), px(0.))
                 }))
         }))
 }
@@ -1173,15 +1232,10 @@ const PASSIVE: usize = 4;
 /// The footer: the "Ability Max Order" block (three 36px keys joined by
 /// chevrons) and, when the build has one, the level grid for levels 1 to
 /// 18 16px to its right. The build cards center it under the runes and
-/// items with `.justify_center()`, like the reference.
-pub fn skill_order(build: &Build) -> Div {
-    skill_order_with(build, None, None)
-}
-
-/// [`skill_order`] with the order's win rate and games under the title, and
-/// the champion's ability icons instead of letter keys: framed in the key
-/// color with the letter in the corner for the max order, plain in the
-/// grid, like the reference.
+/// items with `.justify_center()`, like the reference. The order's win
+/// rate and games go under the title. With the champion's ability `icons`
+/// they replace the letter keys: framed in the key color with the letter in
+/// the corner for the max order, plain in the grid.
 pub fn skill_order_with(
     build: &Build,
     sample: Option<(f64, u64)>,
@@ -1202,7 +1256,7 @@ pub fn skill_order_with(
         .flex_col()
         .flex_none()
         .gap(theme::SPACE_2)
-        .child(title("Ability Max Order"))
+        .child(title("Ability Max Order").text_size(px(14.)))
         .when_some(sample, |d, (win_rate, games)| {
             d.child(
                 div()

@@ -24,7 +24,7 @@ use rl_engine::{
 use super::{BuildSort, ChampSelectPage, LEFT_WIDTH, LIST_BG, mini_toggle, name_of};
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, button, champion_icon, empty_state, icon, role_name, skeleton, tooltip,
+    ButtonStyle, avatar, button, empty_state, icon, outlined_text, role_name, skeleton, tooltip,
     truncate_chars,
 };
 use crate::state::{AppState, Commands, PartState};
@@ -346,13 +346,9 @@ fn extra_sections(
         );
         if let Some(body) = body {
             sections.push(Section {
-                title: format!("vs {name} Builds"),
-                leading: Some(champion_icon(
-                    state.champion_image(opponent),
-                    &name,
-                    px(18.),
-                )),
-                color: theme::STATS_LABEL,
+                title: format!("Matchup Builds (vs {name})"),
+                leading: None,
+                color: theme::TEXT_LABEL,
                 body,
             });
         }
@@ -385,7 +381,7 @@ fn extra_sections(
         sections.push(Section {
             title: "Pro Builds".to_owned(),
             leading: None,
-            color: theme::STATS_LABEL,
+            color: theme::TEXT_LABEL,
             body,
         });
     }
@@ -465,7 +461,46 @@ fn no_build_hint(state: &AppState) -> &'static str {
     }
 }
 
-/// A group label: an 18px icon and the title in the group color.
+/// The opponent of a matchup build: a 36px round portrait with "VS" over
+/// its lower edge.
+fn versus_portrait(state: &AppState, opponent: i64) -> AnyElement {
+    div()
+        .relative()
+        .flex_none()
+        .size(px(36.))
+        // The ring is an element of its own: gpui draws a border over the
+        // children, so it would cover the "VS".
+        .child(
+            div()
+                .size_full()
+                .rounded_full()
+                .border_2()
+                .border_color(theme::SHADE4)
+                .child(avatar(
+                    state.champion_image(opponent),
+                    &name_of(state, opponent),
+                    px(32.),
+                )),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom(px(-4.))
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .text_size(theme::CAPTION)
+                .line_height(px(14.))
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
+                .child(outlined_text("VS")),
+        )
+        .into_any_element()
+}
+
+/// A group label: an 18px icon and the title in the group color. Groups
+/// without an icon have a regular weight title.
 fn group_label(
     leading: Option<AnyElement>,
     title: impl Into<SharedString>,
@@ -481,7 +516,11 @@ fn group_label(
         .mb(px(2.))
         .px(theme::SPACE_4)
         .text_size(theme::TAB)
-        .font_weight(theme::SEMIBOLD)
+        .font_weight(if leading.is_some() {
+            theme::SEMIBOLD
+        } else {
+            theme::REGULAR
+        })
         .text_color(color)
         .children(leading)
         .child(title.into())
@@ -604,16 +643,24 @@ fn variant_list(
             ""
         };
         // ARAM Mayhem builds show no runes, so their rows skip the keystone.
+        let versus = match r.group {
+            Group::Matchup(opponent) => Some(versus_portrait(state, opponent)),
+            _ => None,
+        };
+        let row_height = if versus.is_some() { px(52.) } else { px(49.) };
+        // The portrait leaves less room for the name.
+        let name = truncate_chars(&r.name, if versus.is_some() { 12 } else { usize::MAX });
         let element = build_list_row(
             ("cs-build-row", i),
-            r.name.clone(),
+            versus,
+            name,
             &r.sourced.build,
             view.mode != SelectMode::AramMayhem,
             is_selected,
             state,
         )
         .flex_none()
-        .h(px(49.))
+        .h(row_height)
         .px(theme::SPACE_4)
         .tooltip(tooltip(format!(
             "{}{hint}\nClick to show and import this build.",
@@ -719,7 +766,9 @@ fn variant_list(
         .w(LEFT_WIDTH)
         .pb(theme::SPACE_2)
         .bg(LIST_BG)
-        .rounded(theme::RADIUS_CARD)
+        .border_1()
+        .border_color(theme::STATS_BORDER)
+        .rounded(px(8.))
         .overflow_hidden()
         .child(switch)
         // The build column sets the height; the groups scroll inside it.
@@ -738,7 +787,7 @@ fn import_row(state: &AppState) -> Div {
         .mx(theme::SPACE_2)
         .pt(theme::SPACE_2)
         .border_t_1()
-        .border_color(theme::SHADE5)
+        .border_color(theme::STATS_BORDER)
         .child(
             div()
                 .id("cs-import-status")
@@ -948,8 +997,14 @@ fn build_columns(
                     .child(runes)
                     .children(chips)
                     .child(
-                        rune_page(PREFIX, &build.runes, extras.rune_stats.as_ref(), state)
-                            .mt(rune_gap),
+                        rune_page(
+                            PREFIX,
+                            &build.runes,
+                            extras.rune_stats.as_ref(),
+                            true,
+                            state,
+                        )
+                        .mt(rune_gap),
                     ),
             )
             .child(
@@ -989,8 +1044,9 @@ fn build_columns(
                         .flex()
                         .justify_end()
                         .h(px(14.))
-                        .text_size(theme::CAPTION)
-                        .text_color(theme::TEXT_HINT)
+                        .text_size(theme::META)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::SHADE4)
                         .children(
                             patch.map(|p| format!("Patch: {}", crate::format::display_patch(&p))),
                         ),
@@ -1002,7 +1058,7 @@ fn build_columns(
         )
 }
 
-/// A section title in the win color with its auto-import switch.
+/// A turquoise section title with its auto-import switch.
 fn import_title(
     entity: &gpui::Entity<AppState>,
     title: &'static str,
@@ -1017,9 +1073,9 @@ fn import_title(
         .gap(theme::SPACE_2)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(px(14.))
                 .font_weight(theme::SEMIBOLD)
-                .text_color(if on { theme::WIN } else { theme::TEXT })
+                .text_color(if on { theme::TURQ } else { theme::TEXT })
                 .child(title),
         )
         .child(

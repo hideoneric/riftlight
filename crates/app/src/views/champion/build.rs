@@ -363,6 +363,7 @@ impl ChampionPage {
             list = list.child(
                 build_list_row(
                     ("champion-variant", i),
+                    None,
                     name,
                     &sourced.build,
                     true,

@@ -293,8 +293,8 @@ pub(super) fn options(role: Role, games: u64) -> BuildOptions {
     }
 }
 
-/// Synthetic rune samples: the page's runes are common, the other options
-/// of each row show nothing.
+/// Synthetic rune samples: the page's runes are common, some other options
+/// have a few games, the rest show nothing.
 fn rune_stats(perks: &[i64], games: u64) -> RuneStats {
     let mut stats = RuneStats::default();
     for (i, &perk) in perks.iter().enumerate() {
@@ -308,6 +308,20 @@ fn rune_stats(perks: &[i64], games: u64) -> RuneStats {
         };
     }
     stats.primary.insert(8128, sample(games / 12, 0.55));
+    for (i, rune) in [
+        9101, 9105, 8017, 8139, 8126, 8106, 8446, 8429, 8242, 8234, 8237, 8313,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let few = sample(games / (14 + i as u64), 0.47 + (i % 5) as f64 * 0.015);
+        stats.primary.entry(rune).or_insert(few);
+        stats.secondary.entry(rune).or_insert(few);
+    }
+    for (row, shard) in [(0, 5005), (1, 5001), (2, 5001)] {
+        let few = sample(games / 15, 0.5);
+        stats.shards.entry((row, shard)).or_insert(few);
+    }
     stats.total_games = games;
     stats
 }

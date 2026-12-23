@@ -8,10 +8,11 @@ use rl_engine::blitz::DamageShare;
 use rl_engine::champ_select::{SelectMode, damage_message, damage_percents, team_damage};
 use rl_engine::{ChampSelectMember, ChampSelectView, Command, MemberRank};
 
-use super::{ChampSelectPage, Hover, champions, float, name_of, popup};
+use super::{CARD_RADIUS, ChampSelectPage, Hover, champions, float, name_of, popup};
 use crate::assets::icons;
 use crate::components::{
-    avatar, champion_icon, icon, rank_crest, rune_icon, skeleton, tabular, tooltip, truncate_chars,
+    avatar, champion_icon, icon, primary_fill, rank_crest, role_icon, rune_icon, skeleton, tabular,
+    tooltip, truncate_chars,
 };
 use crate::sized_image::sized_img;
 use crate::state::AppState;
@@ -22,6 +23,9 @@ use crate::views::ChampionTab;
 const BAR_HEIGHT: gpui::Pixels = px(32.);
 /// Height of a player card.
 const CARD_HEIGHT: gpui::Pixels = px(352.);
+
+/// A team bar's box under this percent stays empty: the text does not fit.
+const LABEL_FROM: u32 = 6;
 
 /// Fill and text color of the AD, AP and true damage segments.
 fn segment_colors() -> [(Rgba, Rgba); 3] {
@@ -70,28 +74,31 @@ pub(super) fn damage_bar(share: Option<&DamageShare>, height: gpui::Pixels, labe
     };
     bar.children(parts.into_iter().filter(|((pct, _), _)| *pct > 0).map(
         |((pct, kind), (fill, text))| {
-            let label = if !labels || kind.is_empty() || pct < 15 {
+            let label = if labels && pct < LABEL_FROM {
+                String::new()
+            } else if !labels || kind.is_empty() || pct < 15 {
                 format!("{pct}%")
             } else {
                 format!("{pct}% {kind}")
             };
-            tabular(div())
+            // Card boxes have no fixed minimum: they never get narrower
+            // than their text, so the percent is always complete.
+            div()
                 .flex_basis(relative(pct as f32 / 100.))
                 .flex_shrink()
-                .min_w(if labels { px(26.) } else { px(31.) })
+                .when(labels, |d| d.min_w(px(17.)).justify_center())
+                .when(!labels, |d| d.px(px(4.)))
                 .h_full()
                 .flex()
                 .items_center()
-                .when(labels, |d| d.justify_center())
-                .when(!labels, |d| d.pl(px(4.)))
-                .rounded(if labels { px(6.) } else { px(4.) })
+                .rounded(if labels { px(8.) } else { px(5.) })
                 .bg(fill)
                 .border_1()
-                .border_color(theme::alpha(text, 0.35))
-                .text_size(if labels { theme::TAB } else { theme::META })
-                .font_weight(theme::SEMIBOLD)
+                .border_color(theme::alpha(text, 0.2))
+                .text_size(if labels { px(13.) } else { px(11.) })
+                .font_weight(if labels { theme::SEMIBOLD } else { theme::BOLD })
                 .text_color(text)
-                .overflow_hidden()
+                .whitespace_nowrap()
                 .child(label)
         },
     ))
@@ -105,23 +112,38 @@ fn damage_block(
     title: &'static str,
     chat_name: &'static str,
     share: Option<DamageShare>,
-) -> Div {
+) -> gpui::Stateful<Div> {
     let commands = state.commands.clone();
+    // The hover frame sits 5px around the block, so the bars do not move.
     div()
+        .id(id)
         .flex()
         .flex_col()
         .flex_1()
         .min_w(px(0.))
+        .m(px(-5.))
+        .p(px(4.))
         .gap(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(theme::alpha(theme::SHADE5, 0.))
+        .when_some(share, |d, share| {
+            let message = damage_message(chat_name, &share);
+            d.cursor_pointer()
+                .hover(|s| s.bg(theme::MENU_SURFACE).border_color(theme::MENU_HOVER))
+                .tooltip(tooltip(format!("Sends \"{message}\" to the lobby chat")))
+                .on_click(move |_, _, _| commands.send(Command::SendLobbyChat(message.clone())))
+        })
         .child(
             div()
                 .flex()
                 .justify_between()
                 .items_end()
+                .px(px(4.))
                 .line_height(px(16.))
                 .text_size(theme::META)
                 .font_weight(theme::SEMIBOLD)
-                .child(div().text_color(theme::TEXT_HINT).child(title))
+                .child(div().text_color(theme::SHADE4).child(title))
                 .when(share.is_some(), |d| {
                     d.child(
                         div()
@@ -132,19 +154,7 @@ fn damage_block(
                     )
                 }),
         )
-        .child(
-            div()
-                .id(id)
-                .when_some(share, |d, share| {
-                    let message = damage_message(chat_name, &share);
-                    d.cursor_pointer()
-                        .tooltip(tooltip(format!("Sends \"{message}\" to the lobby chat")))
-                        .on_click(move |_, _, _| {
-                            commands.send(Command::SendLobbyChat(message.clone()))
-                        })
-                })
-                .child(damage_bar(share.as_ref(), BAR_HEIGHT, true)),
-        )
+        .child(damage_bar(share.as_ref(), BAR_HEIGHT, true))
 }
 
 /// "Your Team Damage" and "Enemy Team Damage" (one lobby bar in Arena,
@@ -281,7 +291,7 @@ fn player_card(
         .h(CARD_HEIGHT)
         .overflow_hidden()
         .w_full()
-        .rounded(theme::RADIUS_CARD)
+        .rounded(CARD_RADIUS)
         .bg(theme::SHADE8)
         .border_color(border)
         .border_2();
@@ -290,12 +300,15 @@ fn player_card(
     if let Some(path) = champion.and_then(|c| state.champion_loading_image(c)) {
         card = card
             .child(
+                // gpui clips to a rectangle only, so the image starts at
+                // the top edge and rounds its own corners.
                 sized_img(path)
                     .absolute()
-                    .top(px(-40.))
+                    .top_0()
                     .left_0()
                     .w_full()
-                    .h(px(300.))
+                    .h(px(260.))
+                    .rounded_t(CARD_RADIUS - px(2.))
                     .object_fit(ObjectFit::Cover)
                     .opacity(if m.locked { 0.45 } else { 0.25 }),
             )
@@ -319,7 +332,7 @@ fn player_card(
             .top_0()
             .left_0()
             .size_full()
-            .rounded(theme::RADIUS_CARD - px(2.))
+            .rounded(CARD_RADIUS - px(2.))
             .border_2()
             .border_color(theme::SHADE10),
     );
@@ -353,9 +366,9 @@ fn player_card(
                     }),
             )
             .child(
-                tabular(div())
+                div()
                     .mt(px(2.))
-                    .text_size(theme::MICRO)
+                    .text_size(px(11.))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(colors.text)
                     .child(format!("{}W - {}L", rank.wins, rank.losses)),
@@ -432,7 +445,7 @@ fn player_card(
                 .items_center()
                 .justify_center()
                 .rounded(px(20.))
-                .bg(theme::SHADE10)
+                .bg(theme::HELMET_WELL)
                 .child(icon(icons::CS_HELMET, px(24.), theme::SHADE4))
                 .into_any_element(),
         }),
@@ -440,24 +453,18 @@ fn player_card(
     // Mastery and stats.
     let record = m.record;
     let dim = |text: String, strong: bool| {
-        tabular(div())
-            .line_height(px(17.))
-            .text_size(theme::META)
+        div()
+            .line_height(px(16.))
+            .text_size(px(11.))
             .font_weight(theme::SEMIBOLD)
             .text_color(if strong {
-                theme::TEXT
+                theme::STATS_LABEL
             } else {
-                theme::TEXT_HINT
+                theme::SHADE4
             })
             .child(text)
     };
-    let wr_color = record.map_or(theme::TEXT_HINT, |r| {
-        if r.win_rate() >= 0.5 {
-            theme::WIN
-        } else {
-            theme::LOSS
-        }
-    });
+    let wr_color = record.map_or(theme::SHADE4, |r| theme::win_rate_color(r.win_rate()));
     let short = |v: f64| {
         if v.fract().abs() < 0.05 {
             format!("{v:.0}")
@@ -496,14 +503,14 @@ fn player_card(
         .when(!view.mode.is_aram(), |d| {
             d.child(
                 div()
-                    .mt(px(6.))
+                    .mt(px(7.))
                     .flex()
-                    .gap(theme::SPACE_3)
+                    .gap(theme::SPACE_4)
                     .child(
                         div()
                             .flex()
                             .flex_col()
-                            .items_end()
+                            .items_center()
                             .child(dim(wr, record.is_some()).text_color(wr_color))
                             .child(dim(games, record.is_some())),
                     )
@@ -511,7 +518,7 @@ fn player_card(
                         div()
                             .flex()
                             .flex_col()
-                            .items_start()
+                            .items_center()
                             .child(dim(kda, record.is_some()))
                             .child(dim(avg, record.is_some())),
                     ),
@@ -551,13 +558,13 @@ fn player_card(
         let mut top = div()
             .id(("cs-player-top", team * 10 + index))
             .absolute()
-            .top(px(8.))
-            .right(px(8.))
+            .top(px(6.))
+            .right(px(5.))
             .flex()
-            .gap(px(2.))
+            .gap(px(4.))
             .on_hover(cx.listener(move |page, on: &bool, _, cx| page.set_hover(target, *on, cx)))
             .children(m.top_champions.iter().take(3).map(|r| {
-                champion_icon(
+                avatar(
                     state.champion_image(r.champion_id),
                     &name_of(state, r.champion_id),
                     px(16.),
@@ -659,7 +666,8 @@ fn top_champions_popup(state: &AppState, m: &ChampSelectMember) -> Div {
         .w(px(186.))
         .p(px(6.))
         .gap(px(4.))
-        .bg(theme::SHADE9)
+        .border_0()
+        .bg(theme::SHADE10)
         .children(m.top_champions.iter().take(6).map(|r| {
             let name = name_of(state, r.champion_id);
             div()
@@ -669,12 +677,25 @@ fn top_champions_popup(state: &AppState, m: &ChampSelectMember) -> Div {
                 .h(px(40.))
                 .px(px(6.))
                 .rounded(theme::RADIUS_SMALL)
-                .bg(theme::SHADE7)
-                .child(champion_icon(
-                    state.champion_image(r.champion_id),
-                    &name,
-                    px(28.),
-                ))
+                .bg(theme::SHADE9)
+                .child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        // Room for the role icon over the right edge.
+                        .when(r.role.is_some(), |d| d.w(px(40.)))
+                        .child(champion_icon(
+                            state.champion_image(r.champion_id),
+                            &name,
+                            px(28.),
+                        ))
+                        .children(r.role.map(|role| {
+                            role_icon(Some(role), px(15.), theme::TEXT)
+                                .absolute()
+                                .left(px(26.))
+                                .top(px(7.))
+                        })),
+                )
                 .child(
                     div()
                         .flex()
@@ -704,7 +725,7 @@ fn top_champions_popup(state: &AppState, m: &ChampSelectMember) -> Div {
                                 .child(div().text_color(theme::TEXT_HINT).child("-"))
                                 .child(
                                     div()
-                                        .text_color(theme::TEXT_LABEL)
+                                        .text_color(theme::kda_color(Some(r.kda())))
                                         .child(format!("{:.1} KDA", r.kda())),
                                 ),
                         ),
@@ -732,10 +753,10 @@ fn enemy_menu(
             .h(px(32.))
             .rounded(px(8.))
             .cursor_pointer()
-            .text_size(theme::BODY)
+            .text_size(px(14.))
             .font_weight(theme::SEMIBOLD)
             .when(primary, |d| {
-                d.bg(theme::PRIMARY)
+                d.bg(primary_fill())
                     .text_color(theme::TEXT)
                     .hover(|s| s.bg(theme::PRIMARY_HOVER))
             })
