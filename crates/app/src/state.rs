@@ -295,7 +295,8 @@ pub struct AppState {
     pub champ_select: Option<Box<ChampSelectView>>,
     /// Result of the last rune / item / spell import.
     pub last_import: Option<ImportReport>,
-    /// The logged-in summoner's profile with recent games.
+    /// The logged-in summoner's profile with recent games. While the client
+    /// is closed, the profile of the account that logged in last.
     pub profile: Option<Box<ProfileView>>,
     /// The match details page's game.
     pub selected_match: MatchState,
@@ -473,12 +474,11 @@ impl AppState {
                     self.ranked = None;
                     self.solo_rank = None;
                     self.champ_select = None;
-                    self.profile = None;
                     self.phase = GameflowPhase::None;
                 }
                 self.connection = connection;
             }
-            EngineEvent::Summoner(summoner) => self.summoner = Some(summoner),
+            EngineEvent::Summoner(summoner) => self.set_summoner(summoner),
             EngineEvent::Ranked(ranked) => {
                 self.solo_rank = RankView::solo_from_lcu(&ranked);
                 self.ranked = Some(ranked);
@@ -643,6 +643,19 @@ impl AppState {
             EngineEvent::Content(response) => self.content.apply(response),
         }
         cx.notify();
+    }
+
+    /// Sets the logged-in summoner. The profile on screen may be another
+    /// account's, from before this login.
+    fn set_summoner(&mut self, summoner: Summoner) {
+        if self
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.puuid != summoner.puuid)
+        {
+            self.profile = None;
+        }
+        self.summoner = Some(summoner);
     }
 
     // ------------------------------------------------------------ navigation
@@ -1107,6 +1120,14 @@ impl AppState {
 
     fn apply_settings(&mut self, settings: Settings) {
         let old = std::mem::replace(&mut self.settings, settings);
+        // The account of the saved profile was forgotten.
+        if self.summoner.is_none()
+            && let Some(profile) = &self.profile
+            && old.seen_accounts.iter().any(|a| a.puuid == profile.puuid)
+            && !(self.settings.seen_accounts.iter()).any(|a| a.puuid == profile.puuid)
+        {
+            self.profile = None;
+        }
         if old.build_source != self.settings.build_source
             || old.blitz_build_tier != self.settings.blitz_build_tier
             || old.blitz_url() != self.settings.blitz_url()
@@ -1247,6 +1268,15 @@ impl AppState {
             None => self.settings.seen_accounts.first().cloned(),
         };
         account.filter(|a| !a.game_name.is_empty())
+    }
+
+    /// PUUID of the account `profile` belongs to: the logged-in summoner,
+    /// else the account that logged in last.
+    pub fn own_puuid(&self) -> Option<&str> {
+        match &self.summoner {
+            Some(summoner) => Some(&summoner.puuid),
+            None => self.profile.as_ref().map(|p| p.puuid.as_str()),
+        }
     }
 
     /// Current patch (`"26.23"`) from Data Dragon, once loaded.
@@ -1533,6 +1563,37 @@ mod tests {
 
         state.summoner = Some(Summoner::default());
         assert_eq!(state.account(), None);
+    }
+
+    #[test]
+    fn the_last_profile_stays_until_another_account_logs_in() {
+        let (mut state, _rx) = test_state();
+        assert_eq!(state.own_puuid(), None);
+        let profile = crate::demo::profile::own_profile();
+        let puuid = profile.puuid.clone();
+        state.profile = Some(Box::new(profile));
+        assert_eq!(state.own_puuid(), Some(puuid.as_str()));
+
+        // Forgetting the account while the client is closed drops it.
+        let mut settings = state.settings.clone();
+        settings.seen_accounts = crate::demo::settings::seen_accounts();
+        state.apply_settings(settings.clone());
+        let saved = state.profile.clone();
+        assert!(saved.is_some());
+        settings.seen_accounts.remove(0);
+        state.apply_settings(settings);
+        assert!(state.profile.is_none());
+        state.profile = saved;
+
+        let summoner = |puuid: &str| Summoner {
+            puuid: puuid.to_owned(),
+            ..Summoner::default()
+        };
+        state.set_summoner(summoner(&puuid));
+        assert!(state.profile.is_some());
+        state.set_summoner(summoner("another"));
+        assert!(state.profile.is_none());
+        assert_eq!(state.own_puuid(), Some("another"));
     }
 
     fn view(champion_id: i64, role: Option<Role>) -> ChampionBuildView {

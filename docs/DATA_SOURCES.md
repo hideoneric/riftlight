@@ -358,6 +358,9 @@ No source reports these, so Riftlight records or computes them.
   logged-in player, league-v4 entries for a looked-up player. The file is
   `lp_history.json` next to the settings file and stays on the computer.
   A game gets an LP change only when two snapshots are one game apart.
+- Last profile. The engine saves the logged-in player's profile as the LCU
+  reported it, to show it while the client is closed. The file is
+  `last_profile.json` in the data folder and stays on the computer.
 - Performance score (MVP and the "Nth" pills), win probability, analysis
   scores and the gold value of missed CS. The formulas are in the
   `rl_engine::match_analysis` module docs. The UI labels them as

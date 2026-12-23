@@ -19,6 +19,7 @@ pub mod content;
 mod error;
 pub mod events;
 pub mod hud;
+pub mod last_profile;
 pub mod live_game;
 pub mod lp_history;
 pub mod match_analysis;

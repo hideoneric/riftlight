@@ -16,6 +16,7 @@ use rl_lcu::models::{
 };
 use rl_riot_api::dto::{LeagueEntryDto, MatchDto, ParticipantDto, TimelineDto};
 use rl_stats::Role;
+use serde::{Deserialize, Serialize};
 
 use crate::lp_history::LpSnapshot;
 
@@ -39,16 +40,18 @@ pub mod queue {
 }
 
 /// Where a profile's data came from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProfileSource {
     /// The League client: the logged-in player.
+    #[default]
     Client,
     /// The Riot API with the user's key: a looked-up player.
     RiotApi,
 }
 
 /// Ranked standing in one queue.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct QueueRank {
     /// `RANKED_SOLO_5x5`, `RANKED_FLEX_SR`, ...
     pub queue: String,
@@ -128,7 +131,8 @@ pub fn is_apex(tier: &str) -> bool {
 }
 
 /// Failed requests within an otherwise successful Riot ID lookup.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LookupErrors {
     /// League entries failed. Missing ranks do not mean unranked.
     pub ranks: Option<String>,
@@ -140,7 +144,8 @@ pub struct LookupErrors {
 
 /// Progress in the Arena challenge "Adapt to All Situations": first
 /// places with different champions, up to the title "Arena God".
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ArenaGod {
     /// Champions with a first place.
     pub done: i64,
@@ -168,7 +173,8 @@ impl ArenaGod {
 }
 
 /// A player's profile with recent games.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProfileView {
     /// PUUID.
     pub puuid: String,
@@ -214,7 +220,8 @@ impl ProfileView {
 }
 
 /// A finished game.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MatchView {
     /// Platform such as `EUW1`.
     pub platform: String,
@@ -312,7 +319,8 @@ impl MatchView {
 }
 
 /// One player's end of game stats.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct PlayerStats {
     /// PUUID (empty for bots and hidden players).
     pub puuid: String,
@@ -409,7 +417,8 @@ pub struct PlayerStats {
 }
 
 /// Damage by type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DamageSplit {
     /// All damage.
     pub total: i64,
@@ -452,7 +461,8 @@ impl PlayerStats {
 }
 
 /// One team's totals.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TeamStats {
     /// 100 or 200 (Arena: subteam 1 to 8).
     pub team_id: i64,
