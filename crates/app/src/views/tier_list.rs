@@ -16,7 +16,9 @@ use gpui::{
 use rl_engine::blitz::{MetaQuery, MetaRows, MetaStats, MetaTable};
 use rl_engine::stats::{Role, TierGrade};
 
-use crate::components::{PageHeader, TextInputEvent, champion_icon, role_icon, truncate_chars};
+use crate::components::{
+    PageHeader, TextInputEvent, champion_icon, role_icon, text_width, truncate_width,
+};
 use crate::format::format_percent;
 use crate::state::AppState;
 use crate::theme;
@@ -53,8 +55,8 @@ const BLOCK_RADIUS: gpui::Pixels = px(16.);
 const TILE_WIDTH: f32 = 145.;
 /// Width of a trio tile.
 const TRIO_WIDTH: f32 = 175.;
-/// Longest name a tile shows before "...".
-const NAME_CHARS: usize = 8;
+/// Width of a champion tile's name; a longer one ends in "…".
+const NAME_WIDTH: gpui::Pixels = px(67.);
 
 /// The tier list page.
 pub struct TierListPage {
@@ -153,7 +155,7 @@ impl TierListPage {
         }
     }
 
-    fn blocks(&self, mode: GameMode, tiles: &[Tile], cx: &Context<Self>) -> Div {
+    fn blocks(&self, mode: GameMode, tiles: &[Tile], window: &Window, cx: &Context<Self>) -> Div {
         let state = self.state.read(cx);
         let mut index = 0usize;
         div()
@@ -169,7 +171,7 @@ impl TierListPage {
                         let element = if tile.ids.len() > 1 {
                             trio_tile(tile, state)
                         } else {
-                            champion_tile(tile, state)
+                            champion_tile(tile, state, window)
                         };
                         let state = self.state.clone();
                         let (id, role) = (tile.ids[0], tile.role);
@@ -257,7 +259,7 @@ fn to_tiles(rows: &MetaRows, state: &AppState) -> Vec<Tile> {
 }
 
 impl Render for TierListPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mode = self.mode(cx);
         let query = self.query(mode, cx);
         let meta = common::request(&self.state, query, cx);
@@ -325,7 +327,7 @@ impl Render for TierListPage {
                     if tiles.is_empty() {
                         common::empty_card(empty_text(mode, stats))
                     } else {
-                        self.blocks(mode, &tiles, cx).into_any_element()
+                        self.blocks(mode, &tiles, window, cx).into_any_element()
                     }
                 }
                 None => common::empty_card("No data."),
@@ -497,7 +499,7 @@ fn framed_portrait(id: i64, name: &str, grade: TierGrade, size: f32, state: &App
 }
 
 /// Portrait with role badge, name and rate.
-fn champion_tile(tile: &Tile, state: &AppState) -> AnyElement {
+fn champion_tile(tile: &Tile, state: &AppState, window: &Window) -> AnyElement {
     let name = &tile.names[0];
     let portrait = div()
         .relative()
@@ -537,7 +539,9 @@ fn champion_tile(tile: &Tile, state: &AppState) -> AnyElement {
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .whitespace_nowrap()
-                        .child(truncate_chars(name, NAME_CHARS)),
+                        .child(truncate_width(name, NAME_WIDTH, |text| {
+                            text_width(text, theme::BODY, theme::SEMIBOLD, window)
+                        })),
                 )
                 .when_some(tile.rate, |d, rate| {
                     d.child(
@@ -665,6 +669,20 @@ fn blocks_skeleton(trios: bool) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_names_are_cut_by_width() {
+        // Every character 8px wide, but the space 4px.
+        let width = |text: &str| {
+            text.chars()
+                .fold(px(0.), |sum, c| sum + px(if c == ' ' { 4. } else { 8. }))
+        };
+        let cut = |name| truncate_width(name, px(72.), width);
+        assert_eq!(cut("Lissandra"), "Lissandra");
+        assert_eq!(cut("Fiddlesticks"), "Fiddlest\u{2026}");
+        assert_eq!(cut("Twisted Fate"), "Twisted \u{2026}");
+        assert_eq!(truncate_width("Ivern", px(1.), width), "\u{2026}");
+    }
 
     #[test]
     fn every_mode_has_a_table_and_a_title() {

@@ -98,15 +98,15 @@ impl ChampionPage {
                     TableColumn::flex("Player"),
                     TableColumn {
                         label: "Rank".into(),
-                        width: Some(px(240.)),
+                        width: Some(px(236.)),
                         centered: false,
                         info: false,
                     },
-                    TableColumn::fixed("Favorite Keystone", px(140.)),
-                    TableColumn::fixed("OTP Score", px(90.)),
-                    TableColumn::fixed("Games", px(94.)),
-                    TableColumn::fixed("Pick Rate", px(92.)),
-                    TableColumn::fixed("Win Rate", px(88.)),
+                    TableColumn::fixed("Favorite Keystone", px(159.)),
+                    TableColumn::fixed("OTP Score", px(109.)),
+                    TableColumn::fixed("Games", px(86.)),
+                    TableColumn::fixed("Pick Rate", px(101.)),
+                    TableColumn::fixed("Win Rate", px(90.)),
                 ];
                 let sort = Self::on_index(cx, |ui, i| {
                     if i >= 3 {
