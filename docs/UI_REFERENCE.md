@@ -1170,8 +1170,8 @@ Tabs:
   (`#242A2B`). Customize replaces the card with its options panel (`shade8`,
   12px padding, 32px close button). The previews are drawn with elements and
   Data Dragon icons, not screenshots.
-- Account: profile card (47px banner, 64px avatar in a 4px `shade6` ring,
-  name 20 bold beside it, a `menu_surface` info box 24px in with Riot ID,
+- Account: profile card (47px banner, 64px avatar in a 4px `shade9` ring,
+  name 20 bold beside it, a box in `info_box` 24px in with Riot ID,
   level, region, PUUID masked until Show Details and last login, 36px
   buttons), App Data (folder tiles 162x120) and League Accounts (rows 16px
   title, 36px red Forget). Section cards have 20px padding, a 16px title,
@@ -1282,6 +1282,7 @@ card fill and 35% for the border; hover raises them to 20% and 60%.
 | Switch knob off | `toggle_knob_off` | `#73777F` |
 | Overlay card "Enabled" button | `enabled_fill` | `#0C3412` |
 | Settings row whose switch is on | `row_on` | `#141E1D` |
+| Fields box of the account card | `info_box` | `#181C22` |
 
 ### Tier list badges
 

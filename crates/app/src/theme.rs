@@ -76,7 +76,10 @@ pub const BUILD_LIST_BG: Rgba = hex(0x1A1D24);
 pub const TITLE_FIELD: Rgba = hex(0x25282F);
 /// Nav menus, the search dialog's input row, search fields and role groups.
 pub const MENU_SURFACE: Rgba = hex(0x181A20);
-/// Hovered or selected menu row, selected settings nav row, key chips.
+/// Fields box of the account card in the settings.
+pub const INFO_BOX: Rgba = hex(0x181C22);
+/// Hovered or selected menu row, selected settings nav row, key chips,
+/// borders of filter controls and their selected segment.
 pub const MENU_HOVER: Rgba = hex(0x353940);
 /// Selected nav and tab underline, "New" badges, the game badge.
 pub const ACCENT: Rgba = hex(0xD5A038);
@@ -530,6 +533,7 @@ mod tests {
             "key_w" => KEY_W,
             "key_e" => KEY_E,
             "key_r" => KEY_R,
+            "info_box" => INFO_BOX,
             "online" => ONLINE,
             "toggle_on" => TOGGLE_ON,
             "toggle_off" => TOGGLE_OFF,
