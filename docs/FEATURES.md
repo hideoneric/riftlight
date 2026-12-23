@@ -105,7 +105,7 @@ the Windows demo checks and remaining live tests.
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment and Arena item offer overlays | Built | Card titles read from the screen, Blitz.gg tiers | Windows needs text recognition for the game's language. macOS needs the Screen Recording permission and is untested. |
-| Overlay windows | Partial | gpui pop-ups and Windows window flags | Use Borderless or Windowed mode. Each widget intercepts clicks inside it. The Windows visibility fix needs a live retest. |
+| Overlay windows | Partial | gpui pop-ups, Windows window flags and the macOS window level | Use Borderless or Windowed mode. Each widget intercepts clicks inside it. The Windows and macOS visibility fixes need a live retest. |
 
 ## App
 

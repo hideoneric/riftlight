@@ -322,9 +322,11 @@ instead of guessing the API. These quirks are handled in this code base:
   height is fixed at 36px.
 - Wayland ignores `TitlebarOptions::title`. `main.rs` calls
   `window.set_window_title` as well.
-- `WindowKind::PopUp` keeps a window on top on macOS, but on Windows it
-  only sets `WS_EX_TOOLWINDOW`. `overlay::keep_on_top` adds
-  `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`.
+- `WindowKind::PopUp` does not keep a window above the game. On Windows it
+  only sets `WS_EX_TOOLWINDOW`, and `overlay::keep_on_top` adds
+  `WS_EX_TOPMOST` and `WS_EX_NOACTIVATE`. On macOS it uses window level
+  101, but League's borderless window is at 1000, so `keep_on_top` raises
+  the level above the game's.
 - gpui's app does not start under Wine, and debug builds load shaders from
   the gpui source folder, so the Windows build is checked with tests only.
 - Updating an entity during `render` notifies its observers and re-renders.

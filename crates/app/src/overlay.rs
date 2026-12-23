@@ -19,9 +19,12 @@
 //! focus from the game. It also removes the title bar style Windows gives
 //! every such window, because Windows 11 draws a thin rounded border and a
 //! shadow around windows that have it. Nothing can draw over exclusive fullscreen, so the
-//! game must run Borderless or Windowed. On macOS gpui already makes a
-//! pop-up a non-activating panel at `NSPopUpWindowLevel` that joins every
-//! Space, including a fullscreen game's, so nothing extra is needed there.
+//! game must run Borderless or Windowed.
+//!
+//! On macOS, gpui makes a pop-up a non-activating panel that joins every
+//! Space, including a fullscreen game's, but only at `NSPopUpWindowLevel`
+//! (101). League raises its own window to 1000 when it fills the screen, so
+//! [`keep_on_top`] moves the widgets above that.
 
 use std::collections::HashMap;
 
@@ -216,8 +219,56 @@ fn keep_on_top(window: &gpui::Window) {
     }
 }
 
-/// Other platforms keep `WindowKind::PopUp` windows on top by themselves.
-#[cfg(not(windows))]
+/// Keeps an overlay window above the game, also while Riftlight is not the
+/// active application, which it never is during a game, and without the
+/// shadow and border macOS draws around it.
+///
+/// League's window is at level 1000 (`NSScreenSaverWindowLevel`) in
+/// Borderless, and a game that captures the display is at the shielding
+/// level. One above the shielding level clears both.
+#[cfg(target_os = "macos")]
+fn keep_on_top(window: &gpui::Window) {
+    use core_graphics::display::CGShieldingWindowLevel;
+    use objc::runtime::{NO, Object};
+    use objc::{msg_send, sel, sel_impl};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    /// `NSWindowStyleMaskTitled`.
+    const TITLED: usize = 1;
+
+    let view = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr().cast::<Object>(),
+        _ => {
+            tracing::warn!("no AppKit handle for an overlay window; it may stay behind the game");
+            return;
+        }
+    };
+    // SAFETY: `view` belongs to a live gpui window, and this is the main
+    // thread. A message to a nil window does nothing.
+    unsafe {
+        let panel: *mut Object = msg_send![view, window];
+        let level = CGShieldingWindowLevel() as isize + 1;
+        let current: isize = msg_send![panel, level];
+        if current == level {
+            // The game cannot go above this level, and raising the widgets
+            // again would change which one is in front where two overlap.
+            return;
+        }
+        let _: () = msg_send![panel, setLevel: level];
+        // AppKit can hide a panel while its application is not active.
+        let _: () = msg_send![panel, setHidesOnDeactivate: NO];
+        // gpui gives every window the title bar style. macOS draws a thin
+        // line and a shadow around such a window, which is larger than what
+        // some widgets draw.
+        let style: usize = msg_send![panel, styleMask];
+        let _: () = msg_send![panel, setStyleMask: style & !TITLED];
+        let _: () = msg_send![panel, setHasShadow: NO];
+        let _: () = msg_send![panel, orderFrontRegardless];
+    }
+}
+
+/// Linux is only for debugging, without a game to stay above.
+#[cfg(not(any(windows, target_os = "macos")))]
 fn keep_on_top(_window: &gpui::Window) {}
 
 /// Moves a new overlay window down to where it was meant to open. gpui
