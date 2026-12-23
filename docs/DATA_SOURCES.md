@@ -322,8 +322,15 @@ file is on disk:
 | `rcp-be-lol-game-data/global/default/content/src/leagueclient/gamemodeassets/{classic_sru,aram,gamemodex}/img/game-select-icon-active.png`, `.../cherry/img/icon-v2.png` | Game mode icons (stats and tier list headers, match header, profile queue rows) |
 | `rcp-fe-lol-match-history/global/default/right_icons_grub.png` | Objective icons in the scoreboard (one sprite) |
 | `rcp-fe-lol-store/global/default/storefront/addon/public/img/ric-lol-icon.svg` | League of Legends emblem (game switcher, dialogs, settings) |
+| `rcp-be-lol-game-data/global/default/content/src/leagueclient/gamemodeassets/{classic_sru,aram}/img/parties-background.jpg`, `.../cherry/img/gameflow-background.jpg` | Map landscapes behind LP History and the champ select panel |
+| `rcp-be-lol-game-data/global/default/assets/characters/<champion>/skins/base/images/<champion>_splash_centered_0.jpg` | Splash art with the champion in the middle (ARAM pick cards, Arena and ARAM Mayhem match details) |
+| `rcp-fe-lol-jade/global/default/{masteries-background,req_bar_long_max,req_bar_long_disabled}.png` | League Classic mastery trees: painted panel and connectors |
+| `rcp-fe-lol-jade/global/default/{runesbackground,runetargetred,runetargetyellow,runetargetblue,runetargetblack}.png` | League Classic rune board and its empty slots |
+| `rcp-fe-lol-jade/global/default/old_sr_illustration.png` | Backdrop of the League Classic pages |
 
-`<tier>` is `iron` to `challenger`, lowercase.
+`<tier>` is `iron` to `challenger`, `<champion>` is Data Dragon's champion
+id, both lowercase. The landscapes, splash arts and League Classic files are
+requested by the pages that draw them, not at the start.
 
 Failures: every error is an `rl_blitz::Error`. The engine treats it as "no
 Blitz.gg data", falls back to local statistics, and shows a short reason in the
@@ -368,7 +375,8 @@ Module `rl_engine::content` (`client.rs` fetches and caches, `parse.rs` and
 | `GET https://utils.iesdev.com/static/json/lol/riot/versions` | Current and previous patch for the files below (Blitz.gg static JSON) |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json?patch=<version>&lang=en` | League Classic mastery trees |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/runes.json?patch=<version>&lang=en` | League Classic runes |
-| `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<slot>.project_jade.png` (CommunityDragon) | Mastery and rune icons |
+| `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<icon>.png` (CommunityDragon) | Mastery and rune icons |
+| `GET .../rcp-be-lol-game-data/global/default/v1/jade-perks.json` (CommunityDragon) | Icon of each League Classic rune |
 | `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions, rarity, icon file names. The offer overlays load the same file in the game's language (`augments_<locale>`), and Arena item names from Data Dragon's `item.json` |
 | `GET {blitz base}/aram_mayhem_augments`, `GET {blitz base}/arena_augments` (Blitz.gg data API, base URL from Settings) | Augment tiers and top champions |
 | `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/stages_en_us`, `missions_en_us`, `rewards_en_us` | ARAM Mayhem headliners, audition missions, Superstar Rank and band rewards |
@@ -376,6 +384,7 @@ Module `rl_engine::content` (`client.rs` fetches and caches, `parse.rs` and
 | `GET https://www.leagueoflegends.com/<locale>/news/` | Article list (the page data in the `__NEXT_DATA__` script) |
 | `GET https://www.leagueoflegends.com/<locale>/news/<...>/` | One article (masthead and rich text blades) |
 | `GET https://cmsassets.rgpub.io/...` | Article cover and banner images |
+| `GET https://i.ytimg.com/vi/<video>/maxresdefault.jpg` | YouTube's thumbnail of a video in an article, when that article is opened |
 
 League Classic items need no extra request: they are the Data Dragon items
 with ids 770000 to 779999 that are available on map 453.
@@ -386,8 +395,8 @@ with ids 770000 to 779999 that are available on map 453.
   2 hours, the news list for 15 minutes, articles for 1 hour. Failures are
   not cached.
 - Images are downloaded once to `<images dir>/content/` under a hash of the
-  URL. Only HTTPS URLs on `raw.communitydragon.org`, `cmsassets.rgpub.io` and
-  `ddragon.leagueoflegends.com` are fetched. A JPEG, PNG or WebP image wider
+  URL. Only HTTPS URLs on `raw.communitydragon.org`, `cmsassets.rgpub.io`,
+  `ddragon.leagueoflegends.com` and `i.ytimg.com` are fetched. A JPEG, PNG or WebP image wider
   than 2112 px (the page's maximum width at a display scale of two) is
   scaled down to that width once, on disk, because the UI decodes every
   image at full size. A thumbnail request (article cards) also writes a

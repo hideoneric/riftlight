@@ -26,10 +26,11 @@ pub const BLITZ_CDN: &str = "https://blitz-cdn-plain.blitz.gg/blitz/lol/league-c
 const DATA_DRAGON: &str = "https://ddragon.leagueoflegends.com";
 
 /// Hosts images may come from.
-pub const IMAGE_HOSTS: [&str; 3] = [
+pub const IMAGE_HOSTS: [&str; 4] = [
     "raw.communitydragon.org",
     "cmsassets.rgpub.io",
     "ddragon.leagueoflegends.com",
+    "i.ytimg.com",
 ];
 
 /// Widest an image is drawn: the page's maximum width (1056 px) at a
@@ -138,11 +139,9 @@ impl ContentClient {
                     .await
                     .and_then(|t| parse::classic_masteries(&t).map(Arc::new)),
             ),
-            ContentRequest::ClassicRunes => ContentResponse::ClassicRunes(
-                self.classic("runes")
-                    .await
-                    .and_then(|t| parse::classic_runes(&t).map(Arc::new)),
-            ),
+            ContentRequest::ClassicRunes => {
+                ContentResponse::ClassicRunes(self.classic_runes().await.map(Arc::new))
+            }
             ContentRequest::Augments(mode) => {
                 ContentResponse::Augments(mode, self.augments(mode).await.map(Arc::new))
             }
@@ -204,6 +203,18 @@ impl ContentClient {
             DATA_TTL,
         )
         .await
+    }
+
+    async fn classic_runes(&self) -> Result<Vec<super::ClassicRune>, String> {
+        let icons_url = format!("{CDRAGON_GAME_DATA}/v1/jade-perks.json");
+        let (runes, icons) = futures::join!(self.classic("runes"), self.text(&icons_url, DATA_TTL));
+        let icons = icons
+            .and_then(|t| parse::rune_icons(&t))
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "rune icons failed, using one icon per slot");
+                Default::default()
+            });
+        parse::classic_runes(&runes?, &icons)
     }
 
     async fn augments(&self, mode: AugmentMode) -> Result<super::AugmentList, String> {
