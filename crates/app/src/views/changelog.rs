@@ -97,6 +97,22 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.12",
+        date: Some((2026, 12, 23)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[Note {
+                heading: "Your profile without League",
+                body: "While the League client is closed, Riftlight opens the profile of the \
+                       last account that logged in, with its ranks, recent games and LP \
+                       history. Log in to League once with this version to save it.",
+                bullets: &[],
+            }],
+        }],
+    },
+    Release {
         version: "v0.1.11",
         date: Some((2026, 12, 23)),
         sections: &[Section {
