@@ -31,11 +31,13 @@ unicode-segmentation.workspace = true
 windows.workspace = true
 raw-window-handle.workspace = true
 
-# Finds the frontmost application (src/game_focus.rs) and reads the augment
-# cards on screen (src/offer_reader.rs).
+# Keeps the overlay windows above the game (src/overlay.rs), finds the
+# frontmost application (src/game_focus.rs) and reads the augment cards on
+# screen (src/offer_reader.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics.workspace = true
 objc.workspace = true
+raw-window-handle.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_System_LibraryLoader"] }
