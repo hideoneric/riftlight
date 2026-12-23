@@ -11,8 +11,8 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, prelude::FluentBuilder, px,
+    ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    TextRun, Window, div, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     ClassicChampion, ClassicRune, ContentRequest, Mastery, MasteryTree, RuneSlot,
@@ -27,7 +27,7 @@ use crate::content::Slot;
 use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
-use crate::views::content_ui::{RichTooltip, header, skeleton_grid, slot_state};
+use crate::views::content_ui::{RichTooltip, gold_frame, header, skeleton_grid, slot_state};
 use crate::views::{ChampionTab, ClassicTab, GameMode, Page};
 
 /// Mastery points a page may spend.
@@ -100,7 +100,7 @@ const DEMO_GLYPH: i64 = 775295;
 const DEMO_QUINT: i64 = 775337;
 
 impl Render for ClassicPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self
             .state
             .read(cx)
@@ -134,7 +134,7 @@ impl Render for ClassicPage {
         };
         let body = match tab {
             ClassicTab::Champions => self.champions(cx),
-            ClassicTab::Items => self.items(cx),
+            ClassicTab::Items => self.items(window, cx),
             ClassicTab::Masteries => self.masteries(cx),
             ClassicTab::Runes => self.runes(cx),
         };
@@ -205,7 +205,7 @@ impl ClassicPage {
                     s.open_champion_on(id, None, ChampionTab::Build(GameMode::LeagueClassic), cx)
                 })
             })
-            .child(gold_frame(path, px(82.)))
+            .child(gold_tile(path, px(82.)))
             .child(
                 div()
                     .w_full()
@@ -220,21 +220,11 @@ impl ClassicPage {
     }
 }
 
-/// An image in the League Classic gold frame: 1px gold, 2px dark gap.
-fn gold_frame(path: Option<PathBuf>, size: gpui::Pixels) -> gpui::Div {
-    let inner = size - px(6.);
-    div()
-        .size(size)
-        .flex_none()
-        .p(px(2.))
-        .border_1()
-        .border_color(theme::CLASSIC_GOLD)
-        .bg(theme::SHADE10)
-        .child(match path {
-            Some(path) => sized_img(path).size(inner).into_any_element(),
-            None => div().size(inner).bg(theme::SHADE8).into_any_element(),
-        })
-        .hover(|s| s.border_color(theme::ACCENT))
+/// [`content_ui::gold_frame`] of a clickable tile.
+///
+/// [`content_ui::gold_frame`]: crate::views::content_ui::gold_frame
+fn gold_tile(path: Option<PathBuf>, size: gpui::Pixels) -> gpui::Div {
+    gold_frame(path, size).hover(|s| s.border_color(theme::ACCENT))
 }
 
 // ---------------------------------------------------------------- items
@@ -270,19 +260,48 @@ fn classic_items(data: &StaticData) -> Vec<&Item> {
     items
 }
 
-/// Shortens words that do not fit the 66px cell ("Bloodrazor" to
-/// "Bloodra...").
-fn cell_label(name: &str) -> String {
+/// Width of an item's name under its picture.
+const ITEM_LABEL: f32 = ITEM_CELL - 2.;
+
+/// Cuts the words that are wider than `max` to fit it on one line
+/// ("Ohmwrecker" to "Ohmwr..."). `width` measures a text.
+fn cell_label(name: &str, max: Pixels, width: impl Fn(&str) -> Pixels) -> String {
     name.split_whitespace()
-        .map(|w| {
-            if w.chars().count() > 9 {
-                format!("{}...", w.chars().take(7).collect::<String>())
-            } else {
-                w.to_owned()
+        .map(|word| {
+            if width(word) <= max {
+                return word.to_owned();
             }
+            let mut cut = word;
+            while let Some((end, _)) = cut.char_indices().next_back() {
+                cut = &cut[..end];
+                let short = format!("{cut}...");
+                if width(&short) <= max {
+                    return short;
+                }
+            }
+            word.to_owned()
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Width of `text` in the style of the item names. The text system keeps
+/// what it measured, so asking again in the next frame is cheap.
+fn item_label_width(text: &str, window: &Window) -> Pixels {
+    let mut font = window.text_style().font();
+    font.weight = theme::SEMIBOLD;
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: theme::TEXT.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.to_owned().into(), theme::META, &[run], None)
+        .width
 }
 
 fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip {
@@ -295,7 +314,7 @@ fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip
     RichTooltip {
         icon: state.item_image(item.id),
         title: item.name.clone().into(),
-        subtitle: Some((format!("{}g", item.gold.total).into(), theme::TIER_1)),
+        subtitle: Some((format!("{}g", item.gold.total).into(), theme::CLASSIC_PRICE)),
         body: item.description.clone(),
         footer_label: "Builds from".into(),
         footer: from
@@ -307,7 +326,7 @@ fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip
 }
 
 impl ClassicPage {
-    fn items(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn items(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         let Some(data) = state.static_data.clone() else {
             return skeleton_grid(48, px(60.), px(98.), px(6.));
@@ -335,16 +354,18 @@ impl ClassicPage {
                     .flex_col()
                     .items_center()
                     .gap(px(6.))
-                    .child(gold_frame(path, px(60.)))
+                    .child(gold_tile(path, px(60.)))
                     .child(
                         div()
-                            .w(px(ITEM_CELL - 2.))
+                            .w(px(ITEM_LABEL))
                             .text_center()
                             .text_size(theme::META)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .line_height(px(16.))
-                            .child(cell_label(&item.name)),
+                            .child(cell_label(&item.name, px(ITEM_LABEL), |text| {
+                                item_label_width(text, window)
+                            })),
                     )
                     .tooltip(move |_, cx| {
                         let t = RichTooltip {
@@ -1106,8 +1127,11 @@ mod tests {
 
     #[test]
     fn long_words_are_shortened() {
-        assert_eq!(cell_label("Madred's Bloodrazor"), "Madred's Bloodra...");
-        assert_eq!(cell_label("Infinity Edge"), "Infinity Edge");
+        // Every character is 8px wide, so eight fit.
+        let label = |name| cell_label(name, px(64.), |t| px(8. * t.chars().count() as f32));
+        assert_eq!(label("Madred's Bloodrazor"), "Madred's Blood...");
+        assert_eq!(label("Infinity Edge"), "Infinity Edge");
+        assert_eq!(cell_label("Edge", px(1.), |_| px(9.)), "Edge");
     }
 
     #[test]
