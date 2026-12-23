@@ -131,6 +131,10 @@ pub struct OverlaySettings {
     pub ui_scale_pct: u16,
     /// Background transparency of overlay panels in percent.
     pub bg_transparency_pct: u8,
+    /// Background transparency of the panel under the pointer in percent.
+    pub hover_transparency_pct: u8,
+    /// Show the lock and gear of the benchmark box only under the pointer.
+    pub hide_controls: bool,
 }
 
 impl Default for OverlaySettings {
@@ -143,6 +147,8 @@ impl Default for OverlaySettings {
             arena_items: true,
             ui_scale_pct: 100,
             bg_transparency_pct: 30,
+            hover_transparency_pct: 0,
+            hide_controls: true,
         }
     }
 }
@@ -170,6 +176,11 @@ impl OverlaySettings {
     /// Opacity of panel backgrounds from 0 to 1 (100% transparency is 0).
     pub fn bg_opacity(&self) -> f32 {
         1.0 - f32::from(self.bg_transparency_pct.min(100)) / 100.0
+    }
+
+    /// [`Self::bg_opacity`] of the panel under the pointer.
+    pub fn hover_opacity(&self) -> f32 {
+        1.0 - f32::from(self.hover_transparency_pct.min(100)) / 100.0
     }
 }
 
@@ -235,6 +246,9 @@ pub struct Settings {
     pub onboarding_done: bool,
     /// Ask GitHub for a newer Riftlight release at startup.
     pub check_for_updates: bool,
+    /// Riftlight version whose changelog was opened last. The title bar
+    /// marks the changelog button until it is the running version.
+    pub changelog_seen: String,
 }
 
 /// `onboarding_done` for a settings file that does not have the key.
@@ -267,6 +281,7 @@ impl Default for Settings {
             champ_select: ChampSelectSettings::default(),
             onboarding_done: false,
             check_for_updates: true,
+            changelog_seen: String::new(),
         }
     }
 }
