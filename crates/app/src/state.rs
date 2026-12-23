@@ -19,6 +19,7 @@ use rl_engine::lcu::GameflowPhase;
 use rl_engine::lcu::models::{EogStatsBlock, RankedStats, Summoner};
 use rl_engine::profile::{Benchmark, BenchmarkKey, MatchDetailView, MatchView, ProfileView};
 use rl_engine::riot_api::Platform;
+use rl_engine::settings::SeenAccount;
 use rl_engine::stats::{CrawlProgress, Role, TierEntry};
 use rl_engine::update::UpdateProgress;
 use rl_engine::{
@@ -1225,21 +1226,27 @@ impl AppState {
         matches!(self.connection, ConnectionState::Connected { .. })
     }
 
-    /// Riot ID (`Name#TAG`) of the logged-in summoner, else the legacy
-    /// display name.
-    pub fn summoner_name(&self) -> Option<String> {
-        let s = self.summoner.as_ref()?;
-        if !s.game_name.is_empty() {
-            if s.tag_line.is_empty() {
-                Some(s.game_name.clone())
-            } else {
-                Some(format!("{}#{}", s.game_name, s.tag_line))
-            }
-        } else if !s.display_name.is_empty() {
-            Some(s.display_name.clone())
-        } else {
-            None
-        }
+    /// The logged-in account, else the last one that logged in on this
+    /// computer, so the app still shows whose it is until the League client
+    /// reports a login. `last_seen` is 0 for the logged-in one. An account
+    /// without a name counts as none.
+    pub fn account(&self) -> Option<SeenAccount> {
+        let account = match &self.summoner {
+            Some(s) => Some(SeenAccount {
+                puuid: s.puuid.clone(),
+                game_name: if s.game_name.is_empty() {
+                    s.display_name.clone()
+                } else {
+                    s.game_name.clone()
+                },
+                tag_line: s.tag_line.clone(),
+                profile_icon_id: s.profile_icon_id,
+                summoner_level: s.summoner_level,
+                last_seen: 0,
+            }),
+            None => self.settings.seen_accounts.first().cloned(),
+        };
+        account.filter(|a| !a.game_name.is_empty())
     }
 
     /// Current patch (`"26.23"`) from Data Dragon, once loaded.
@@ -1501,6 +1508,31 @@ mod tests {
         state.page = Page::LiveGame;
         state.leave_champ_select();
         assert_eq!(state.page, Page::LiveGame);
+    }
+
+    #[test]
+    fn account_falls_back_to_the_last_one_seen() {
+        let (mut state, _rx) = test_state();
+        assert_eq!(state.account(), None);
+
+        let seen = |name: &str| SeenAccount {
+            puuid: name.to_owned(),
+            game_name: name.to_owned(),
+            tag_line: "TAG".to_owned(),
+            ..SeenAccount::default()
+        };
+        state.settings.seen_accounts = vec![seen("Latest"), seen("Older")];
+        assert_eq!(state.account().unwrap().riot_id(), "Latest#TAG");
+
+        state.summoner = Some(Summoner {
+            game_name: "Online".to_owned(),
+            tag_line: "NOW".to_owned(),
+            ..Summoner::default()
+        });
+        assert_eq!(state.account().unwrap().riot_id(), "Online#NOW");
+
+        state.summoner = Some(Summoner::default());
+        assert_eq!(state.account(), None);
     }
 
     fn view(champion_id: i64, role: Option<Role>) -> ChampionBuildView {

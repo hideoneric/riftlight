@@ -483,7 +483,9 @@ impl AppView {
                     .child(key_chip("K")),
             );
 
-        let summoner = state.summoner_name();
+        let account_name = state
+            .account()
+            .map_or_else(|| "Offline".to_owned(), |a| a.game_name);
         let account = div()
             .id("title-account")
             .flex()
@@ -504,13 +506,7 @@ impl AppView {
                     .text_size(theme::META)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::SHADE2)
-                    .child(SharedString::from(
-                        summoner
-                            .as_deref()
-                            .and_then(|n| n.split('#').next())
-                            .unwrap_or("Offline")
-                            .to_owned(),
-                    )),
+                    .child(SharedString::from(account_name)),
             );
 
         // Three columns: the two sides share the leftover width equally, so
@@ -936,13 +932,11 @@ impl AppView {
 
     fn profile_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
-        let name = state
-            .summoner_name()
-            .unwrap_or_else(|| "Not signed in".to_owned());
-        let icon_path = state
-            .summoner
+        let account = state.account();
+        let name = account
             .as_ref()
-            .and_then(|s| state.profile_icon_image(s.profile_icon_id));
+            .map_or_else(|| "Not signed in".to_owned(), |a| a.riot_id());
+        let icon_path = account.and_then(|a| state.profile_icon_image(a.profile_icon_id));
         let accounts = dialogs::known_accounts(state);
 
         let mut switcher = div()

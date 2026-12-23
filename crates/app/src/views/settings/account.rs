@@ -6,7 +6,6 @@
 use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*, px};
-use rl_engine::settings::SeenAccount;
 
 use super::{SettingsPage, soft_button};
 use crate::assets::icons;
@@ -28,16 +27,8 @@ impl SettingsPage {
     /// region, PUUID and last login.
     fn profile_card(&self, cx: &mut Context<Self>) -> Div {
         let state = self.state.read(cx);
-        let logged_in = state.summoner.as_ref().map(|s| SeenAccount {
-            puuid: s.puuid.clone(),
-            game_name: s.game_name.clone(),
-            tag_line: s.tag_line.clone(),
-            profile_icon_id: s.profile_icon_id,
-            summoner_level: s.summoner_level,
-            last_seen: 0,
-        });
-        let online = logged_in.is_some();
-        let account = logged_in.or_else(|| state.settings.seen_accounts.first().cloned());
+        let online = state.summoner.is_some();
+        let account = state.account();
         let last_seen = account.as_ref().and_then(|a| {
             state
                 .settings

@@ -29,17 +29,17 @@ pub struct Account {
     pub icon: Option<std::path::PathBuf>,
     /// Short region label ("EUW").
     pub region: String,
-    /// The logged-in player.
+    /// The player's own account, logged in or remembered.
     pub own: bool,
 }
 
-/// The logged-in player first, then players found this session.
+/// The player's own account first, then players found this session.
 pub fn known_accounts(state: &AppState) -> Vec<Account> {
     let mut accounts = Vec::new();
-    if let (Some(name), Some(summoner)) = (state.summoner_name(), state.summoner.as_ref()) {
+    if let Some(account) = state.account() {
         accounts.push(Account {
-            riot_id: name,
-            icon: state.profile_icon_image(summoner.profile_icon_id),
+            riot_id: account.riot_id(),
+            icon: state.profile_icon_image(account.profile_icon_id),
             region: region_label(state.settings.platform),
             own: true,
         });
@@ -232,14 +232,11 @@ fn settings_dialog(
     cx: &mut Context<AppView>,
 ) -> AnyElement {
     let s = state.read(cx);
-    let name = s
-        .summoner_name()
-        .and_then(|n| n.split('#').next().map(str::to_owned))
-        .unwrap_or_else(|| "Riftlight".to_owned());
-    let icon_path = s
-        .summoner
+    let account = s.account();
+    let name = account
         .as_ref()
-        .and_then(|sm| s.profile_icon_image(sm.profile_icon_id));
+        .map_or_else(|| "Riftlight".to_owned(), |a| a.game_name.clone());
+    let icon_path = account.and_then(|a| s.profile_icon_image(a.profile_icon_id));
     let title = match tab {
         SettingsTab::App => "App Settings",
         SettingsTab::League => "League of Legends - Settings",
