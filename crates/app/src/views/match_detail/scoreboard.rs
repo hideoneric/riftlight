@@ -491,7 +491,7 @@ impl Rows<'_> {
                 div()
                     .id(("score-name", index))
                     .w(px(W_CHAMP + W_NAME - champ_w))
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(if me { theme::YELLOW } else { theme::TEXT })
                     // A lookup needs the full Riot ID.
@@ -541,7 +541,7 @@ impl Rows<'_> {
                     .items_center()
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} / {} / {}", p.kills, p.deaths, p.assists)),
@@ -565,7 +565,7 @@ impl Rows<'_> {
                     .items_center()
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} CS", p.cs())),
@@ -586,7 +586,7 @@ impl Rows<'_> {
                     .gap(px(3.))
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::BOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} DMG", format_count(p.damage_to_champions.total))),

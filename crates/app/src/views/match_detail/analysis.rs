@@ -11,8 +11,8 @@
 //! on a map sketch, starting with the most impactful one.
 
 use gpui::{
-    AnchoredPositionMode, Context, Div, Entity, HighlightStyle, MouseButton, PathBuilder, Rgba,
-    StyledText, anchored, div, pattern_slash, point, prelude::*, px,
+    AnchoredPositionMode, Bounds, Context, Div, Entity, HighlightStyle, MouseButton, PathBuilder,
+    Rgba, StyledText, anchored, div, fill, pattern_slash, point, prelude::*, px, size,
 };
 use rl_engine::match_analysis::{
     CombatAnalysis, FarmingAnalysis, LANE_PHASE_END, MID_GAME_END, combat, farming, score_label,
@@ -26,6 +26,7 @@ use crate::components::{champion_icon, error_state, icon, rank_crest, skeleton, 
 use crate::state::{AppState, BenchmarkState};
 use crate::theme;
 use crate::views::charts::{Band, Line, Plot, framed, nice_max, plot};
+use crate::views::live_game::splash_art;
 use crate::views::match_detail::{AnalysisTab, MatchDetailPage};
 use crate::views::match_row::format_duration;
 
@@ -65,13 +66,12 @@ fn colored(s: impl Into<String>, c: Rgba) -> (String, Option<Rgba>) {
     (s.into(), Some(c))
 }
 
-/// Gauge and bar color of a score.
+/// Gauge and bar color of a score: green from the average (50) up.
 fn score_color(score: u8) -> Rgba {
-    match score {
-        0..=24 => theme::LOSS,
-        25..=49 => theme::SHADE1,
-        50..=74 => theme::WIN,
-        _ => theme::rank_colors("EMERALD").text,
+    if score >= 50 {
+        theme::ONLINE
+    } else {
+        theme::TIER_4
     }
 }
 
@@ -214,10 +214,17 @@ pub fn panel(
         .p(px(24.))
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD)
-        .child(top)
-        .child(body)
+        .relative()
+        .overflow_hidden()
+        .children(
+            state
+                .champion_splash_image(p.champion_id)
+                .map(|path| splash_art(path, 0.2)),
+        )
+        .child(div().relative().child(top))
+        .child(div().relative().child(body))
 }
 
 /// Width of the Rank menu list.
@@ -239,7 +246,7 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
         .gap(px(14.))
         .rounded(theme::RADIUS_SMALL)
         .bg(theme::mix(theme::SHADE5, theme::SHADE4, 0.2))
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT)
         .cursor_pointer()
@@ -279,7 +286,7 @@ fn rank_menu(page: &MatchDetailPage, cx: &Context<MatchDetailPage>) -> Div {
                 .gap(px(10.))
                 .px(px(8.))
                 .rounded(px(6.))
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::TEXT)
                 .cursor_pointer()
@@ -350,41 +357,93 @@ fn missing_side(text: &str) -> Div {
 
 // ---------------------------------------------------------------- score card
 
-/// A 270 degree gauge with the score in the middle.
+/// Size of the gauge's arc, and its stroke width.
+const GAUGE_WIDTH: f32 = 124.;
+const GAUGE_HEIGHT: f32 = 88.;
+const GAUGE_STROKE: f32 = 9.;
+
+/// A 230 degree gauge with the score in the middle. Ticks fill the space
+/// between a lower score and the average, a small gap marks the average,
+/// and a score above it glows with a spark at its end.
 fn gauge(score: u8) -> Div {
     let color = score_color(score);
-    let fraction = f32::from(score) / 100.0;
+    let good = score >= 50;
+    let value = f32::from(score.min(100));
     div()
         .relative()
-        .size(px(126.))
+        .w(px(GAUGE_WIDTH))
+        .h(px(GAUGE_HEIGHT))
         .child(
             gpui::canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    let c = bounds.center();
-                    let r = f32::from(bounds.size.width) / 2.0 - 4.0;
-                    // From 225 degrees (bottom left) clockwise to -45.
-                    let at = |t: f32| {
-                        let angle = (225.0 - 270.0 * t).to_radians();
-                        point(c.x + px(r * angle.cos()), c.y - px(r * angle.sin()))
+                    let radius = (GAUGE_WIDTH - GAUGE_STROKE) / 2.;
+                    let center = bounds.origin + point(px(GAUGE_WIDTH / 2.), px(GAUGE_WIDTH / 2.));
+                    // A score's angle: 0 is at the bottom left, 50 on top.
+                    let angle = |score: f32| (205. - 2.3 * score).to_radians();
+                    let at = |score: f32, radius: f32| {
+                        let angle = angle(score);
+                        point(
+                            center.x + px(radius * angle.cos()),
+                            center.y - px(radius * angle.sin()),
+                        )
                     };
-                    let arc = |from: f32, to: f32, color: Rgba, width: f32| {
-                        let steps = ((to - from) * 60.0).ceil().max(1.0) as usize;
-                        let mut path = PathBuilder::stroke(px(width));
-                        path.move_to(at(from));
-                        for i in 1..=steps {
-                            path.line_to(at(from + (to - from) * i as f32 / steps as f32));
+                    let mut arc = |from: f32, to: f32, width: f32, color: Rgba| {
+                        if to <= from {
+                            return;
                         }
-                        (path, color)
+                        let steps = (to - from).ceil() as usize;
+                        let mut path = PathBuilder::stroke(px(width));
+                        path.move_to(at(from, radius));
+                        for i in 1..=steps {
+                            let score = from + (to - from) * i as f32 / steps as f32;
+                            path.line_to(at(score, radius));
+                        }
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, color);
+                        }
                     };
-                    let (track, track_color) = arc(0.0, 1.0, theme::SHADE5, 6.0);
-                    if let Ok(path) = track.build() {
-                        window.paint_path(path, track_color);
+                    let track = theme::MENU_HOVER;
+                    // Half the gap at the average, in score points.
+                    let gap = 0.5;
+                    if good {
+                        // The glow: wider and fainter strokes under the arc.
+                        for i in 1..=6 {
+                            let width = GAUGE_STROKE + 3. * i as f32;
+                            arc(0., value, width, theme::alpha(color, 0.07));
+                        }
+                        arc(50. + gap, 100., GAUGE_STROKE, track);
+                        arc(0., 50. - gap, GAUGE_STROKE, color);
+                        arc(50. + gap, value, GAUGE_STROKE, color);
+                    } else {
+                        arc(50. + gap, 100., GAUGE_STROKE, track);
+                        let mut tick = 49. - gap;
+                        while tick > value {
+                            arc(tick, tick + 1., GAUGE_STROKE, track);
+                            tick -= 2.;
+                        }
+                        arc(0., value, GAUGE_STROKE, color);
                     }
-                    if fraction > 0.0 {
-                        let (value, value_color) = arc(0.0, fraction, color, 6.0);
-                        if let Ok(path) = value.build() {
-                            window.paint_path(path, value_color);
+                    if !good {
+                        return;
+                    }
+                    // The spark: a soft light around a bright line that
+                    // crosses the arc.
+                    let end = at(value, radius);
+                    for i in 1..=14 {
+                        let r = px(2. * i as f32);
+                        let quad = fill(
+                            Bounds::centered_at(end, size(r * 2., r * 2.)),
+                            theme::alpha(color, 0.03),
+                        );
+                        window.paint_quad(quad.corner_radii(r));
+                    }
+                    for (reach, width, alpha) in [(9., 3., 0.35), (7., 1.5, 0.95)] {
+                        let mut spark = PathBuilder::stroke(px(width));
+                        spark.move_to(at(value, radius - reach));
+                        spark.line_to(at(value, radius + reach));
+                        if let Ok(path) = spark.build() {
+                            window.paint_path(path, theme::alpha(theme::TEXT, alpha));
                         }
                     }
                 },
@@ -394,7 +453,10 @@ fn gauge(score: u8) -> Div {
         .child(
             div()
                 .absolute()
-                .inset_0()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(115.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -449,13 +511,10 @@ fn stat_bar(label: &str, value: String, fraction: f32, color: Rgba, marker: Opti
         )
 }
 
-/// Bar color: green at or above the average, light gray below.
+/// Bar color: that of a score of 50 at or above the average, else that of
+/// a lower one.
 fn vs(value: f64, expected: f64) -> Rgba {
-    if value >= expected {
-        theme::rank_colors("EMERALD").text
-    } else {
-        theme::SHADE1
-    }
+    score_color(if value >= expected { 50 } else { 0 })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -527,7 +586,7 @@ fn score_card(
                         names[i],
                         f.phases[i].to_string(),
                         (f.phases[i] as f64 / scale) as f32,
-                        theme::SHADE1,
+                        score_color(f.score),
                         None,
                     )
                 })
@@ -639,7 +698,7 @@ fn score_card(
                 .pt(px(20.))
                 .bg(theme::SHADE8)
                 .border_1()
-                .border_color(theme::SHADE6)
+                .border_color(theme::CARD_BORDER)
                 .rounded(theme::RADIUS_CARD)
                 .child(
                     div()
@@ -651,7 +710,7 @@ fn score_card(
                 .child(div().mt(px(14.)).child(gauge(score)))
                 .child(
                     div()
-                        .mt(px(-6.))
+                        .mt(px(14.))
                         .text_size(px(22.))
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
