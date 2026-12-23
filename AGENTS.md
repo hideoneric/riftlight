@@ -68,6 +68,7 @@ crates/app/             riftlight: gpui binary
   src/game_focus.rs     hides the overlays while the game is not in front
   src/offer_reader.rs   reads the offered augments and items from the screen
   src/sized_image.rs    images decoded at the size they are drawn
+  src/window_image.rs   copies a part of the app's window for the Share button
   assets/icons/         Riftlight's own SVG icons
   assets/fonts/         Inter 4.1 (OFL), embedded
 vendor/xattr/           patched gpui dependency (see below)
@@ -377,7 +378,8 @@ the thread sleeps otherwise. It also makes wheel scrolling work like a
 browser in every scroll area (`src/elements/div.rs`): steps ease out,
 inner lists and the page never scroll together, and quick steps stay on
 one area. Its text layout cache keeps shaped lines beyond the previous
-frame, so a page that comes back is not shaped again. Each change is
+frame, so a page that comes back is not shaped again. Centered lines leave
+the space at a wrap point out of their width. Each change is
 marked "Riftlight patch". The
 compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
 that is upstream code, left as it is. Details and how to update:

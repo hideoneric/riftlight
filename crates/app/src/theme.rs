@@ -44,11 +44,11 @@ pub const fn mix(base: Rgba, top: Rgba, amount: f32) -> Rgba {
 // ---------------------------------------------------------------- grays
 
 /// Primary text.
-pub const SHADE0: Rgba = hex(0xF3F4F6);
+pub const SHADE0: Rgba = hex(0xEBECF0);
 /// Secondary text.
 pub const SHADE1: Rgba = hex(0xAFB1B6);
 /// Labels, inactive tabs and nav icons, table headers.
-pub const SHADE2: Rgba = hex(0x94979E);
+pub const SHADE2: Rgba = hex(0x999CA3);
 /// Hints, placeholders, disabled text, "--".
 pub const SHADE3: Rgba = hex(0x787C87);
 /// Strong borders, scrollbars.
@@ -74,15 +74,20 @@ pub const NAV_BORDER: Rgba = hex(0x1A1D24);
 pub const BUILD_LIST_BG: Rgba = hex(0x1A1D24);
 /// Search field of the title bar.
 pub const TITLE_FIELD: Rgba = hex(0x25282F);
-/// Nav menus and the search dialog's input row.
+/// Nav menus, the search dialog's input row, search fields and role groups.
 pub const MENU_SURFACE: Rgba = hex(0x181A20);
-/// Hovered or selected menu row, selected settings nav row, key chips.
+/// Fields box of the account card in the settings.
+pub const INFO_BOX: Rgba = hex(0x181C22);
+/// Hovered or selected menu row, selected settings nav row, key chips,
+/// borders of filter controls and their selected segment.
 pub const MENU_HOVER: Rgba = hex(0x353940);
 /// Selected nav and tab underline, "New" badges, the game badge.
 pub const ACCENT: Rgba = hex(0xD5A038);
 /// Online dot (League client connected), switched-on toggle knobs and
 /// "Enabled" text.
 pub const ONLINE: Rgba = hex(0x00E600);
+/// Track of a pill group in the settings.
+pub const PILL_TRACK: Rgba = hex(0x20232A);
 /// Track of a switched-on toggle.
 pub const TOGGLE_ON: Rgba = hex(0x0F5016);
 /// Track of a switched-off toggle.
@@ -104,12 +109,14 @@ pub const TEXT_SECONDARY: Rgba = SHADE1;
 pub const TEXT_LABEL: Rgba = SHADE2;
 /// Hints and disabled text (same as [`SHADE3`]).
 pub const TEXT_HINT: Rgba = SHADE3;
-/// Card and divider border (same as [`SHADE5`]).
+/// Border of inputs, segments and dividers (same as [`SHADE5`]).
 pub const BORDER: Rgba = SHADE5;
+/// Faint border around cards.
+pub const CARD_BORDER: Rgba = hex(0x1C1F25);
 /// Hover fill (same as [`SHADE5`]).
 pub const HOVER: Rgba = SHADE5;
-/// Card surface (same as [`SHADE7`]).
-pub const SURFACE: Rgba = SHADE7;
+/// Card surface (same as [`SHADE8`]).
+pub const SURFACE: Rgba = SHADE8;
 /// Raised surface (same as [`SHADE6`]).
 pub const RAISED: Rgba = SHADE6;
 
@@ -149,9 +156,23 @@ pub const CLASSIC_FRAME: Rgba = hex(0xC98A35);
 /// League Classic body text.
 pub const CLASSIC_INK: Rgba = hex(0x3A2A15);
 /// League Classic section titles.
-pub const CLASSIC_TITLE: Rgba = hex(0x8A3B12);
+pub const CLASSIC_TITLE: Rgba = hex(0x660000);
 /// League Classic skill table header and taken cells.
-pub const CLASSIC_NAVY: Rgba = hex(0x0F1B2B);
+pub const CLASSIC_NAVY: Rgba = hex(0x071D2B);
+/// Lines around the tabs and boxes on the parchment.
+pub const CLASSIC_LINE: Rgba = hex(0xC9A23C);
+/// Open build tab on the parchment.
+pub const CLASSIC_TAB: Rgba = hex(0xE8DEC1);
+/// Shade at the top edge of the open build tab.
+pub const CLASSIC_TAB_SHADE: Rgba = hex(0xB1A993);
+/// Top of a closed build tab.
+pub const CLASSIC_TAB_LIGHT: Rgba = hex(0xEDE8DD);
+/// Bottom of a closed build tab.
+pub const CLASSIC_TAB_DARK: Rgba = hex(0xDAC691);
+/// Lines of the League Classic skill table.
+pub const CLASSIC_TABLE_LINE: Rgba = hex(0x80652F);
+/// Header text of the League Classic skill table.
+pub const CLASSIC_HEADER: Rgba = hex(0xD9C58F);
 /// League Classic Offense mastery tree.
 pub const MASTERY_OFFENSE: Rgba = hex(0x8E1E16);
 /// League Classic Defense mastery tree.
@@ -212,12 +233,46 @@ pub const STAT_ORANGE: Rgba = hex(0xFF8A00);
 pub const STAT_HEALTH: Rgba = hex(0x209A5E);
 /// Magic resist glyph in the match details hero.
 pub const STAT_MR: Rgba = hex(0x5CDCF5);
+/// Title of the one-trick rows in a build list.
+pub const OTP_TITLE: Rgba = hex(0xF8B85C);
+/// Right end of the pick rate bar behind an item name.
+pub const ITEM_BAR: Rgba = hex(0x22242B);
 /// Gold match badges (MVP, Penta); also the armor glyph.
 pub const BADGE_GOLD: Rgba = hex(0xF5CA7A);
 /// Silver match badges (2nd, Triple and Quadra Kill).
 pub const BADGE_SILVER: Rgba = hex(0xBFBFBF);
 /// Bronze match badges (3rd and lower, Double Kill).
 pub const BADGE_BRONZE: Rgba = hex(0xC79460);
+/// MVP games: tint, portrait border and the word "Victory".
+pub const MVP: Rgba = hex(0xFFC562);
+/// Empty item slots: a light overlay, so they stay lighter than any card.
+pub const EMPTY_SLOT: Rgba = alpha(hex(0xFFFFFF), 0.04);
+/// Circle behind the helmet of a player without a champion.
+pub const HELMET_WELL: Rgba = hex(0x020912);
+/// Left end of the primary button's gradient.
+pub const PRIMARY_FROM: Rgba = hex(0xFF005C);
+/// Right end of the primary button's gradient.
+pub const PRIMARY_TO: Rgba = hex(0xFF0027);
+/// Rank pill of the MVP, with [`MVP`] text.
+pub const PLACE_MVP: Rgba = hex(0x463B2C);
+/// Rank pill of the second best player, with [`BADGE_SILVER`] text.
+pub const PLACE_SECOND: Rgba = hex(0x37393E);
+/// Rank pill of the third best player, with [`BADGE_BRONZE`] text.
+pub const PLACE_THIRD: Rgba = hex(0x39312B);
+/// Rank pill of everyone else.
+pub const PLACE_REST: Rgba = hex(0x2C2F36);
+/// Second place in Arena.
+pub const ARENA_SECOND: Rgba = hex(0xBA65C6);
+/// Track of the small progress bars on the profile.
+pub const BAR_TRACK: Rgba = hex(0x282B31);
+/// Left end of the ARAM Mayhem win rate bar.
+pub const RATE_BAR_FROM: Rgba = hex(0x2C8484);
+/// Right end of the ARAM Mayhem win rate bar.
+pub const RATE_BAR_TO: Rgba = hex(0x2FCCC7);
+/// Left end of the Arena challenge bar.
+pub const CHALLENGE_BAR_FROM: Rgba = hex(0x1176A5);
+/// Right end of the Arena challenge bar.
+pub const CHALLENGE_BAR_TO: Rgba = hex(0x05A0E6);
 
 /// Colors of one tier block of a tier list grid.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -276,6 +331,19 @@ pub fn win_rate_color(rate: f64) -> Rgba {
         mix(TIER_4, WIN, ((rate - 0.5) / 0.06).clamp(0., 1.))
     } else {
         mix(TIER_4, LOSS, ((0.5 - rate) / 0.05).clamp(0., 1.))
+    }
+}
+
+/// Text color of a KDA, warmer the higher it is; `None` is a deathless
+/// game. The steps are read from values visible in the references.
+pub fn kda_color(kda: Option<f64>) -> Rgba {
+    match kda {
+        Some(k) if k < 2.0 => hex(0x828790),
+        Some(k) if k < 3.5 => hex(0x978D87),
+        Some(k) if k < 5.0 => hex(0xC4A889),
+        Some(k) if k < 7.0 => hex(0xDEAF78),
+        Some(k) if k < 10.0 => hex(0xE6A850),
+        _ => hex(0xFF9417),
     }
 }
 
@@ -344,6 +412,9 @@ pub const fn rune_tree_color(style_id: i64) -> Rgba {
     }
 }
 
+/// Ring of the chosen stat shards.
+pub const SHARD_RING: Rgba = hex(0xF4C874);
+
 /// Q ability.
 pub const KEY_Q: Rgba = hex(0xFF5F00);
 /// W ability.
@@ -357,28 +428,58 @@ pub const KEY_R: Rgba = hex(0xFCD600);
 
 // ---------------------------------------------------------------- content pages
 
+/// Level numbers over the skill grid.
+pub const GRID_LEVEL: Rgba = hex(0x898D94);
 /// League Classic gold frame around champion and item icons.
 pub const CLASSIC_GOLD: Rgba = hex(0x865817);
 /// Augment and headliner card fill.
 pub const AUGMENT_CARD: Rgba = hex(0x181A20);
-/// Health and healing in game text.
-pub const MARKUP_HEALTH: Rgba = hex(0x44DD8F);
+/// Price of a League Classic item.
+pub const CLASSIC_PRICE: Rgba = hex(0xFDC560);
+/// Ability power in game text.
+pub const MARKUP_AP: Rgba = hex(0x7168FA);
+/// Magic damage in game text.
+pub const MARKUP_MAGIC_DAMAGE: Rgba = hex(0x0EC8E4);
+/// Attack damage and physical damage in game text.
+pub const MARKUP_AD: Rgba = hex(0xF06021);
+/// Health in game text.
+pub const MARKUP_HEALTH: Rgba = hex(0x1D985A);
+/// Healing in game text.
+pub const MARKUP_HEALING: Rgba = hex(0x57DE8B);
+/// Lifesteal and omnivamp in game text.
+pub const MARKUP_LIFESTEAL: Rgba = hex(0xC33754);
 /// Shields in game text.
-pub const MARKUP_SHIELD: Rgba = hex(0x198FC8);
-/// Keywords, quests and rewards in game text.
-pub const MARKUP_KEYWORD: Rgba = hex(0xDDB83C);
-/// Attack speed and armor in game text.
-pub const MARKUP_ATTACK_SPEED: Rgba = hex(0xFFBD40);
-/// Magic resist and movement speed in game text.
+pub const MARKUP_SHIELD: Rgba = hex(0x3EB1C7);
+/// Keywords and warnings in game text.
+pub const MARKUP_KEYWORD: Rgba = hex(0xD9DC6B);
+/// Crowd control in game text.
+pub const MARKUP_STATUS: Rgba = hex(0x9D6FB5);
+/// Quests and rewards in game text.
+pub const MARKUP_QUEST: Rgba = hex(0xEEC105);
+/// Attack speed in game text.
+pub const MARKUP_ATTACK_SPEED: Rgba = hex(0xF8E184);
+/// Armor in game text.
+pub const MARKUP_ARMOR: Rgba = hex(0xFFBD40);
+/// Magic resist in game text.
 pub const MARKUP_MR: Rgba = hex(0x26B3C4);
+/// Movement speed in game text.
+pub const MARKUP_SPEED: Rgba = hex(0x9D9E81);
+/// Ability haste in game text.
+pub const MARKUP_HASTE: Rgba = hex(0xADFFD6);
 /// Critical strikes in game text.
-pub const MARKUP_CRIT: Rgba = hex(0xF8A150);
+pub const MARKUP_CRIT: Rgba = hex(0xFAD1AB);
+/// Stat names in the stat list of an item.
+pub const MARKUP_STATS: Rgba = hex(0x92FC92);
+/// "REMOVED" label of an augment.
+pub const REMOVED: Rgba = hex(0xFF0000);
+/// Left end of the selected section button of the augment update page.
+pub const SECTION_BUTTON: Rgba = hex(0x43464E);
 /// Prismatic augment section title.
-pub const AUGMENT_PRISMATIC: Rgba = hex(0xE5B4FF);
+pub const AUGMENT_PRISMATIC: Rgba = hex(0xE0C5F6);
 /// Gold augment section title.
 pub const AUGMENT_GOLD: Rgba = hex(0xF4C874);
 /// Silver augment section title.
-pub const AUGMENT_SILVER: Rgba = hex(0xC9D3E0);
+pub const AUGMENT_SILVER: Rgba = hex(0x8AA3A6);
 /// League Classic parchment panel.
 pub const PARCHMENT: Rgba = hex(0xE3C48A);
 /// League Classic parchment edge.
@@ -420,8 +521,11 @@ pub const SECTION: Pixels = px(15.);
 pub const TAB: Pixels = px(14.);
 /// 14px medium: nav row entries.
 pub const NAV: Pixels = px(14.);
-/// 13px regular or semibold: names, cell values. The default text size.
-pub const BODY: Pixels = px(13.);
+/// 14px regular to semibold: names, cell values, descriptions. The default
+/// text size.
+pub const BODY: Pixels = px(14.);
+/// 13px semibold: dropdown labels. 13px medium: settings descriptions.
+pub const LABEL: Pixels = px(13.);
 /// 12px regular: queue, duration, secondary lines.
 pub const META: Pixels = px(12.);
 /// 11px regular: stat labels, small names.
@@ -452,9 +556,13 @@ pub const SPACE_4: Pixels = px(16.);
 pub const SPACE_6: Pixels = px(24.);
 
 /// Card radius.
-pub const RADIUS_CARD: Pixels = px(10.);
-/// Chips, pills, inputs, buttons, list portraits.
+pub const RADIUS_CARD: Pixels = px(16.);
+/// Radius of a list panel inside a card, and of large portraits.
+pub const RADIUS_INNER: Pixels = px(10.);
+/// Chips, pills, buttons, list portraits.
 pub const RADIUS_SMALL: Pixels = px(6.);
+/// Filter controls: inputs, dropdowns and segmented groups.
+pub const RADIUS_CONTROL: Pixels = px(8.);
 
 // ---------------------------------------------------------------- layout
 
@@ -474,8 +582,6 @@ pub const CONTROL_HEIGHT_SMALL: Pixels = px(32.);
 pub const TABLE_HEADER_HEIGHT: Pixels = px(34.);
 /// Height of a table body row.
 pub const TABLE_ROW_HEIGHT: Pixels = px(59.);
-/// Height of a list row inside a card (queues, champion performance).
-pub const LIST_ROW_HEIGHT: Pixels = px(50.);
 /// Height of the stat strip card.
 pub const STAT_STRIP_HEIGHT: Pixels = px(82.);
 
@@ -498,6 +604,7 @@ mod tests {
             "shade8" => SHADE8,
             "shade9" => SHADE9,
             "shade10" => SHADE10,
+            "card_border" => CARD_BORDER,
             "nav_bar" => NAV_BAR,
             "primary" => PRIMARY,
             "primary_hover" => PRIMARY_HOVER,
@@ -505,6 +612,10 @@ mod tests {
             "loss" => LOSS,
             "turq" => TURQ,
             "yellow" => YELLOW,
+            "mvp" => MVP,
+            "arena_second" => ARENA_SECOND,
+            "primary_from" => PRIMARY_FROM,
+            "primary_to" => PRIMARY_TO,
             "blue" => BLUE,
             "red" => RED,
             "ap" => AP,
@@ -526,7 +637,9 @@ mod tests {
             "key_w" => KEY_W,
             "key_e" => KEY_E,
             "key_r" => KEY_R,
+            "info_box" => INFO_BOX,
             "online" => ONLINE,
+            "pill_track" => PILL_TRACK,
             "toggle_on" => TOGGLE_ON,
             "toggle_off" => TOGGLE_OFF,
             "toggle_knob_off" => TOGGLE_KNOB_OFF,
@@ -589,6 +702,14 @@ mod tests {
         assert_eq!(gold.text, hex(0xF1A64E));
         assert_eq!(rank_colors("Challenger").fill, hex(0xF4C874));
         assert_eq!(rank_colors("").text, SHADE3);
+    }
+
+    #[test]
+    fn kda_colors_warm_up() {
+        assert_eq!(kda_color(Some(0.0)), hex(0x828790));
+        assert_eq!(kda_color(Some(3.5)), hex(0xC4A889));
+        assert_eq!(kda_color(Some(9.9)), hex(0xE6A850));
+        assert_eq!(kda_color(Some(10.0)), kda_color(None));
     }
 
     #[test]

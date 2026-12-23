@@ -231,6 +231,13 @@ fn record(champion_id: i64, games: u32, wins: u32, seed: i64) -> ChampionRecord 
         kills: i64::from(games) * (4 + seed % 4),
         deaths: i64::from(games) * (3 + seed % 3),
         assists: i64::from(games) * (6 + seed % 5),
+        role: Some(match champion_id {
+            122 | 86 | 24 | 516 => Role::Top,
+            64 | 254 | 234 | 104 => Role::Jungle,
+            222 | 145 | 81 | 51 => Role::Bottom,
+            412 | 89 | 111 | 117 => Role::Utility,
+            _ => Role::Middle,
+        }),
     }
 }
 

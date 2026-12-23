@@ -89,8 +89,8 @@
 //!    - badges and images: `rank_emblem`, `champion_icon`, `avatar`, `item_icon`, `rune_icon`, `role_icon`.
 //!    - states: `skeleton` (loading), `empty_state`, `error_state` (with
 //!      Retry).
-//!    - text: `two_tone`, `micro_text`, `truncate_chars` (gpui 0.2's
-//!      `truncate()` draws no ellipsis).
+//!    - text: `two_tone`, `micro_text`, `truncate_chars`, `truncate_width`
+//!      (gpui 0.2's `truncate()` draws no ellipsis).
 //!
 //!    The build card is [`build_widget::build_card_full`], and build
 //!    variant rows are `build_widget::build_list_row`; the match card is
@@ -128,6 +128,7 @@
 
 pub mod articles;
 pub mod augments;
+pub mod backdrop;
 pub mod build_widget;
 pub mod champ_select;
 pub mod champion;

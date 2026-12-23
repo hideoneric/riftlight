@@ -32,11 +32,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, AnyView, App, Context, Decorations, Element, ElementId, Entity, FocusHandle,
-    GlobalElementId, ImageCache, ImageCacheError, InspectorElementId, IntoElement, KeyBinding,
-    LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage, Resource,
-    RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window, WindowControlArea,
-    actions, deferred, div, image_cache, linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, AnyView, App, BoxShadow, Context, Decorations, Element, ElementId, Entity,
+    FocusHandle, GlobalElementId, ImageCache, ImageCacheError, InspectorElementId, IntoElement,
+    KeyBinding, LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage,
+    Resource, RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window,
+    WindowControlArea, actions, deferred, div, image_cache, linear_color_stop, linear_gradient,
+    point, prelude::*, px,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -48,6 +49,7 @@ use crate::components::{
 use crate::overlay;
 use crate::state::{AppState, LiveUpdated};
 use crate::theme;
+use crate::views::backdrop::backdrop;
 use crate::views::{
     AugmentsTab, ClassicTab, GameMode, Modal, Page, Pages, ProfileTab, SettingsTab, StatsTab,
     dialogs,
@@ -267,6 +269,17 @@ fn nav_owner(page: Page, modal: Option<Modal>) -> Option<usize> {
     })
 }
 
+/// Whether the [`NAV`] entry `index` is marked as current: it owns `page`, or
+/// its menu lists it. The Arena tier list marks "Tier List" and "Arena".
+fn nav_current(index: usize, page: Page, modal: Option<Modal>) -> bool {
+    nav_owner(page, modal) == Some(index)
+        || (!matches!(modal, Some(Modal::Settings(_)))
+            && NAV[index]
+                .menu
+                .iter()
+                .any(|&(_, target)| target == Target::Page(page)))
+}
+
 /// The nav entry that leads back to a running draft or game, if any.
 fn live_entry(state: &AppState) -> Option<(&'static str, Page)> {
     if state.in_game() || state.live_game.is_some() || state.live_roster.is_some() {
@@ -409,6 +422,7 @@ impl AppView {
             .filter(|_| state.settings.check_for_updates || state.update_download.is_some());
         let update_download = state.update_download;
         let update_state = self.state.clone();
+        let unread_notes = state.settings.changelog_seen != env!("CARGO_PKG_VERSION");
 
         let drag_area = move || {
             div()
@@ -438,8 +452,8 @@ impl AppView {
             .items_center()
             .gap(px(8.))
             .pl(px(7.))
-            .pr(px(3.))
-            .rounded(theme::RADIUS_SMALL)
+            .pr(px(5.))
+            .rounded(px(8.))
             .bg(theme::TITLE_FIELD)
             .cursor_pointer()
             .hover(|s| s.bg(theme::MENU_HOVER))
@@ -475,7 +489,7 @@ impl AppView {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .h(px(30.))
             .px(px(6.))
             .rounded(theme::RADIUS_SMALL)
@@ -487,7 +501,7 @@ impl AppView {
             .child(icon(icons::USER, px(18.), theme::alpha(theme::SHADE2, 0.9)))
             .child(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::META)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::SHADE2)
                     .child(SharedString::from(
@@ -588,35 +602,44 @@ impl AppView {
                         cx.listener(|this, _, _, cx| this.go(Target::Modal(Modal::Feedback), cx)),
                     ))
                     .child(
-                        title_button("nav-changelog", icons::CHANGELOG, "Changelog").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.go(Target::Modal(Modal::Changelog), cx)
-                            }),
-                        ),
+                        if unread_notes {
+                            unread_changelog_button()
+                        } else {
+                            title_button("nav-changelog", icons::CHANGELOG, "Changelog")
+                        }
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.go(Target::Modal(Modal::Changelog), cx)
+                        })),
                     )
                     .when_some(update, |bar, release| {
                         bar.child(update_button(release, update_download, update_state))
                     })
                     .child(drag_area())
                     .when(own_controls, |bar| {
-                        bar.child(window_control(
-                            "win-min",
-                            icons::MINIMIZE,
-                            WindowControlArea::Min,
-                            |w| w.minimize_window(),
-                        ))
-                        .child(window_control(
-                            "win-max",
-                            icons::MAXIMIZE,
-                            WindowControlArea::Max,
-                            |w| w.zoom_window(),
-                        ))
-                        .child(window_control(
-                            "win-close",
-                            icons::CLOSE_THIN,
-                            WindowControlArea::Close,
-                            |w| w.remove_window(),
-                        ))
+                        bar.child(
+                            div()
+                                .h_full()
+                                .flex()
+                                .flex_none()
+                                .child(window_control(
+                                    "win-min",
+                                    icons::MINIMIZE,
+                                    WindowControlArea::Min,
+                                    |w| w.minimize_window(),
+                                ))
+                                .child(window_control(
+                                    "win-max",
+                                    icons::MAXIMIZE,
+                                    WindowControlArea::Max,
+                                    |w| w.zoom_window(),
+                                ))
+                                .child(window_control(
+                                    "win-close",
+                                    icons::CLOSE_THIN,
+                                    WindowControlArea::Close,
+                                    |w| w.remove_window(),
+                                )),
+                        )
                     }),
             )
     }
@@ -625,11 +648,11 @@ impl AppView {
 
     fn nav_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let owner = nav_owner(state.page, state.modal);
         let open = self.nav_hover.or(self.menu_hover);
         let connected = state.connected();
         let overlay_on = state.settings.overlay.enabled;
         let page_now = state.page;
+        let modal_now = state.modal;
         let live = live_entry(state);
 
         let game_badge = div()
@@ -667,11 +690,15 @@ impl AppView {
                 b.child(
                     div()
                         .absolute()
-                        .top(px(-2.))
-                        .left(px(-2.))
-                        .size(px(6.))
+                        .top(px(-4.))
+                        .left(px(-4.))
+                        .size(px(10.))
+                        .p(px(2.))
                         .rounded_full()
-                        .bg(theme::ONLINE),
+                        // A ring that cuts the dot out of the gold square. As a
+                        // border it would let the green shine through its edge.
+                        .bg(theme::SHADE9)
+                        .child(div().size(px(6.)).rounded_full().bg(theme::ONLINE)),
                 )
             })
             .when(self.games_open, |b| b.child(game_switcher(&self.state, cx)));
@@ -745,7 +772,7 @@ impl AppView {
         }
 
         for (index, entry) in NAV.iter().enumerate() {
-            let current = owner == Some(index);
+            let current = nav_current(index, page_now, modal_now);
             let target = entry.target;
             let has_menu = !entry.menu.is_empty();
             let text_color = if entry.highlight {
@@ -776,10 +803,12 @@ impl AppView {
                     cx.notify();
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| this.go(target, cx)))
+                // First, so it paints behind the label.
+                .when(current, |item| item.child(nav_glow()))
                 .child(
                     div()
                         .text_size(theme::NAV)
-                        .font_weight(if current {
+                        .font_weight(if current || entry.highlight {
                             theme::SEMIBOLD
                         } else {
                             theme::MEDIUM
@@ -790,10 +819,13 @@ impl AppView {
                 .when(entry.highlight, |item| {
                     item.child(
                         div()
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
                             .px(px(4.))
-                            .rounded(px(3.))
+                            .rounded(px(5.))
                             .bg(theme::alpha(theme::ACCENT, 0.18))
-                            .text_size(px(11.))
+                            .text_size(theme::META)
                             .font_weight(theme::BOLD)
                             .text_color(theme::ACCENT)
                             .child("NEW"),
@@ -803,12 +835,18 @@ impl AppView {
                     item.child(
                         div()
                             .absolute()
-                            .bottom(px(6.))
+                            .bottom_0()
                             .left_0()
                             .right_0()
                             .flex()
                             .justify_center()
-                            .child(div().w(px(20.)).h(px(2.)).rounded(px(1.)).bg(theme::ACCENT)),
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(3.))
+                                    .rounded_t(px(3.))
+                                    .bg(theme::ACCENT),
+                            ),
                     )
                 });
             if has_menu && open == Some(index) {
@@ -851,15 +889,14 @@ impl AppView {
                     .pr(px(48.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .text_size(theme::BODY)
-                    .font_weight(if selected {
-                        theme::SEMIBOLD
-                    } else {
-                        theme::MEDIUM
-                    })
-                    .text_color(if selected { theme::TEXT } else { theme::SHADE1 })
+                    .text_size(theme::LABEL)
+                    .font_weight(theme::SEMIBOLD)
+                    .text_color(if selected { theme::TEXT } else { theme::SHADE2 })
                     .when(selected, |r| r.bg(theme::MENU_HOVER))
-                    .hover(|s| s.bg(theme::MENU_HOVER).text_color(theme::TEXT))
+                    .hover(|s| {
+                        s.bg(theme::alpha(theme::ACCENT, 0.15))
+                            .text_color(theme::ACCENT)
+                    })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.load_ahead(target, cx);
@@ -935,7 +972,11 @@ impl AppView {
                 div()
                     .text_size(theme::NAV)
                     .font_weight(theme::MEDIUM)
-                    .text_color(theme::SHADE2)
+                    .text_color(if self.profiles_open {
+                        theme::TEXT
+                    } else {
+                        theme::SHADE2
+                    })
                     .child(SharedString::from(name)),
             )
             .child(icon(
@@ -958,7 +999,7 @@ impl AppView {
                     .px(px(8.))
                     .rounded(px(5.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(theme::SHADE5))
+                    .hover(|s| s.bg(theme::SHADE6))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.profiles_open = false;
                         state.update(cx, |s, cx| {
@@ -972,15 +1013,20 @@ impl AppView {
                     .child(
                         div()
                             .relative()
-                            .child(avatar(account.icon, &account.riot_id, px(22.)))
+                            .child(avatar(account.icon, &account.riot_id, px(24.)))
                             .child(
                                 div()
                                     .absolute()
-                                    .bottom(px(-6.))
-                                    .left(px(-2.))
-                                    .px(px(1.))
-                                    .rounded(px(2.))
-                                    .bg(theme::SHADE10)
+                                    .bottom(px(-1.))
+                                    .left_0()
+                                    .w_full()
+                                    .h(px(8.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    // The menu's own color: the tag cuts the
+                                    // avatar off instead of showing a box.
+                                    .bg(theme::MENU_SURFACE)
                                     .text_size(px(8.))
                                     .font_weight(theme::BOLD)
                                     .text_color(theme::TEXT)
@@ -989,9 +1035,9 @@ impl AppView {
                     )
                     .child(
                         div()
-                            .text_size(theme::META)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::SHADE1)
+                            .text_color(theme::SHADE2)
                             .child(SharedString::from(account.riot_id)),
                     )
             });
@@ -1000,16 +1046,17 @@ impl AppView {
                     div()
                         .id("nav-profile-menu")
                         .absolute()
-                        .top(px(34.))
+                        .top(px(31.))
                         .left(px(-6.))
                         .min_w(px(210.))
                         .p(px(4.))
                         .flex()
                         .flex_col()
                         .rounded(px(8.))
-                        .bg(theme::SHADE6)
+                        .bg(theme::MENU_SURFACE)
                         .border_1()
-                        .border_color(theme::SHADE5)
+                        .border_color(theme::SHADE6)
+                        .shadow_lg()
                         .occlude()
                         .children(rows),
                 )
@@ -1114,6 +1161,30 @@ fn update_button(
         .child(tabular(div().child(label)))
 }
 
+/// The soft light behind the selected nav entry, rising from the nav
+/// border. gpui has no radial gradient, so it is the shadow of a small box.
+fn nav_glow() -> impl IntoElement {
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .flex()
+        .items_end()
+        .justify_center()
+        .child(
+            div()
+                .w(px(50.))
+                .h(px(6.))
+                .rounded(px(3.))
+                .shadow(vec![BoxShadow {
+                    color: theme::alpha(theme::ACCENT, 0.3).into(),
+                    offset: point(px(0.), px(4.)),
+                    blur_radius: px(26.),
+                    spread_radius: px(4.),
+                }]),
+        )
+}
+
 /// A 30px square icon button of the title bar.
 fn title_button(
     id: &'static str,
@@ -1133,6 +1204,40 @@ fn title_button(
         .child(icon(icon_path, px(17.), theme::alpha(theme::SHADE2, 0.9)))
 }
 
+/// The changelog button while the notes of this version were not opened:
+/// blue on a tinted tile that is lighter at the top right, with a dot.
+fn unread_changelog_button() -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("nav-changelog")
+        .relative()
+        .size(px(28.))
+        .mx(px(1.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .bg(linear_gradient(
+            45.,
+            linear_color_stop(theme::alpha(theme::BLUE, 0.12), 0.4),
+            linear_color_stop(theme::alpha(theme::BLUE, 0.3), 1.),
+        ))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::alpha(theme::BLUE, 0.3)))
+        .tooltip(tooltip("Changelog"))
+        .child(icon(icons::CHANGELOG, px(17.), theme::BLUE))
+        .child(
+            div()
+                .absolute()
+                .top(px(3.))
+                .right(px(3.))
+                .size(px(6.))
+                .rounded_full()
+                .bg(theme::BLUE)
+                .border_1()
+                .border_color(theme::SHADE8),
+        )
+}
+
 /// A minimize, maximize or close button at the right end of the title bar.
 ///
 /// Windows runs `area` itself. gpui skips that when an element handles the
@@ -1149,6 +1254,8 @@ fn window_control(
         .window_control_area(area)
         .w(px(36.))
         .h_full()
+        // The icons sit 13px below the window's top edge.
+        .pb(px(14.))
         .flex()
         .items_center()
         .justify_center()
@@ -1168,11 +1275,11 @@ fn window_control(
 /// A key chip ("Ctrl", "K") inside the search field.
 fn key_chip(text: &'static str) -> impl IntoElement {
     div()
-        .h(px(22.))
+        .h(px(19.))
         .px(px(8.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(px(5.))
         .bg(theme::MENU_HOVER)
         .text_size(theme::META)
         .font_weight(theme::SEMIBOLD)
@@ -1182,9 +1289,9 @@ fn key_chip(text: &'static str) -> impl IntoElement {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (page, modal, show_banner) = {
+        let (backdrop, modal, show_banner) = {
             let s = self.state.read(cx);
-            (s.page, s.modal, s.shows_live_banner())
+            (backdrop(s.shown, s), s.modal, s.shows_live_banner())
         };
         // A closed dialog or a page change can drop the focused element.
         if !self.focus.contains_focused(window, cx) {
@@ -1238,17 +1345,10 @@ impl Render for AppView {
             )
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    // Profiles fade from the nav row color into the page;
-                    // other pages are flat.
-                    .when(matches!(page, Page::Profile(_)), |d| {
-                        d.bg(linear_gradient(
-                            180.,
-                            linear_color_stop(theme::SHADE8, 0.),
-                            linear_color_stop(theme::SHADE9, 0.35),
-                        ))
-                    })
+                    .children(backdrop)
                     .child(page_view),
             )
             .when(show_banner, |d| d.child(live_banner(cx)))
@@ -1474,7 +1574,8 @@ impl Render for PageHost {
         self.keep_caches(shown, prefetch, cx);
         let area = self.page_area(page, shown, waiting, prefetch, cx);
         div().relative().size_full().child(
-            scroll_container("page-scroll").track_scroll(&handle).child(
+            scroll_container(
+                "page-scroll",
                 div()
                     .flex()
                     .justify_center()
@@ -1488,7 +1589,8 @@ impl Render for PageHost {
                             .max_w(theme::PAGE_MAX_WIDTH)
                             .child(area),
                     ),
-            ),
+            )
+            .track_scroll(&handle),
         )
     }
 }
@@ -1831,4 +1933,30 @@ fn demo_menu() -> (Option<usize>, bool, bool) {
             .position(|n| n.label.to_lowercase().replace(' ', "-") == name)
     });
     (nav, state == "profiles", state == "menu-game-switcher")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nav_marks_every_menu_with_the_page() {
+        let current = |page, modal| -> Vec<&str> {
+            (0..NAV.len())
+                .filter(|&i| nav_current(i, page, modal))
+                .map(|i| NAV[i].label)
+                .collect()
+        };
+        let arena = Page::TierList(GameMode::Arena3v3);
+        assert_eq!(current(arena, None), ["Tier List", "Arena"]);
+        assert_eq!(
+            current(Page::Classic(ClassicTab::Champions), None),
+            ["Champions", "League Classic"]
+        );
+        assert_eq!(current(Page::Augments(AugmentsTab::Arena), None), ["Arena"]);
+        assert_eq!(
+            current(arena, Some(Modal::Settings(SettingsTab::Overlays))),
+            ["Overlays"]
+        );
+    }
 }

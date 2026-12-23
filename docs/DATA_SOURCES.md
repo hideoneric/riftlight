@@ -72,6 +72,7 @@ REST calls the engine makes:
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Live game, once per player per game, for the record on the current champion | Card shows "--" |
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per visible player (one with a name and a PUUID); Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
+| `GET /lol-challenges/v1/challenges/local-player` | With every load of the logged-in player's match history, for the Arena God Challenge card (challenge 602002) | The card is left out (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per visible player (recent record per champion) | Stats stay "--" (logged at debug) |
 | `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite (a ban click only hovers), or the Ban or Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |
@@ -253,7 +254,7 @@ Base URL: `https://data.v2.iesdev.com/api/v1/query_objects/prod/lol`
 
 | Request | Parameters | Used for |
 | --- | --- | --- |
-| `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select, Live Game and the Champions page. `itemOrders` gives the most played component order of each core item, shown as the build order |
+| `GET {base}/champion_builds_tags` | `champion_id`, `queue_id` (`RANKED_SOLO_5X5`, `HOWLING_ABYSS_ARAM` or `SUMMONERS_RIFT_URF`), and for ranked `build_tier` (`Standard` or `Pro`) and `individual_position` (`TOP`, `JUNGLE`, `MID`, `BOT`, `SUPPORT`) | Build variants for champ select, Live Game and the Champions page. `itemOrders` gives the most played component order of each core item, shown as the build order. `previous_patch_stats` gives the win rate change shown by the arrow in the build list. The crown button on the champion page asks for `Pro` instead of `Standard` |
 | `GET {base}/champion_builds_tags` with `is_otp=true` or `match_up_champion_id` | as above | One-trick builds (rows carry the players) and builds against one opponent, on the champion page and in champ select (draft, with the pick's role and the build pool of the settings) |
 | `GET {base}/champion_postmatch_stats` | `queue_id`, `tier=EMERALD+` (ranked only), `region=WORLD`, `columns=...`; the champion page adds `champion_id` and the columns `lane_win_rate`, `postmatch_damage` and `previous_patch_stats` | Tier list, champion stats, most popular role, strong and weak matchups, build ranking prior; champion page stat strip and damage breakdown. A second query per queue with the columns `postmatch_damage` and `previous_patch_stats` gives the champ select damage bars and the win rate change |
 | same, `columns=champion_id,individual_position,games,postmatch_stats` | `tier` from `overlays.benchmarking.division` | Benchmark targets: sums of CS, gold, XP, kills, deaths, assists, kill participation and time played, divided by games |
@@ -322,8 +323,15 @@ file is on disk:
 | `rcp-be-lol-game-data/global/default/content/src/leagueclient/gamemodeassets/{classic_sru,aram,gamemodex}/img/game-select-icon-active.png`, `.../cherry/img/icon-v2.png` | Game mode icons (stats and tier list headers, match header, profile queue rows) |
 | `rcp-fe-lol-match-history/global/default/right_icons_grub.png` | Objective icons in the scoreboard (one sprite) |
 | `rcp-fe-lol-store/global/default/storefront/addon/public/img/ric-lol-icon.svg` | League of Legends emblem (game switcher, dialogs, settings) |
+| `rcp-be-lol-game-data/global/default/content/src/leagueclient/gamemodeassets/{classic_sru,aram}/img/parties-background.jpg`, `.../cherry/img/gameflow-background.jpg` | Map landscapes behind LP History and the champ select panel |
+| `rcp-be-lol-game-data/global/default/assets/characters/<champion>/skins/base/images/<champion>_splash_centered_0.jpg` | Splash art with the champion in the middle (ARAM pick cards, Arena and ARAM Mayhem match details) |
+| `rcp-fe-lol-jade/global/default/{masteries-background,req_bar_long_max,req_bar_long_disabled}.png` | League Classic mastery trees: painted panel and connectors |
+| `rcp-fe-lol-jade/global/default/{runesbackground,runetargetred,runetargetyellow,runetargetblue,runetargetblack}.png` | League Classic rune board and its empty slots |
+| `rcp-fe-lol-jade/global/default/old_sr_illustration.png` | Backdrop of the League Classic pages |
 
-`<tier>` is `iron` to `challenger`, lowercase.
+`<tier>` is `iron` to `challenger`, `<champion>` is Data Dragon's champion
+id, both lowercase. The landscapes, splash arts and League Classic files are
+requested by the pages that draw them, not at the start.
 
 Failures: every error is an `rl_blitz::Error`. The engine treats it as "no
 Blitz.gg data", falls back to local statistics, and shows a short reason in the
@@ -368,14 +376,16 @@ Module `rl_engine::content` (`client.rs` fetches and caches, `parse.rs` and
 | `GET https://utils.iesdev.com/static/json/lol/riot/versions` | Current and previous patch for the files below (Blitz.gg static JSON) |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/masteries.json?patch=<version>&lang=en` | League Classic mastery trees |
 | `GET https://blitz-cdn-plain.blitz.gg/blitz/lol/league-classic/runes.json?patch=<version>&lang=en` | League Classic runes |
-| `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<slot>.project_jade.png` (CommunityDragon) | Mastery and rune icons |
-| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions, rarity, icon file names. The offer overlays load the same file in the game's language (`augments_<locale>`), and Arena item names from Data Dragon's `item.json` |
+| `GET .../assets/loadouts/jademasteries/<id>_on.png` and `_off.png`, `.../assets/loadouts/jaderunes/<icon>.png` (CommunityDragon) | Mastery and rune icons |
+| `GET .../rcp-be-lol-game-data/global/default/v1/jade-perks.json` (CommunityDragon) | Icon of each League Classic rune |
+| `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/augments_en_us`, `arena/<patch>/augments_en_us` | Augment names, descriptions (stat icons as `%i:<name>%`, drawn as Riftlight's own icons for the common stats), rarity, icon file names. The offer overlays load the same file in the game's language (`augments_<locale>`), and Arena item names from Data Dragon's `item.json` |
 | `GET {blitz base}/aram_mayhem_augments`, `GET {blitz base}/arena_augments` (Blitz.gg data API, base URL from Settings) | Augment tiers and top champions |
 | `GET https://utils.iesdev.com/static/json/lol/mayham/<patch>/stages_en_us`, `missions_en_us`, `rewards_en_us` | ARAM Mayhem headliners, audition missions, Superstar Rank and band rewards |
 | `GET .../assets/ux/kiwi/augments/icons/<file>`, falling back to `.../ux/cherry/augments/icons/<file>`, and `https://raw.communitydragon.org/latest/game/unknown/<hash>.png` | Augment, headliner and reward icons |
 | `GET https://www.leagueoflegends.com/<locale>/news/` | Article list (the page data in the `__NEXT_DATA__` script) |
 | `GET https://www.leagueoflegends.com/<locale>/news/<...>/` | One article (masthead and rich text blades) |
 | `GET https://cmsassets.rgpub.io/...` | Article cover and banner images |
+| `GET https://i.ytimg.com/vi/<video>/maxresdefault.jpg` | YouTube's thumbnail of a video in an article, when that article is opened |
 
 League Classic items need no extra request: they are the Data Dragon items
 with ids 770000 to 779999 that are available on map 453.
@@ -386,8 +396,8 @@ with ids 770000 to 779999 that are available on map 453.
   2 hours, the news list for 15 minutes, articles for 1 hour. Failures are
   not cached.
 - Images are downloaded once to `<images dir>/content/` under a hash of the
-  URL. Only HTTPS URLs on `raw.communitydragon.org`, `cmsassets.rgpub.io` and
-  `ddragon.leagueoflegends.com` are fetched. A JPEG, PNG or WebP image wider
+  URL. Only HTTPS URLs on `raw.communitydragon.org`, `cmsassets.rgpub.io`,
+  `ddragon.leagueoflegends.com` and `i.ytimg.com` are fetched. A JPEG, PNG or WebP image wider
   than 2112 px (the page's maximum width at a display scale of two) is
   scaled down to that width once, on disk, because the UI decodes every
   image at full size. A thumbnail request (article cards) also writes a

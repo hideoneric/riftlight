@@ -27,6 +27,8 @@
 
 use std::collections::HashMap;
 
+use rl_stats::Role;
+
 use crate::profile::{Benchmark, EventKind, MatchTimeline, MatchView, PlayerStats};
 
 /// Average gold of one minion.
@@ -447,6 +449,8 @@ pub struct Death {
     /// Gold the enemy team got: bounty (or 300) plus 150 per assist
     /// shared, the usual split.
     pub gold_swing: i64,
+    /// The part of it for the kill itself.
+    pub kill_gold: i64,
     /// Win chance change of that gold at that minute, 0 to 1 (negative).
     pub win_chance: f64,
 }
@@ -519,6 +523,7 @@ pub fn combat(
                     let gold = bounty.unwrap_or(KILL_GOLD) + 150 * assists.len().min(1) as i64;
                     let minute = e.timestamp_ms as f64 / 60_000.0;
                     Some(Death {
+                        kill_gold: bounty.unwrap_or(KILL_GOLD),
                         timestamp_ms: e.timestamp_ms,
                         killer: *killer,
                         solo: assists.is_empty(),
@@ -587,6 +592,8 @@ pub struct Totals {
     pub lp: i64,
     /// True when at least one game had a known LP change.
     pub has_lp: bool,
+    /// Games per position, in the order of [`Role::ALL`].
+    pub roles: [i64; 5],
 }
 
 impl Totals {
@@ -602,6 +609,9 @@ impl Totals {
         self.assists += p.assists;
         self.cs += p.cs();
         self.seconds += game.duration_secs;
+        if let Some(role) = p.role {
+            self.roles[role as usize] += 1;
+        }
         if let Some(lp) = game.lp_change {
             self.lp += lp;
             self.has_lp = true;
@@ -611,6 +621,13 @@ impl Totals {
     /// Games counted.
     pub fn games(&self) -> i64 {
         self.wins + self.losses
+    }
+
+    /// The most played position; `None` without games that have one.
+    pub fn role(&self) -> Option<Role> {
+        let games = |r: Role| self.roles[r as usize];
+        let most = Role::ALL.into_iter().rev().max_by_key(|&r| games(r))?;
+        (games(most) > 0).then_some(most)
     }
 
     /// Win rate, 0 to 1.
@@ -962,5 +979,16 @@ mod tests {
         assert_eq!((mates[0].wins, mates[0].losses), (1, 1));
         let totals = champion_totals([&g1, &g2], "me");
         assert_eq!(totals[0].games(), 2);
+        assert_eq!(totals[0].role(), None);
+        let role = |roles| {
+            Totals {
+                roles,
+                ..Totals::default()
+            }
+            .role()
+        };
+        assert_eq!(role([1, 0, 2, 0, 0]), Some(Role::Middle));
+        // The earlier lane wins a tie.
+        assert_eq!(role([2, 0, 2, 0, 0]), Some(Role::Top));
     }
 }

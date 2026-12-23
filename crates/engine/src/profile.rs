@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use rl_lcu::models::{
-    EogPlayer, EogStatsBlock, GameTimeline, MatchHistoryGame, MatchParticipant,
+    Challenge, EogPlayer, EogStatsBlock, GameTimeline, MatchHistoryGame, MatchParticipant,
     ParticipantIdentity, RankedStats,
 };
 use rl_riot_api::dto::{LeagueEntryDto, MatchDto, ParticipantDto, TimelineDto};
@@ -138,6 +138,35 @@ pub struct LookupErrors {
     pub matches: Vec<(String, String)>,
 }
 
+/// Progress in the Arena challenge "Adapt to All Situations": first
+/// places with different champions, up to the title "Arena God".
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ArenaGod {
+    /// Champions with a first place.
+    pub done: i64,
+    /// Champions needed for the title.
+    pub goal: i64,
+    /// Those champions, when the client lists them.
+    pub champions: Vec<i64>,
+}
+
+impl ArenaGod {
+    /// Id of the challenge.
+    pub const CHALLENGE: i64 = 602_002;
+
+    /// From the client's challenges; `None` when it is not among them or
+    /// has no levels.
+    pub fn from_lcu(challenges: &HashMap<String, Challenge>) -> Option<ArenaGod> {
+        let c = challenges.get(&Self::CHALLENGE.to_string())?;
+        let goal = c.thresholds.values().map(|t| t.value).fold(0., f64::max);
+        (goal > 0.).then(|| ArenaGod {
+            done: c.current_value as i64,
+            goal: goal as i64,
+            champions: c.completed_ids.clone(),
+        })
+    }
+}
+
 /// A player's profile with recent games.
 #[derive(Debug, Clone)]
 pub struct ProfileView {
@@ -159,6 +188,9 @@ pub struct ProfileView {
     pub matches: Vec<MatchView>,
     /// Recorded ranked standings, oldest first (see `lp_history`).
     pub lp_history: Vec<LpSnapshot>,
+    /// Progress towards "Arena God". Only the League client reports it, so
+    /// it is `None` for looked-up players.
+    pub arena_god: Option<ArenaGod>,
     /// Failures that left this search result incomplete.
     pub lookup_errors: LookupErrors,
     /// Client or Riot API.
@@ -320,6 +352,8 @@ pub struct PlayerStats {
     pub gold_spent: i64,
     /// Item slots, trinket last; 0 for empty.
     pub items: [i64; 7],
+    /// Item in the role quest's slot; 0 for empty or not reported.
+    pub quest_item: i64,
     /// Summoner spells (D, F).
     pub spells: [i64; 2],
     /// Keystone rune.
@@ -853,6 +887,7 @@ fn player_from_v5(p: &ParticipantDto) -> PlayerStats {
         gold_earned: i(p.gold_earned),
         gold_spent: i(p.gold_spent),
         items: p.items(),
+        quest_item: p.role_bound_item,
         spells: [p.summoner1_id, p.summoner2_id],
         keystone: p
             .perks
@@ -1103,6 +1138,7 @@ fn player_from_lcu(p: &MatchParticipant, identity: Option<&ParticipantIdentity>)
         gold_earned: s.gold_earned,
         gold_spent: s.gold_spent,
         items: s.items(),
+        quest_item: s.role_bound_item,
         spells: [p.spell1_id, p.spell2_id],
         keystone: s.perk0,
         secondary_style: s.perk_sub_style,
@@ -1310,6 +1346,32 @@ pub struct Benchmark {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arena_god_reads_the_highest_level() {
+        use rl_lcu::models::ChallengeThreshold;
+        assert_eq!(ArenaGod::from_lcu(&HashMap::new()), None);
+        let mut c = Challenge {
+            current_value: 6.0,
+            completed_ids: vec![22, 145],
+            ..Challenge::default()
+        };
+        let key = ArenaGod::CHALLENGE.to_string();
+        let all = HashMap::from([(key.clone(), c.clone())]);
+        assert_eq!(ArenaGod::from_lcu(&all), None);
+        for (level, value) in [("IRON", 3.0), ("MASTER", 60.0), ("GOLD", 20.0)] {
+            c.thresholds
+                .insert(level.into(), ChallengeThreshold { value });
+        }
+        assert_eq!(
+            ArenaGod::from_lcu(&HashMap::from([(key, c)])),
+            Some(ArenaGod {
+                done: 6,
+                goal: 60,
+                champions: vec![22, 145],
+            })
+        );
+    }
 
     #[test]
     fn end_of_game_stats_convert_to_a_match() {

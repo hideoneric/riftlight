@@ -1,5 +1,7 @@
 //! Deserialization of realistic LCU payloads.
 
+use std::collections::HashMap;
+
 use rl_lcu::models::*;
 use rl_lcu::{EventKind, parse_wamp_message};
 
@@ -337,6 +339,17 @@ fn champion_mastery() {
     assert_eq!(m[0].champion_id, 122);
     assert_eq!(m[0].champion_level, 12);
     assert_eq!(m[1].champion_points, 22_000);
+}
+
+#[test]
+fn challenges() {
+    let all: HashMap<String, Challenge> = parse("challenges.json");
+    let c = &all["602002"];
+    assert_eq!(c.current_value, 6.0);
+    assert_eq!(c.completed_ids, [22, 222, 145, 99, 53, 235]);
+    assert_eq!(c.thresholds["MASTER"].value, 60.0);
+    // Fields the client leaves out stay empty.
+    assert!(all["101000"].completed_ids.is_empty());
 }
 
 #[test]

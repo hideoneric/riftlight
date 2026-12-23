@@ -14,11 +14,14 @@ use rl_engine::content::{
 };
 
 use crate::assets::icons;
+use rl_engine::builds::blitz_grade;
+
 use crate::components::{TextInput, TextInputEvent, champion_icon, empty_state, icon, segmented};
 use crate::content::Slot;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::content_ui::{header, markup_text, skeleton_grid, slot_state};
+use crate::views::stats_common::tier_shield;
 use crate::views::{AugmentsTab, ChampionTab, GameMode, Page};
 
 /// Card width: four cards and three 16px gaps fill the 1056px column.
@@ -107,52 +110,6 @@ fn rarity_color(rarity: AugmentRarity) -> gpui::Rgba {
     }
 }
 
-/// Tier letter of tier 1 to 5.
-fn tier_letter(tier: u8) -> &'static str {
-    match tier {
-        1 => "S",
-        2 => "A",
-        3 => "B",
-        4 => "C",
-        _ => "D",
-    }
-}
-
-fn tier_color(tier: u8) -> gpui::Rgba {
-    match tier {
-        1 => theme::TIER_1,
-        2 => theme::TIER_2,
-        3 => theme::TIER_3,
-        4 => theme::TIER_4,
-        _ => theme::TIER_5,
-    }
-}
-
-/// The shield-shaped tier badge with a chevron below; the letter sits in
-/// the shield part.
-fn tier_shield(tier: u8) -> gpui::Div {
-    div()
-        .relative()
-        .size(px(26.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(div().absolute().inset_0().child(icon(
-            icons::SHIELD_SOLID,
-            px(26.),
-            tier_color(tier),
-        )))
-        .child(
-            div()
-                .relative()
-                .pb(px(7.))
-                .text_size(theme::CAPTION)
-                .font_weight(theme::BOLD)
-                .text_color(theme::SHADE10)
-                .child(tier_letter(tier)),
-        )
-}
-
 /// A small colored label ("NEW", "REMOVED", "MISSIONS").
 fn label_badge(text: &'static str, color: gpui::Rgba) -> gpui::Div {
     div()
@@ -166,24 +123,25 @@ fn label_badge(text: &'static str, color: gpui::Rgba) -> gpui::Div {
         .child(text)
 }
 
-/// A section title and its description. Rarity titles are colored and
-/// medium weight; update page titles are white and semibold.
+/// A section title and its description. Rarity titles are 18px, colored and
+/// regular weight; update page titles are 20px, white and semibold.
 fn section_title(
     title: impl Into<SharedString>,
     text: impl Into<SharedString>,
     color: gpui::Rgba,
 ) -> gpui::Div {
-    let weight = if color == theme::TEXT {
-        theme::SEMIBOLD
+    let (size, weight, gap) = if color == theme::TEXT {
+        (theme::TITLE, theme::SEMIBOLD, px(0.))
     } else {
-        theme::MEDIUM
+        (px(18.), theme::REGULAR, px(4.))
     };
     div()
         .flex()
         .flex_col()
+        .gap(gap)
         .child(
             div()
-                .text_size(px(18.))
+                .text_size(size)
                 .line_height(px(24.))
                 .font_weight(weight)
                 .text_color(color)
@@ -192,6 +150,7 @@ fn section_title(
         .child(
             div()
                 .text_size(theme::BODY)
+                .font_weight(theme::MEDIUM)
                 .line_height(px(18.))
                 .text_color(theme::TEXT_LABEL)
                 .child(text.into()),
@@ -234,7 +193,7 @@ impl AugmentsPage {
                     .px(px(12.))
                     .flex()
                     .items_center()
-                    .rounded(theme::RADIUS_SMALL)
+                    .rounded(theme::RADIUS_CONTROL)
                     .border_1()
                     .border_color(theme::MENU_HOVER)
                     .bg(theme::AUGMENT_CARD)
@@ -335,15 +294,21 @@ impl AugmentsPage {
         let path = state.content.image(&state.commands, &augment.icon_url);
         let corner = match (badge, augment.tier) {
             (Some((text, color)), _) => Some(label_badge(text, color).into_any_element()),
-            (None, Some(tier)) => Some(tier_shield(tier).into_any_element()),
+            (None, Some(tier)) => {
+                Some(tier_shield(blitz_grade(Some(tier)), 19.).into_any_element())
+            }
             (None, None) => None,
         };
-        let corner_inset = if badge.is_some() { 12. } else { 28. };
+        let corner_inset = if badge.is_some() { 12. } else { 30. };
+        let arena = state.route(|p| match p {
+            Page::Augments(AugmentsTab::Arena) => Some(()),
+            _ => None,
+        });
         let icon_image = match path.clone() {
-            Some(p) => sized_img(p).size(px(64.)).into_any_element(),
+            Some(p) => sized_img(p).size(px(72.)).into_any_element(),
             None => div()
-                .size(px(64.))
-                .rounded(px(32.))
+                .size(px(72.))
+                .rounded(px(36.))
                 .bg(theme::SHADE6)
                 .into_any_element(),
         };
@@ -354,7 +319,7 @@ impl AugmentsPage {
             .flex_col()
             .items_center()
             .px(px(14.))
-            .pt(px(24.))
+            .pt(px(20.))
             .pb(px(20.))
             .rounded(theme::RADIUS_CARD)
             .bg(theme::AUGMENT_CARD)
@@ -384,7 +349,7 @@ impl AugmentsPage {
             .child(icon_image)
             .child(
                 div()
-                    .mt(px(14.))
+                    .mt(px(10.))
                     .text_size(theme::HEADING)
                     .line_height(px(20.))
                     .font_weight(theme::SEMIBOLD)
@@ -393,23 +358,19 @@ impl AugmentsPage {
                     .child(augment.name.clone()),
             )
             .child(
-                // Update page cards use smaller, grey text.
+                // The Arena list and the update page use grey text.
                 markup_text(
                     &augment.description,
-                    if badge.is_some() {
+                    if badge.is_some() || arena.is_some() {
                         theme::TEXT_LABEL
                     } else {
                         theme::TEXT
                     },
                 )
-                .mt(px(1.))
+                .mt(if arena.is_some() { px(9.) } else { px(1.) })
                 .items_center()
                 .text_center()
-                .text_size(if badge.is_some() {
-                    theme::META
-                } else {
-                    theme::BODY
-                })
+                .text_size(theme::META)
                 .font_weight(theme::MEDIUM)
                 .line_height(px(16.)),
             )
@@ -493,10 +454,24 @@ impl AugmentsPage {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(theme::RADIUS_CARD)
+                    .rounded(px(15.))
                     .border_1()
-                    .border_color(if active { theme::SHADE4 } else { theme::SHADE6 })
-                    .bg(if active { theme::SHADE5 } else { theme::SHADE7 })
+                    .border_color(if active { theme::SHADE3 } else { theme::SHADE6 })
+                    .bg(gpui::linear_gradient(
+                        90.,
+                        gpui::linear_color_stop(
+                            if active {
+                                theme::SECTION_BUTTON
+                            } else {
+                                theme::MENU_SURFACE
+                            },
+                            0.,
+                        ),
+                        gpui::linear_color_stop(
+                            if active { theme::SHADE6 } else { theme::SHADE7 },
+                            1.,
+                        ),
+                    ))
                     .text_size(theme::TAB)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(if active {
@@ -556,29 +531,27 @@ impl AugmentsPage {
                 );
         }
         if show(1) {
-            page = page.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .mt(px(2.))
-                    .child(section_title(
-                        "Removed ARAM Mayhem Augments",
-                        "List of removed ARAM Mayhem augments for League of Legends.",
-                        theme::TEXT,
-                    ))
-                    .child(if update.removed_augments.is_empty() {
-                        empty_state("No augments were removed this patch.").into_any_element()
-                    } else {
-                        card_grid(
-                            update
-                                .removed_augments
-                                .iter()
-                                .map(|a| self.augment_card(a, Some(("REMOVED", theme::LOSS)), cx)),
-                        )
-                        .into_any_element()
-                    }),
-            );
+            page =
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .mt(px(2.))
+                        .child(section_title(
+                            "Removed ARAM Mayhem Augments",
+                            "List of removed ARAM Mayhem augments for League of Legends.",
+                            theme::TEXT,
+                        ))
+                        .child(if update.removed_augments.is_empty() {
+                            empty_state("No augments were removed this patch.").into_any_element()
+                        } else {
+                            card_grid(update.removed_augments.iter().map(|a| {
+                                self.augment_card(a, Some(("REMOVED", theme::REMOVED)), cx)
+                            }))
+                            .into_any_element()
+                        }),
+                );
         }
         if show(2) {
             page = page.child(
@@ -651,11 +624,11 @@ impl AugmentsPage {
                         .child(label_badge("MISSIONS", theme::STAT_ORANGE)),
                 )
             })
-            .child(self.small_icon(h.icon_url.as_deref(), 48., cx))
+            .child(self.small_icon(h.icon_url.as_deref(), 56., cx))
             .child(
                 div()
-                    .mt(px(14.))
-                    .text_size(theme::SECTION)
+                    .mt(px(12.))
+                    .text_size(theme::HEADING)
                     .line_height(px(22.))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)

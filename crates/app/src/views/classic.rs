@@ -11,23 +11,24 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, prelude::FluentBuilder, px,
+    ObjectFit, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     ClassicChampion, ClassicRune, ContentRequest, Mastery, MasteryTree, RuneSlot,
 };
-use rl_engine::ddragon::{Item, StaticData};
+use rl_engine::ddragon::{ImageKind, Item, StaticData};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, TextInput, TextInputEvent, button, empty_state, icon, skeleton,
+    ButtonStyle, TextInput, TextInputEvent, button, empty_state, icon, skeleton, text_width,
 };
 use crate::content::Slot;
-use crate::sized_image::sized_img;
+use crate::game_art;
+use crate::sized_image::{SizedImg, sized_img};
 use crate::state::AppState;
 use crate::theme;
-use crate::views::content_ui::{RichTooltip, header, skeleton_grid, slot_state};
+use crate::views::content_ui::{RichTooltip, gold_frame, header, skeleton_grid, slot_state};
 use crate::views::{ChampionTab, ClassicTab, GameMode, Page};
 
 /// Mastery points a page may spend.
@@ -100,7 +101,7 @@ const DEMO_GLYPH: i64 = 775295;
 const DEMO_QUINT: i64 = 775337;
 
 impl Render for ClassicPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self
             .state
             .read(cx)
@@ -134,7 +135,7 @@ impl Render for ClassicPage {
         };
         let body = match tab {
             ClassicTab::Champions => self.champions(cx),
-            ClassicTab::Items => self.items(cx),
+            ClassicTab::Items => self.items(window, cx),
             ClassicTab::Masteries => self.masteries(cx),
             ClassicTab::Runes => self.runes(cx),
         };
@@ -205,7 +206,7 @@ impl ClassicPage {
                     s.open_champion_on(id, None, ChampionTab::Build(GameMode::LeagueClassic), cx)
                 })
             })
-            .child(gold_frame(path, px(82.)))
+            .child(gold_tile(path.map(|p| sized_img(p).crop_edges()), px(82.)))
             .child(
                 div()
                     .w_full()
@@ -220,21 +221,11 @@ impl ClassicPage {
     }
 }
 
-/// An image in the League Classic gold frame: 1px gold, 2px dark gap.
-fn gold_frame(path: Option<PathBuf>, size: gpui::Pixels) -> gpui::Div {
-    let inner = size - px(6.);
-    div()
-        .size(size)
-        .flex_none()
-        .p(px(2.))
-        .border_1()
-        .border_color(theme::CLASSIC_GOLD)
-        .bg(theme::SHADE10)
-        .child(match path {
-            Some(path) => sized_img(path).size(inner).into_any_element(),
-            None => div().size(inner).bg(theme::SHADE8).into_any_element(),
-        })
-        .hover(|s| s.border_color(theme::ACCENT))
+/// [`content_ui::gold_frame`] of a clickable tile.
+///
+/// [`content_ui::gold_frame`]: crate::views::content_ui::gold_frame
+fn gold_tile(image: Option<SizedImg>, size: gpui::Pixels) -> gpui::Div {
+    gold_frame(image, size).hover(|s| s.border_color(theme::ACCENT))
 }
 
 // ---------------------------------------------------------------- items
@@ -270,16 +261,26 @@ fn classic_items(data: &StaticData) -> Vec<&Item> {
     items
 }
 
-/// Shortens words that do not fit the 66px cell ("Bloodrazor" to
-/// "Bloodra...").
-fn cell_label(name: &str) -> String {
+/// Width of an item's name under its picture.
+const ITEM_LABEL: f32 = ITEM_CELL - 2.;
+
+/// Cuts the words that are wider than `max` to fit it on one line
+/// ("Ohmwrecker" to "Ohmwr..."). `width` measures a text.
+fn cell_label(name: &str, max: Pixels, width: impl Fn(&str) -> Pixels) -> String {
     name.split_whitespace()
-        .map(|w| {
-            if w.chars().count() > 9 {
-                format!("{}...", w.chars().take(7).collect::<String>())
-            } else {
-                w.to_owned()
+        .map(|word| {
+            if width(word) <= max {
+                return word.to_owned();
             }
+            let mut cut = word;
+            while let Some((end, _)) = cut.char_indices().next_back() {
+                cut = &cut[..end];
+                let short = format!("{cut}...");
+                if width(&short) <= max {
+                    return short;
+                }
+            }
+            word.to_owned()
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -295,7 +296,7 @@ fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip
     RichTooltip {
         icon: state.item_image(item.id),
         title: item.name.clone().into(),
-        subtitle: Some((format!("{}g", item.gold.total).into(), theme::TIER_1)),
+        subtitle: Some((format!("{}g", item.gold.total).into(), theme::CLASSIC_PRICE)),
         body: item.description.clone(),
         footer_label: "Builds from".into(),
         footer: from
@@ -307,7 +308,7 @@ fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip
 }
 
 impl ClassicPage {
-    fn items(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn items(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         let Some(data) = state.static_data.clone() else {
             return skeleton_grid(48, px(60.), px(98.), px(6.));
@@ -335,16 +336,18 @@ impl ClassicPage {
                     .flex_col()
                     .items_center()
                     .gap(px(6.))
-                    .child(gold_frame(path, px(60.)))
+                    .child(gold_tile(path.map(sized_img), px(60.)))
                     .child(
                         div()
-                            .w(px(ITEM_CELL - 2.))
+                            .w(px(ITEM_LABEL))
                             .text_center()
                             .text_size(theme::META)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .line_height(px(16.))
-                            .child(cell_label(&item.name)),
+                            .child(cell_label(&item.name, px(ITEM_LABEL), |text| {
+                                text_width(text, theme::META, theme::SEMIBOLD, window)
+                            })),
                     )
                     .tooltip(move |_, cx| {
                         let t = RichTooltip {
@@ -611,29 +614,41 @@ impl ClassicPage {
             .id(("classic-mastery", m.id as u64))
             .relative()
             .size(px(48.))
-            .border_2()
-            .border_color(if open {
-                theme::ONLINE
-            } else {
-                gpui::rgb(0x303030)
-            })
-            .bg(theme::SHADE10)
             .when(!matches, |d| d.opacity(0.25))
             .cursor_pointer()
-            .child(match path {
-                Some(p) => sized_img(p).size(px(44.)).into_any_element(),
-                None => div().size(px(44.)).bg(theme::SHADE7).into_any_element(),
-            })
+            // gpui paints a border after the children, so the frame is its
+            // own element and the badge comes after it.
+            .child(
+                div()
+                    .size_full()
+                    .border_2()
+                    .border_color(if open {
+                        theme::ONLINE
+                    } else {
+                        gpui::rgb(0x303030)
+                    })
+                    .bg(theme::SHADE10)
+                    .child(match path {
+                        // Locked masteries are dimmed.
+                        Some(p) => sized_img(p)
+                            .size(px(44.))
+                            .opacity(if open { 1. } else { 0.5 })
+                            .into_any_element(),
+                        None => div().size(px(44.)).bg(theme::SHADE7).into_any_element(),
+                    }),
+            )
             .child(
                 div()
                     .absolute()
-                    .right(px(3.))
+                    .right_0()
                     .bottom(px(-4.))
-                    .h(px(16.))
-                    .px(px(4.))
+                    .h(px(17.))
+                    .w(px(33.))
                     .flex()
                     .items_center()
-                    .bg(gpui::rgb(0x07090E))
+                    .justify_center()
+                    .rounded(px(3.))
+                    .bg(theme::SHADE10)
                     .border_1()
                     .border_color(theme::ONLINE)
                     .text_size(theme::CAPTION)
@@ -983,6 +998,7 @@ impl ClassicPage {
             .child(filter)
             .child(light_search(self.rune_search.clone(), px(30.)))
             .child(list);
+        let art = |name| state.image(ImageKind::ClientAsset, name);
         let board = div()
             .relative()
             .w(px(656.))
@@ -992,10 +1008,18 @@ impl ClassicPage {
             .border_1()
             .border_color(theme::PARCHMENT_EDGE)
             .bg(gpui::rgb(0xD9B36E))
+            .children(art(game_art::RUNE_BOARD).map(|path| {
+                sized_img(path)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .rounded(px(3.))
+                    .object_fit(ObjectFit::Fill)
+            }))
             .children(RUNE_POSITIONS.iter().enumerate().map(|(i, &(x, y))| {
                 let slot = slot_of(i);
                 let quint = slot == RuneSlot::Quintessence;
-                let size = if quint { 62. } else { 50. };
+                let size = if quint { 62. } else { 53. };
                 let filled = self.rune_page[i];
                 let rune = filled.and_then(|id| runes.iter().find(|r| r.id == id));
                 let path = rune.and_then(|r| state.content.image(&state.commands, &r.icon_url));
@@ -1008,7 +1032,25 @@ impl ClassicPage {
                     .flex()
                     .items_center()
                     .justify_center();
-                let base = if quint {
+                let slot_art = art(match slot {
+                    RuneSlot::Mark => game_art::RUNE_SLOTS[0],
+                    RuneSlot::Seal => game_art::RUNE_SLOTS[1],
+                    RuneSlot::Glyph => game_art::RUNE_SLOTS[2],
+                    RuneSlot::Quintessence => game_art::QUINTESSENCE_SLOT,
+                });
+                let base = if let Some(path) = slot_art {
+                    // The quintessence glyph has a wide glow around it.
+                    let (w, h) = if quint { (116., 105.) } else { (46., 53.) };
+                    base.child(
+                        sized_img(path)
+                            .absolute()
+                            .left(px((size - w) / 2.))
+                            .top(px((size - h) / 2.))
+                            .w(px(w))
+                            .h(px(h))
+                            .when(quint && filled.is_some(), |i| i.opacity(0.5)),
+                    )
+                } else if quint {
                     base.rounded(px(size / 2.))
                         .bg(gpui::rgb(slot_color(slot)))
                         .border_2()
@@ -1065,28 +1107,45 @@ impl ClassicPage {
             .flex_1()
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(4.))
             .child(
                 div()
                     .text_size(theme::TITLE)
+                    .line_height(px(22.))
                     .font_weight(theme::BOLD)
                     .text_color(theme::SHADE10)
                     .child("Statistics"),
             )
-            .children(totals.into_iter().map(|(name, value)| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .px(px(4.))
-                    .py(px(3.))
-                    .bg(gpui::rgb(0xD5BC8A))
-                    .border_1()
-                    .border_color(gpui::rgb(0xC4A570))
-                    .text_size(theme::META)
-                    .text_color(theme::SHADE10)
-                    .child(name)
-                    .child(div().font_weight(theme::SEMIBOLD).child(value))
-            }));
+            .when(!totals.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .border_1()
+                        .border_color(gpui::rgb(0xB8985F))
+                        .children(totals.into_iter().enumerate().map(|(i, (name, value))| {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .min_h(px(44.))
+                                .px(px(5.))
+                                .py(px(3.))
+                                .bg(gpui::rgb(0xD5BC8A))
+                                .when(i > 0, |d| d.border_t_1().border_color(gpui::rgb(0xB8985F)))
+                                .text_size(theme::LABEL)
+                                .line_height(px(18.))
+                                .text_color(theme::SHADE10)
+                                .child(name)
+                                .child(
+                                    div()
+                                        .text_size(theme::BODY)
+                                        .font_weight(theme::SEMIBOLD)
+                                        .child(value),
+                                )
+                        })),
+                )
+            });
         parchment()
             .child(
                 div()
@@ -1106,8 +1165,11 @@ mod tests {
 
     #[test]
     fn long_words_are_shortened() {
-        assert_eq!(cell_label("Madred's Bloodrazor"), "Madred's Bloodra...");
-        assert_eq!(cell_label("Infinity Edge"), "Infinity Edge");
+        // Every character is 8px wide, so eight fit.
+        let label = |name| cell_label(name, px(64.), |t| px(8. * t.chars().count() as f32));
+        assert_eq!(label("Madred's Bloodrazor"), "Madred's Blood...");
+        assert_eq!(label("Infinity Edge"), "Infinity Edge");
+        assert_eq!(cell_label("Edge", px(1.), |_| px(9.)), "Edge");
     }
 
     #[test]

@@ -156,7 +156,7 @@ struct RawRune {
     is_low_quality: bool,
 }
 
-/// Rune icon URL by slot.
+/// Rune icon URL by slot, for runes [`rune_icons`] has no icon for.
 pub fn rune_icon(slot: RuneSlot) -> String {
     let file = match slot {
         RuneSlot::Mark => "r_1_3",
@@ -164,12 +164,37 @@ pub fn rune_icon(slot: RuneSlot) -> String {
         RuneSlot::Glyph => "b_1_3",
         RuneSlot::Quintessence => "bl_1_3",
     };
-    format!("{CDRAGON_GAME_DATA}/assets/loadouts/jaderunes/{file}.project_jade.png")
+    format!("{CDRAGON_GAME_DATA}/assets/loadouts/jaderunes/{file}.png")
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawRuneIcon {
+    #[serde(default)]
+    id: i64,
+    #[serde(default)]
+    icon_path: String,
+}
+
+/// Rune icon URLs by rune id, from the client's `jade-perks.json` on
+/// CommunityDragon. Runes without an icon are left out.
+pub fn rune_icons(text: &str) -> Result<HashMap<i64, String>, String> {
+    let raw: Vec<RawRuneIcon> = json(text, "the rune icons")?;
+    Ok(raw
+        .into_iter()
+        .filter_map(|r| {
+            // "/lol-game-data/assets/ASSETS/..." is ".../default/assets/..."
+            // on CommunityDragon, in lowercase.
+            let path = r.icon_path.to_lowercase();
+            let path = path.strip_prefix("/lol-game-data/assets/")?;
+            Some((r.id, format!("{CDRAGON_GAME_DATA}/{path}")))
+        })
+        .collect())
 }
 
 /// League Classic runes from Blitz.gg's `runes.json`, ordered by slot,
-/// then stat name, then strength.
-pub fn classic_runes(text: &str) -> Result<Vec<ClassicRune>, String> {
+/// then stat name, then strength. `icons` are the [`rune_icons`].
+pub fn classic_runes(text: &str, icons: &HashMap<i64, String>) -> Result<Vec<ClassicRune>, String> {
     let raw: Vec<RawRune> = json(text, "the rune list")?;
     let mut out: Vec<ClassicRune> = raw
         .into_iter()
@@ -190,7 +215,7 @@ pub fn classic_runes(text: &str) -> Result<Vec<ClassicRune>, String> {
                 amount: r.amount,
                 per_level: r.is_per_level,
                 low_quality: r.is_low_quality,
-                icon_url: rune_icon(slot),
+                icon_url: icons.get(&r.id).cloned().unwrap_or_else(|| rune_icon(slot)),
             })
         })
         .collect();

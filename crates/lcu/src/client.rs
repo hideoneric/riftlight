@@ -1,5 +1,6 @@
 //! REST client for the League Client API.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -12,10 +13,10 @@ use serde::de::DeserializeOwned;
 use crate::discovery::Credentials;
 use crate::error::{LcuError, Result};
 use crate::models::{
-    ActionPatch, ChampSelectSession, ChampionMastery, ChatConversation, ChatMessage, EogStatsBlock,
-    GameTimeline, GameflowPhase, GameflowSession, ItemSets, Lobby, MatchHistory, MatchHistoryGame,
-    MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck, RegionLocale,
-    Summoner,
+    ActionPatch, Challenge, ChampSelectSession, ChampionMastery, ChatConversation, ChatMessage,
+    EogStatsBlock, GameTimeline, GameflowPhase, GameflowSession, ItemSets, Lobby, MatchHistory,
+    MatchHistoryGame, MySelection, NewPerkPage, PerkInventory, PerkPage, RankedStats, ReadyCheck,
+    RegionLocale, Summoner,
 };
 
 /// The only host the client talks to.
@@ -398,6 +399,13 @@ impl LcuClient {
             "/lol-collections/v1/inventories/{summoner_id}/champion-mastery"
         ))
         .await
+    }
+
+    // ------------------------------------------------------------ challenges
+
+    /// The logged-in player's challenges by challenge id.
+    pub async fn challenges(&self) -> Result<HashMap<String, Challenge>> {
+        self.get("/lol-challenges/v1/challenges/local-player").await
     }
 
     // ------------------------------------------------------------ match history

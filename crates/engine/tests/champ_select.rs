@@ -155,6 +155,18 @@ fn records_group_recent_games_by_champion() {
     assert!((ahri.win_rate() - 0.5).abs() < 1e-9);
     assert!((ahri.kda() - 16.0 / 6.0).abs() < 1e-9);
     assert_eq!(ahri.averages(), (3.0, 3.0, 5.0));
+    assert_eq!(ahri.role, None);
+
+    // The role played most, for the champion it was played on.
+    for (index, lane) in ["TOP", "JUNGLE"].into_iter().enumerate() {
+        history.games.games[index].participants[0].timeline.lane = lane.to_owned();
+    }
+    let mut again = game("me", 103, true, 0, 0, 0);
+    again.participants[0].timeline.lane = "JUNGLE".to_owned();
+    history.games.games.push(again);
+    let with_roles = records_from_history(&history, "me");
+    assert_eq!(with_roles[0].role, Some(Role::Jungle));
+    assert_eq!(with_roles[1].role, None);
 
     let insight = PlayerInsight {
         recent: records,

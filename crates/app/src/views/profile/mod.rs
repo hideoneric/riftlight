@@ -29,11 +29,11 @@ use rl_engine::{Command, NotificationLevel};
 use crate::assets::icons;
 use crate::components::{
     ButtonStyle, avatar, button, card, champion_icon, empty_state, error_state, icon_button,
-    micro_text, skeleton, skeleton_rounded, tab_bar, tabular, tooltip,
+    micro_text, outlined_text, skeleton, skeleton_rounded, tab_bar, tabular, tooltip,
 };
 use crate::state::{AppState, LookupState};
 use crate::theme;
-use crate::views::match_row::{dot, kda_text, lp_text, match_card, time_ago_title};
+use crate::views::match_row::{dot, kda_text, lp_color, lp_text, match_card, time_ago_title};
 use crate::views::{Page, ProfileTab, SettingsTab};
 
 /// Width of the left column.
@@ -49,6 +49,8 @@ pub struct ProfilePage {
     pub(crate) all_champions: bool,
     /// Recently Played With shows everyone.
     pub(crate) all_teammates: bool,
+    /// ARAM Mayhem lists the record per champion.
+    pub(crate) all_mayhem: bool,
     /// Champion Pool queue filter (`None` for all queues).
     pub(crate) pool_queue: Option<i64>,
     /// The Champion Pool queue menu is open.
@@ -68,6 +70,7 @@ impl ProfilePage {
             _observe,
             all_champions: false,
             all_teammates: false,
+            all_mayhem: crate::demo::profile::has_state("mayhem-list"),
             pool_queue: None,
             pool_menu: crate::demo::profile::has_state("pool-menu"),
             lp_flex: false,
@@ -121,7 +124,7 @@ impl Render for ProfilePage {
                 .child(if tab == ProfileTab::ChampionPool {
                     pool::pool_tab(self, profile, state, &entity, cx)
                 } else {
-                    lp::lp_tab(self, profile, cx)
+                    lp::lp_tab(self, profile, state, cx)
                 }),
         };
         let index = match tab {
@@ -149,7 +152,7 @@ impl Render for ProfilePage {
                         tabs_state.update(cx, |s, cx| s.navigate(Page::Profile(tab), cx));
                     },
                 )
-                .mt(px(18.)),
+                .mt(px(21.)),
             )
             .child(content.mt(px(20.)))
     }
@@ -178,7 +181,8 @@ impl ProfilePage {
                 ))
             })
             .children(cards::played_with(self, profile, state, entity, cx))
-            .children(cards::aram_mayhem(profile, state));
+            .children(cards::aram_mayhem(self, profile, state, cx))
+            .children(cards::arena_god(profile, state));
         let right = div()
             .flex()
             .flex_col()
@@ -205,35 +209,48 @@ fn header(profile: &ProfileView, state: &AppState, entity: &Entity<AppState>) ->
     let portrait = div()
         .relative()
         .flex_none()
-        .size(px(64.))
-        .child(avatar(
-            state.profile_icon_image(profile.profile_icon_id),
-            &name,
-            px(64.),
-        ))
+        .size(px(68.))
+        // The ring is its own element: gpui paints a border over the
+        // children, which would cut through the level.
+        .child(
+            div()
+                .size_full()
+                .p(px(2.))
+                .rounded_full()
+                .border_2()
+                .border_color(theme::SHADE5)
+                .bg(theme::SHADE10)
+                .child(avatar(
+                    state.profile_icon_image(profile.profile_icon_id),
+                    &name,
+                    px(60.),
+                )),
+        )
         .child(
             div()
                 .absolute()
-                .bottom(px(-6.))
+                .bottom(px(-5.))
                 .left_0()
                 .right_0()
                 .flex()
                 .justify_center()
                 .child(
                     tabular(div())
-                        .px(px(5.))
-                        .rounded(px(6.))
+                        .h(px(18.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
                         .bg(theme::SHADE9)
-                        .text_size(theme::MICRO)
-                        .font_weight(theme::SEMIBOLD)
+                        .text_size(theme::META)
+                        .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(profile.level.to_string()),
                 ),
         );
     let copy = icon_button("profile-copy-id", icons::LINK, px(32.))
-        .border_1()
-        .border_color(theme::SHADE5)
-        .bg(theme::alpha(theme::SHADE6, 0.6))
+        .rounded(px(8.))
+        .bg(theme::TITLE_FIELD)
         .tooltip(tooltip("Copy Riot ID"))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
@@ -250,14 +267,14 @@ fn header(profile: &ProfileView, state: &AppState, entity: &Entity<AppState>) ->
     div()
         .flex()
         .items_center()
-        .gap(px(16.))
+        .gap(px(12.))
         .child(portrait)
         .child(
             div()
                 .flex_1()
                 .flex()
                 .items_baseline()
-                .text_size(theme::TITLE)
+                .text_size(px(22.))
                 .font_weight(theme::BOLD)
                 .child(div().text_color(theme::TEXT).child(name))
                 .child(div().text_color(theme::TEXT_HINT).child(tag)),
@@ -289,28 +306,37 @@ fn match_sessions(
         .map(|(s, indexes)| {
             let games: Vec<&MatchView> = indexes.iter().map(|&i| &profile.matches[i]).collect();
             div()
+                .relative()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .child(session_header(&games, &profile.puuid, state))
+                // The bracket: from the middle of the header down the left
+                // side, curving in under the last card.
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.))
-                        .pl(px(13.))
+                        .absolute()
+                        .left_0()
+                        .top(px(15.))
+                        .bottom(px(-8.))
+                        .w(px(8.))
                         .border_l_1()
+                        .border_t_1()
+                        .border_b_1()
                         .border_color(theme::SHADE6)
-                        .children(indexes.iter().map(|&i| {
-                            match_card(
-                                ("profile-match", s * 1000 + i),
-                                &profile.matches[i],
-                                &profile.puuid,
-                                state,
-                                entity,
-                            )
-                        })),
+                        .rounded_l(px(8.)),
                 )
+                .child(session_header(&games, &profile.puuid, state))
+                .child(div().flex().flex_col().gap(px(9.)).pl(px(13.)).children(
+                    indexes.iter().map(|&i| {
+                        match_card(
+                            ("profile-match", s * 1000 + i),
+                            &profile.matches[i],
+                            &profile.puuid,
+                            state,
+                            entity,
+                        )
+                    }),
+                ))
                 .into_any_element()
         })
         .collect()
@@ -324,7 +350,7 @@ fn session_header(games: &[&MatchView], puuid: &str, state: &AppState) -> Div {
         .first()
         .map_or(String::new(), |g| time_ago_title(g.ended_ms()));
     let wr = t.win_rate();
-    let wr_color = if wr >= 0.5 { theme::WIN } else { theme::LOSS };
+    let wr_color = theme::win_rate_color(wr);
     let meta = |text: String, color| div().text_size(theme::META).text_color(color).child(text);
 
     let mut champions: Vec<(i64, i64, i64)> = Vec::new();
@@ -346,7 +372,7 @@ fn session_header(games: &[&MatchView], puuid: &str, state: &AppState) -> Div {
         .flex()
         .items_center()
         .gap(px(10.))
-        .pl(px(6.))
+        .pl(px(21.))
         .child(
             div()
                 .text_size(theme::TAB)
@@ -387,7 +413,7 @@ fn session_header(games: &[&MatchView], puuid: &str, state: &AppState) -> Div {
                         div()
                             .text_size(theme::META)
                             .font_weight(theme::SEMIBOLD)
-                            .text_color(if t.lp >= 0 { theme::WIN } else { theme::LOSS })
+                            .text_color(lp_color(t.lp))
                             .child(lp_text(t.lp)),
                     )
                 }),
@@ -396,9 +422,10 @@ fn session_header(games: &[&MatchView], puuid: &str, state: &AppState) -> Div {
         .child(
             div()
                 .flex()
-                .gap(px(2.))
+                .gap(px(7.))
                 .children(champions.into_iter().take(6).map(|(champion_id, w, l)| {
                     let name = state.champion_name(champion_id).unwrap_or("");
+
                     div()
                         .flex()
                         .flex_col()
@@ -406,18 +433,15 @@ fn session_header(games: &[&MatchView], puuid: &str, state: &AppState) -> Div {
                         .child(champion_icon(
                             state.champion_image(champion_id),
                             name,
-                            px(26.),
+                            px(29.),
                         ))
                         .child(
-                            div()
-                                .mt(px(-6.))
-                                .px(px(2.))
-                                .rounded(px(3.))
-                                .bg(theme::alpha(theme::SHADE10, 0.85))
-                                .text_size(px(8.))
-                                .font_weight(theme::BOLD)
-                                .text_color(theme::TEXT)
-                                .child(format!("{w}W {l}L")),
+                            outlined_text(format!("{w}W {l}L"))
+                                .mt(px(-8.))
+                                .mx(px(-4.))
+                                .text_size(theme::MICRO)
+                                .line_height(px(12.))
+                                .font_weight(theme::BOLD),
                         )
                 })),
         )

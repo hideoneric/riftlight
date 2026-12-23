@@ -10,7 +10,7 @@
 //! - basics: [`icon`], [`tooltip`], [`card`],
 //!   [`divider`], [`vertical_divider`], [`two_tone`], [`micro_text`],
 //!   [`count_label`], [`empty_state`], [`error_state`], [`skeleton`],
-//!   [`scroll_container`], [`truncate_chars`].
+//!   [`scroll_container`], [`truncate_chars`], [`truncate_width`].
 //! - page structure: [`PageHeader`], [`tab_bar`].
 //! - numbers: [`tabular`] (tabular figures for number cells).
 //! - stats: [`stat_strip`], [`stat_cell`], [`wr_chip`],
@@ -32,17 +32,19 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
-    Context, Deferred, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render,
-    RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, deferred, div,
-    prelude::*, px, radians, relative, svg,
+    Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, Bounds,
+    ClickEvent, Context, Deferred, DispatchPhase, Div, ElementId, Entity, FontWeight,
+    HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Pixels, Render, RenderOnce, Rgba, ScrollHandle, SharedString, Stateful, Styled,
+    Svg, TextRun, Transformation, Window, canvas, deferred, div, fill, linear_color_stop,
+    linear_gradient, point, prelude::*, px, radians, relative, size, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::assets::icons;
-use crate::sized_image::sized_img;
+use crate::sized_image::{SizedImg, sized_img};
 use crate::state::AppState;
 use crate::theme;
 
@@ -91,7 +93,7 @@ impl Render for Tooltip {
     }
 }
 
-/// A panel: surface fill, 1px border, 10px radius, 16px padding, children
+/// A panel: surface fill, 1px border, 16px radius, 16px padding, children
 /// stacked with 12px gaps.
 pub fn card() -> Div {
     div()
@@ -101,7 +103,7 @@ pub fn card() -> Div {
         .p(theme::SPACE_4)
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD)
 }
 
@@ -244,9 +246,173 @@ pub fn error_state(
         .child(button(id, "Retry", ButtonStyle::Ghost).on_click(on_retry))
 }
 
-/// A vertical scroll area that fills its parent. Needs a unique id.
-pub fn scroll_container(id: impl Into<ElementId>) -> Stateful<Div> {
-    div().id(id).size_full().overflow_y_scroll()
+/// A vertical scroll area that fills its parent, with a scrollbar over its
+/// right edge while `content` is taller. Needs a unique id.
+pub fn scroll_container(id: impl Into<ElementId>, content: impl IntoElement) -> ScrollContainer {
+    ScrollContainer {
+        id: id.into(),
+        handle: None,
+        content: content.into_any_element(),
+    }
+}
+
+/// See [`scroll_container`].
+#[derive(IntoElement)]
+pub struct ScrollContainer {
+    id: ElementId,
+    handle: Option<ScrollHandle>,
+    content: AnyElement,
+}
+
+impl ScrollContainer {
+    /// Scrolls through `handle` instead of one of its own.
+    pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
+    }
+}
+
+impl RenderOnce for ScrollContainer {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let id = SharedString::from(format!("{}-bar", self.id));
+        let state = window.use_keyed_state(id, cx, |_, _| ScrollbarState::default());
+        let state = state.read(cx).clone();
+        let handle = self.handle.unwrap_or(state.handle);
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id(self.id)
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .child(self.content),
+            )
+            .child(scrollbar(handle, state.grab))
+    }
+}
+
+/// What a [`ScrollContainer`] keeps between frames.
+#[derive(Clone, Default)]
+struct ScrollbarState {
+    handle: ScrollHandle,
+    /// While the thumb is dragged: how far below its top it was grabbed.
+    grab: Rc<Cell<Option<Pixels>>>,
+}
+
+/// Width of a scrollbar's thumb, and its distance from the right edge.
+const SCROLLBAR_WIDTH: Pixels = px(7.);
+const SCROLLBAR_INSET: Pixels = px(2.);
+/// Space for the arrow above and below the thumb's track.
+const SCROLLBAR_ARROW: Pixels = px(11.);
+/// Shortest thumb, so it stays easy to grab on long pages.
+const SCROLLBAR_MIN_THUMB: Pixels = px(32.);
+
+/// Top (from the track's top) and height of a scrollbar's thumb, or `None`
+/// when everything fits. `view` is the visible height, `hidden` how much
+/// taller the content is, `scrolled` how far down it is.
+fn scrollbar_thumb(
+    track: Pixels,
+    view: Pixels,
+    hidden: Pixels,
+    scrolled: Pixels,
+) -> Option<(Pixels, Pixels)> {
+    if hidden < px(1.) || track <= SCROLLBAR_MIN_THUMB {
+        return None;
+    }
+    let height = (track * (view / (view + hidden))).max(SCROLLBAR_MIN_THUMB);
+    let top = (track - height) * (scrolled / hidden).clamp(0., 1.);
+    Some((top, height))
+}
+
+/// The bar of a [`ScrollContainer`]: a draggable thumb between two small
+/// arrows. It reads `handle` while painting, after the scroll area's own
+/// layout, so it is never a frame behind.
+fn scrollbar(handle: ScrollHandle, grab: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::BlockMouseExceptScroll),
+        move |bounds, hitbox, window, _| {
+            let track = bounds.size.height - SCROLLBAR_ARROW * 2.;
+            let (view, hidden) = (handle.bounds().size.height, handle.max_offset().height);
+            let Some((thumb_top, thumb_height)) =
+                scrollbar_thumb(track, view, hidden, -handle.offset().y)
+            else {
+                return;
+            };
+            let track_top = bounds.top() + SCROLLBAR_ARROW;
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(bounds.left(), track_top + thumb_top),
+                    size(SCROLLBAR_WIDTH, thumb_height),
+                ),
+                theme::MENU_HOVER,
+            ));
+            // The arrows: rows of 1, 3 and 5 pixels.
+            let center = bounds.left() + SCROLLBAR_WIDTH / 2.;
+            for row in 0..3 {
+                let width = px(1. + 2. * row as f32);
+                let row = px(row as f32);
+                for y in [bounds.top() + px(5.) + row, bounds.bottom() - px(6.) - row] {
+                    window.paint_quad(fill(
+                        Bounds::new(point(center - width / 2., y), size(width, px(1.))),
+                        theme::MENU_HOVER,
+                    ));
+                }
+            }
+
+            // Moves the thumb's top to `top` below the track's top.
+            let scroll_to = {
+                let handle = handle.clone();
+                move |top: Pixels, window: &mut Window| {
+                    let part = (top / (track - thumb_height)).clamp(0., 1.);
+                    handle.set_offset(point(handle.offset().x, -hidden * part));
+                    window.refresh();
+                }
+            };
+            window.on_mouse_event({
+                let (grab, scroll_to) = (grab.clone(), scroll_to.clone());
+                move |event: &MouseDownEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || event.button != MouseButton::Left
+                        || !hitbox.is_hovered(window)
+                    {
+                        return;
+                    }
+                    let y = event.position.y - track_top;
+                    if y >= thumb_top && y <= thumb_top + thumb_height {
+                        grab.set(Some(y - thumb_top));
+                    } else {
+                        // A click beside the thumb brings it to the pointer.
+                        grab.set(Some(thumb_height / 2.));
+                        scroll_to(y - thumb_height / 2., window);
+                    }
+                    cx.stop_propagation();
+                }
+            });
+            window.on_mouse_event({
+                let grab = grab.clone();
+                move |event: &MouseMoveEvent, phase, window, cx| {
+                    let Some(grabbed) = grab.get().filter(|_| phase == DispatchPhase::Capture)
+                    else {
+                        return;
+                    };
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        scroll_to(event.position.y - track_top - grabbed, window);
+                        cx.stop_propagation();
+                    } else {
+                        grab.set(None);
+                    }
+                }
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| grab.set(None));
+        },
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .right_0()
+    .w(SCROLLBAR_WIDTH + SCROLLBAR_INSET)
 }
 
 /// A 1px horizontal divider in the border color.
@@ -314,10 +480,47 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
     }
 }
 
+/// `text` cut to fit on a line of `max`, with "…" when it was longer.
+/// `width` measures a text, see [`text_width`]. A space before the "…"
+/// stays ("Twisted …"), as in the reference.
+pub fn truncate_width(text: &str, max: Pixels, width: impl Fn(&str) -> Pixels) -> String {
+    if width(text) <= max {
+        return text.to_owned();
+    }
+    let mut head = text;
+    while let Some((end, _)) = head.grapheme_indices(true).next_back() {
+        head = &head[..end];
+        let short = format!("{head}\u{2026}");
+        if width(&short) <= max {
+            return short;
+        }
+    }
+    "\u{2026}".to_owned()
+}
+
+/// Width of `text` on one line in the window's font. The text system keeps
+/// what it measured, so asking again in the next frame is cheap.
+pub fn text_width(text: &str, size: Pixels, weight: FontWeight, window: &Window) -> Pixels {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: theme::TEXT.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.to_owned().into(), size, &[run], None)
+        .width
+}
+
 // ---------------------------------------------------------------- page structure
 
 /// The header at the top of champion, profile and tier list pages
-/// (UI_REFERENCE "Page header"): breadcrumb, a 64px portrait, a two-tone
+/// (UI_REFERENCE "Page header"): breadcrumb, a 68px portrait at the top left, a two-tone
 /// title, a description line, an "updated" line, and actions pinned to the
 /// right. Every part except the title is optional.
 ///
@@ -325,7 +528,7 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
 /// PageHeader::new("Ahri")
 ///     .title_rest("Mid build, runes and items")
 ///     .breadcrumb("Champions / Ahri")
-///     .portrait(champion_icon(path, "Ahri", px(64.)))
+///     .portrait(champion_icon(path, "Ahri", px(68.)))
 ///     .description("Patch 26.23, Emerald+")
 ///     .action(button("x-refresh", "Refresh", ButtonStyle::Secondary))
 /// ```
@@ -366,7 +569,7 @@ impl PageHeader {
         self
     }
 
-    /// 64px portrait on the left: a rounded square for champions, a circle
+    /// 68px portrait on the left: a rounded square for champions, a circle
     /// for players. Overlay badges (tier, level) are the caller's part.
     pub fn portrait(mut self, portrait: impl IntoElement) -> Self {
         self.portrait = Some(portrait.into_any_element());
@@ -413,6 +616,7 @@ impl RenderOnce for PageHeader {
                 d.child(
                     div()
                         .text_size(theme::BODY)
+                        .font_weight(theme::MEDIUM)
                         .text_color(theme::TEXT_SECONDARY)
                         .child(t),
                 )
@@ -428,7 +632,7 @@ impl RenderOnce for PageHeader {
             });
         div()
             .flex()
-            .items_center()
+            .items_start()
             .gap(theme::SPACE_3)
             .min_h(px(56.))
             .children(self.portrait)
@@ -438,8 +642,8 @@ impl RenderOnce for PageHeader {
 }
 
 /// A row of text tabs on a 1px bottom divider. The selected tab is primary
-/// text with a 22x3 gold accent bar centered under it; the others are secondary
-/// and brighten on hover. `on_select` gets the clicked index.
+/// text with a 24x3 gold accent bar centered under it; the others are in the
+/// label color and brighten on hover. `on_select` gets the clicked index.
 pub fn tab_bar(
     id: impl Into<SharedString>,
     labels: impl IntoIterator<Item = impl Into<SharedString>>,
@@ -473,7 +677,7 @@ pub fn tab_bar(
                 .text_color(if active {
                     theme::TEXT
                 } else {
-                    theme::TEXT_SECONDARY
+                    theme::TEXT_LABEL
                 })
                 .cursor_pointer()
                 .hover(|s| s.text_color(theme::TEXT))
@@ -485,10 +689,16 @@ pub fn tab_bar(
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom(px(-1.))
+                            .bottom_0()
                             .flex()
                             .justify_center()
-                            .child(div().w(px(22.)).h(px(3.)).rounded(px(2.)).bg(theme::ACCENT)),
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(3.))
+                                    .rounded_t(px(2.))
+                                    .bg(theme::ACCENT),
+                            ),
                     )
                 })
         }))
@@ -504,18 +714,18 @@ pub fn stat_strip(cells: impl IntoIterator<Item = AnyElement>) -> Div {
         .h(theme::STAT_STRIP_HEIGHT)
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD);
     for (i, cell) in cells.into_iter().enumerate() {
         if i > 0 {
-            row = row.child(vertical_divider(theme::SPACE_4));
+            row = row.child(vertical_divider(theme::SPACE_4).bg(theme::SHADE6));
         }
         row = row.child(div().flex_1().min_w_0().flex().child(cell));
     }
     row
 }
 
-/// A stat strip cell: `body` label over a value, centered.
+/// A stat strip cell: `meta` label over a value, centered.
 /// Use [`stat_value`] for a plain value or pass a badge.
 pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> AnyElement {
     div()
@@ -524,10 +734,11 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::META)
+                .line_height(px(18.))
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::STATS_LABEL)
                 .child(label.into()),
         )
@@ -535,10 +746,11 @@ pub fn stat_cell(label: impl Into<SharedString>, value: impl IntoElement) -> Any
         .into_any_element()
 }
 
-/// A stat strip value: 24px bold in `color`, tabular figures.
+/// A stat strip value: 21px bold in `color`.
 pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
-    tabular(div())
-        .text_size(px(24.))
+    div()
+        .text_size(px(21.))
+        .line_height(px(26.))
         .font_weight(theme::BOLD)
         .text_color(color)
         .child(text.into())
@@ -548,8 +760,9 @@ pub fn stat_value(text: impl Into<SharedString>, color: Rgba) -> Div {
 pub fn wr_chip(text: impl Into<SharedString>, color: Rgba) -> Div {
     div()
         .flex_none()
-        .px(px(6.))
+        .px(px(5.))
         .py(px(2.))
+        .line_height(px(15.))
         .rounded(px(4.))
         .bg(theme::SHADE5)
         .text_size(theme::CAPTION)
@@ -561,6 +774,7 @@ pub fn wr_chip(text: impl Into<SharedString>, color: Rgba) -> Div {
 /// A horizontal bar `height` tall on a raised track, filled to `fraction`
 /// (clamped to 0..1) in `color`. Takes the parent's width.
 pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
+    let fraction = fraction.clamp(0., 1.);
     div()
         .w_full()
         .h(height)
@@ -569,8 +783,9 @@ pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
         .child(
             div()
                 .h_full()
-                .w(relative(fraction.clamp(0., 1.)))
-                .rounded(height / 2.)
+                .w(relative(fraction))
+                .rounded_l(height / 2.)
+                .when(fraction >= 1., |d| d.rounded_r(height / 2.))
                 .bg(color),
         )
 }
@@ -580,11 +795,11 @@ pub fn progress_bar(fraction: f32, color: Rgba, height: Pixels) -> Div {
 pub fn dashed_bar(fraction: f32, color: Rgba) -> Div {
     let lit = (fraction.clamp(0., 1.) * 6.).round() as usize;
     div().flex().gap(px(2.)).children((0..6).map(|i| {
-        div()
-            .w(px(6.))
-            .h(px(2.))
-            .rounded(px(1.))
-            .bg(if i < lit { color } else { theme::SHADE5 })
+        div().w(px(6.)).h(px(2.)).rounded(px(1.)).bg(if i < lit {
+            color
+        } else {
+            theme::DASH_TRACK
+        })
     }))
 }
 
@@ -651,8 +866,8 @@ fn table_cell(column: &TableColumn) -> Div {
 /// Click handler of a sortable table header; gets the column index.
 pub type SortHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
-/// A 34px table header row in `micro` text on the raised fill. `sorted`
-/// marks the sorted column (primary text and a caret; `true` = descending).
+/// A 34px table header row in 11px labels, on the card's fill with a line
+/// under it. `sorted` marks the sorted column (primary text and a caret; `true` = descending).
 /// With `on_sort`, every header is clickable.
 pub fn table_header(
     id: impl Into<SharedString>,
@@ -664,11 +879,12 @@ pub fn table_header(
     div()
         .flex()
         .h(theme::TABLE_HEADER_HEIGHT)
-        .bg(theme::RAISED)
-        .rounded_t(theme::RADIUS_SMALL)
+        .border_b_1()
+        .border_color(theme::STATS_BORDER)
         .children(columns.iter().enumerate().map(|(i, column)| {
             let sort = sorted.filter(|(c, _)| *c == i).map(|(_, desc)| desc);
             let label = micro_text(column.label.clone())
+                .text_size(theme::CAPTION)
                 .when(sort.is_some(), |d| d.text_color(theme::TEXT));
             let caret = sort.map(|desc| {
                 icon(icons::CARET_DOWN, px(16.), theme::TEXT).when(!desc, |s| {
@@ -694,10 +910,24 @@ pub fn table_header(
         }))
 }
 
-/// A 59px table body row with a 1px bottom divider and a hover fill. Pass
-/// one cell element per column, in order.
+/// The card around a [`table_header`] and its [`table_row`]s.
+pub fn table_card() -> Div {
+    card()
+        .p_0()
+        .gap_0()
+        .overflow_hidden()
+        .bg(theme::STATS_CARD)
+        .border_color(theme::STATS_BORDER)
+}
+
+/// The 59px table body row number `index`, with a 1px bottom divider and a
+/// hover fill; every other row is darker. The `last` row has no divider and
+/// follows the round corners of [`table_card`]. Pass one cell element per
+/// column, in order.
 pub fn table_row(
     id: impl Into<ElementId>,
+    index: usize,
+    last: bool,
     columns: &[TableColumn],
     cells: impl IntoIterator<Item = AnyElement>,
 ) -> Stateful<Div> {
@@ -705,8 +935,14 @@ pub fn table_row(
         .id(id)
         .flex()
         .h(theme::TABLE_ROW_HEIGHT)
-        .border_b_1()
-        .border_color(theme::BORDER)
+        .map(|d| {
+            if last {
+                d.rounded_b(theme::RADIUS_CARD)
+            } else {
+                d.border_b_1().border_color(theme::STATS_BORDER)
+            }
+        })
+        .when(index % 2 == 1, |d| d.bg(theme::STATS_ROW_ALT))
         .hover(|s| s.bg(theme::SHADE6))
         .children(
             columns
@@ -828,7 +1064,7 @@ pub fn rank_emblem(tier: &str, size: Pixels) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .bg(theme::mix(theme::SURFACE, colors.fill, 0.25))
         .border_2()
         .border_color(colors.fill)
@@ -908,7 +1144,7 @@ fn image_or_placeholder(
     let placeholder =
         move |label: String| fade_in_late("image-placeholder", placeholder(label, size, radius));
     match path {
-        Some(path) => sized_img(path)
+        Some(path) => portrait_img(path)
             .size(size)
             .flex_none()
             .rounded(radius)
@@ -918,10 +1154,35 @@ fn image_or_placeholder(
     }
 }
 
+/// [`sized_img`] without the black border if `path` is a champion square.
+pub fn portrait_img(path: PathBuf) -> SizedImg {
+    let champion = is_champion_square(&path);
+    let image = sized_img(path);
+    if champion { image.crop_edges() } else { image }
+}
+
+/// True for a champion square from Data Dragon (the image cache's
+/// `champion` folder), whose black border is cut off. Profile icons, which
+/// [`avatar`] also draws, have none.
+fn is_champion_square(path: &std::path::Path) -> bool {
+    path.parent().and_then(|p| p.file_name()) == Some("champion".as_ref())
+}
+
 /// Champion portrait (rounded square). `path` from
 /// `AppState::champion_image`, `name` for the placeholder initials.
 pub fn champion_icon(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElement {
     image_or_placeholder(path, name, size, theme::RADIUS_SMALL)
+}
+
+/// A square image with its own corner `radius`, `name` for the placeholder
+/// initials.
+pub fn rounded_image(
+    path: Option<PathBuf>,
+    name: &str,
+    size: Pixels,
+    radius: Pixels,
+) -> AnyElement {
+    image_or_placeholder(path, name, size, radius)
 }
 
 /// Round player avatar (profile icon) or circular champion portrait.
@@ -929,7 +1190,26 @@ pub fn avatar(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElement {
     image_or_placeholder(path, name, size, size / 2.)
 }
 
-/// Item icon. `None` draws an empty slot in the deepest well color.
+/// `text` in primary color with a dark outline, for labels over images.
+/// gpui has no text shadow, so dark copies stand in.
+pub fn outlined_text(text: impl Into<SharedString>) -> Div {
+    let text = text.into();
+    let copy = |(x, y): (f32, f32)| {
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .text_color(theme::alpha(theme::SHADE10, 0.7))
+            .child(text.clone())
+    };
+    div()
+        .relative()
+        .whitespace_nowrap()
+        .children([(-1., 0.), (1., 0.), (0., -1.), (0., 1.), (0., 2.)].map(copy))
+        .child(div().relative().text_color(theme::TEXT).child(text.clone()))
+}
+
+/// Item icon. `None` draws an empty slot, a bit lighter than the card.
 pub fn item_icon(path: Option<PathBuf>, size: Pixels) -> AnyElement {
     match path {
         Some(path) => sized_img(path)
@@ -947,7 +1227,7 @@ fn empty_slot(size: Pixels) -> Div {
         .size(size)
         .flex_none()
         .rounded(px(4.))
-        .bg(theme::SHADE10)
+        .bg(theme::EMPTY_SLOT)
 }
 
 /// Round rune or summoner spell icon.
@@ -1023,6 +1303,15 @@ pub enum ButtonStyle {
     Ghost,
 }
 
+/// Fill of primary buttons: a gradient from pink to red.
+pub fn primary_fill() -> gpui::Background {
+    linear_gradient(
+        105.,
+        linear_color_stop(theme::PRIMARY_FROM, 0.),
+        linear_color_stop(theme::PRIMARY_TO, 1.),
+    )
+}
+
 /// A 36px text button. Attach the action with `.on_click(..)`.
 pub fn button(
     id: impl Into<ElementId>,
@@ -1038,13 +1327,15 @@ pub fn button(
         .h(theme::CONTROL_HEIGHT)
         .px(theme::SPACE_4)
         .rounded(theme::RADIUS_SMALL)
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::SEMIBOLD)
         .cursor_pointer()
         .child(label.into());
     match style {
         ButtonStyle::Primary => base
-            .bg(theme::PRIMARY)
+            .bg(primary_fill())
+            .rounded(px(8.))
+            .text_size(px(14.))
             .text_color(theme::SHADE0)
             .hover(|s| s.bg(theme::PRIMARY_HOVER)),
         ButtonStyle::Secondary => base
@@ -1079,35 +1370,69 @@ pub fn icon_button(
         .child(icon(icon_path, size * 0.55, theme::TEXT_LABEL))
 }
 
-/// A 42x22 on/off switch: green track and knob when on, gray when off.
+/// A 42x24 on/off switch: green track and knob when on, gray when off.
 /// `on_change` receives the new value.
 pub fn toggle(
     id: impl Into<ElementId>,
     on: bool,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    let (track, knob, knob_left) = if on {
-        (theme::TOGGLE_ON, theme::ONLINE, px(23.))
+    // The knob grows when the switch turns on.
+    let (track, knob, knob_size, knob_left) = if on {
+        (theme::TOGGLE_ON, theme::ONLINE, 16., 22.)
     } else {
-        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, px(3.))
+        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, 13., 5.5)
     };
     div()
         .id(id)
         .relative()
         .flex_none()
         .w(px(42.))
-        .h(px(22.))
-        .rounded(px(11.))
+        .h(px(24.))
+        .rounded(px(12.))
         .bg(track)
         .cursor_pointer()
         .on_click(move |_, window, cx| on_change(!on, window, cx))
         .child(
             div()
                 .absolute()
-                .top(px(3.))
+                .top(px((24. - knob_size) / 2.))
+                .left(px(knob_left))
+                .size(px(knob_size))
+                .rounded_full()
+                .bg(knob),
+        )
+}
+
+/// The small switch of a table's filter (20x12px): [`toggle`]'s colors with
+/// a 10px knob.
+pub fn small_toggle(
+    id: impl Into<ElementId>,
+    on: bool,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let (track, knob, knob_left) = if on {
+        (theme::TOGGLE_ON, theme::ONLINE, px(9.))
+    } else {
+        (theme::TOGGLE_OFF, theme::TOGGLE_KNOB_OFF, px(1.))
+    };
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .w(px(20.))
+        .h(px(12.))
+        .rounded(px(6.))
+        .bg(track)
+        .cursor_pointer()
+        .on_click(move |_, window, cx| on_change(!on, window, cx))
+        .child(
+            div()
+                .absolute()
+                .top(px(1.))
                 .left(knob_left)
-                .size(px(16.))
-                .rounded(px(8.))
+                .size(px(10.))
+                .rounded(px(5.))
                 .bg(knob),
         )
 }
@@ -1121,13 +1446,24 @@ pub fn segmented(
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
-    let group = segment_group();
-    group.children(labels.into_iter().enumerate().map(|(i, label)| {
+    let labels: Vec<_> = labels.into_iter().collect();
+    let count = labels.len();
+    segment_group().children(labels.into_iter().enumerate().map(|(i, label)| {
         let on_select = on_select.clone();
-        segment(ElementId::named_usize(id.clone(), i), i, i == selected)
-            .px(theme::SPACE_4)
-            .text_size(theme::BODY)
+        let active = i == selected;
+        let id = ElementId::named_usize(id.clone(), i);
+        segment(id, i, count, active)
+            .px(theme::SPACE_3)
+            .border_l_0()
+            .text_size(theme::LABEL)
             .font_weight(theme::SEMIBOLD)
+            .text_color(theme::TEXT)
+            .when(!active, |d| d.bg(theme::SHADE8))
+            .when(active, |d| {
+                d.bg(theme::MENU_HOVER)
+                    .border_1()
+                    .border_color(theme::SHADE4)
+            })
             .on_click(move |_, window, cx| on_select(i, window, cx))
             .child(label.into())
     }))
@@ -1143,10 +1479,12 @@ pub fn icon_segmented(
 ) -> Div {
     let id = id.into();
     let on_select = Rc::new(on_select);
+    let items: Vec<_> = items.into_iter().collect();
+    let count = items.len();
     segment_group().children(items.into_iter().enumerate().map(|(i, (path, tip))| {
         let on_select = on_select.clone();
-        let active = i == selected;
-        segment(ElementId::named_usize(id.clone(), i), i, active)
+        let id = ElementId::named_usize(id.clone(), i);
+        segment(id, i, count, i == selected)
             .w(px(45.))
             .tooltip(tooltip(tip))
             .on_click(move |_, window, cx| on_select(i, window, cx))
@@ -1186,13 +1524,16 @@ fn segment_group() -> Div {
         .flex_none()
         .items_center()
         .h(theme::CONTROL_HEIGHT)
+        .bg(theme::MENU_SURFACE)
         .border_1()
-        .border_color(theme::BORDER)
-        .rounded(theme::RADIUS_SMALL)
-        .overflow_hidden()
+        .border_color(theme::MENU_HOVER)
+        .rounded(theme::RADIUS_CONTROL)
 }
 
-fn segment(id: ElementId, index: usize, active: bool) -> Stateful<Div> {
+/// Segment `index` of `count`. The first and last one follow the rounded
+/// corners of the group, inside its border.
+fn segment(id: ElementId, index: usize, count: usize, active: bool) -> Stateful<Div> {
+    let radius = theme::RADIUS_CONTROL - px(1.);
     div()
         .id(id)
         .h_full()
@@ -1200,13 +1541,17 @@ fn segment(id: ElementId, index: usize, active: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .when(index > 0, |d| d.border_l_1().border_color(theme::BORDER))
+        .when(index > 0, |d| {
+            d.border_l_1().border_color(theme::MENU_HOVER)
+        })
+        .when(index == 0, |d| d.rounded_l(radius))
+        .when(index + 1 == count, |d| d.rounded_r(radius))
         .text_color(if active {
             theme::TEXT
         } else {
             theme::TEXT_SECONDARY
         })
-        .when(active, |d| d.bg(theme::SHADE5))
+        .when(active, |d| d.bg(theme::MENU_HOVER))
         .when(!active, |d| d.hover(|s| s.bg(theme::SHADE6)))
 }
 
@@ -1218,6 +1563,11 @@ pub fn dropdown_button(
     leading: Option<AnyElement>,
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
+    let (left, right) = if leading.is_some() {
+        (theme::SPACE_2, theme::SPACE_3)
+    } else {
+        (theme::SPACE_3, theme::SPACE_2)
+    };
     div()
         .id(id)
         .flex()
@@ -1225,13 +1575,14 @@ pub fn dropdown_button(
         .items_center()
         .gap(theme::SPACE_2)
         .h(theme::CONTROL_HEIGHT)
-        .pl(theme::SPACE_3)
-        .pr(theme::SPACE_2)
+        .pl(left)
+        .pr(right)
         .bg(theme::RAISED)
         .border_1()
-        .border_color(theme::BORDER)
-        .rounded(theme::RADIUS_SMALL)
-        .text_size(theme::BODY)
+        .border_color(theme::MENU_HOVER)
+        .rounded(theme::RADIUS_CONTROL)
+        .text_size(theme::LABEL)
+        .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
         .cursor_pointer()
         .hover(|s| s.bg(theme::SHADE5))
@@ -1299,4 +1650,24 @@ pub fn toast_stack(state: &Entity<AppState>, cx: &App) -> Div {
                     ),
                 )
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrollbar_thumb_follows_the_page() {
+        let thumb =
+            |hidden, scrolled| scrollbar_thumb(px(400.), px(400.), px(hidden), px(scrolled));
+        // Nothing to scroll.
+        assert_eq!(thumb(0., 0.), None);
+        // Half of the page shows, so the thumb is half the track.
+        assert_eq!(thumb(400., 0.), Some((px(0.), px(200.))));
+        assert_eq!(thumb(400., 200.), Some((px(100.), px(200.))));
+        assert_eq!(thumb(400., 400.), Some((px(200.), px(200.))));
+        // Past the end it stays on the track, and it never gets too short.
+        assert_eq!(thumb(400., 500.), Some((px(200.), px(200.))));
+        assert_eq!(thumb(40_000., 0.), Some((px(0.), SCROLLBAR_MIN_THUMB)));
+    }
 }

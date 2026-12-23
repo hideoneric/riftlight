@@ -9,14 +9,13 @@
 use gpui::{AnyElement, Context, Div, IntoElement, MouseButton, div, prelude::*, px};
 use rl_engine::champ_select::{ArenaChampion, ArenaData, ArenaItem};
 use rl_engine::settings::BuildSource;
-use rl_engine::stats::{Build, Skill};
 use rl_engine::{ChampSelectView, Command};
 
 use super::{ChampSelectPage, Hover, name_of, tier_shield};
 use crate::components::{champion_icon, empty_state, item_icon, skeleton, tabular, truncate_chars};
 use crate::state::AppState;
 use crate::theme;
-use crate::views::build_widget::skill_order;
+use crate::views::build_widget::skill_grid;
 
 /// Favorite slots in the Arena row.
 const FAVORITES: usize = 12;
@@ -58,12 +57,28 @@ fn no_data(state: &AppState, rows: usize) -> Div {
     }
 }
 
-fn section_title(text: &'static str) -> Div {
+fn section_title(text: impl Into<gpui::SharedString>) -> Div {
     div()
-        .text_size(theme::SECTION)
+        .text_size(px(14.))
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
-        .child(text)
+        .child(text.into())
+}
+
+/// "Best Synergies with X" behind the teammate's portrait.
+fn synergy_title(state: &AppState, teammate: Option<i64>) -> Div {
+    let Some(mate) = teammate else {
+        return section_title("Best Synergies with Teammate");
+    };
+    let name = name_of(state, mate);
+    div()
+        .flex()
+        .items_center()
+        // The portrait must not make this title taller than its neighbors.
+        .my(px(-2.))
+        .gap(px(5.))
+        .child(champion_icon(state.champion_image(mate), &name, px(21.)))
+        .child(section_title(format!("Best Synergies with {name}")))
 }
 
 /// A section title with a divider line to its right.
@@ -83,7 +98,7 @@ fn place_stats(first_rate: f64, avg_place: f64) -> Div {
             .flex()
             .justify_end()
             .gap(theme::SPACE_1)
-            .child(div().text_color(theme::TEXT_SECONDARY).child(label))
+            .child(div().text_color(theme::TEXT_HINT).child(label))
             .child(
                 tabular(div())
                     .w(px(36.))
@@ -98,7 +113,7 @@ fn place_stats(first_rate: f64, avg_place: f64) -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .line_height(px(18.))
         .child(line(
             "1st. Place",
@@ -170,7 +185,7 @@ pub(super) fn suggestions(
                         .flex_col()
                         .flex_1()
                         .gap(theme::SPACE_2)
-                        .child(section_title("Best Synergies with Teammate"))
+                        .child(synergy_title(state, data.teammate))
                         .child(synergies),
                 )
                 .child(
@@ -224,7 +239,7 @@ fn favorites(page: &ChampSelectPage, state: &AppState) -> Div {
         None => div()
             .size(px(40.))
             .rounded(theme::RADIUS_SMALL)
-            .bg(theme::SHADE7)
+            .bg(theme::SHADE6)
             .into_any_element(),
     });
     div()
@@ -238,7 +253,7 @@ fn favorites(page: &ChampSelectPage, state: &AppState) -> Div {
                 .text_color(theme::TEXT_SECONDARY)
                 .child("Your Favorite Arena Picks (Click to Pick)"),
         )
-        .child(div().flex().gap(theme::SPACE_1).children(slots))
+        .child(div().flex().gap(theme::SPACE_2).children(slots))
 }
 
 /// A list of Arena champions with tier, games and placement.
@@ -283,7 +298,7 @@ fn champion_list(
                         .min_w(px(0.))
                         .child(
                             div()
-                                .text_size(theme::BODY)
+                                .text_size(theme::LABEL)
                                 .font_weight(theme::SEMIBOLD)
                                 .text_color(theme::TEXT)
                                 .child(truncate_chars(&name, 14)),
@@ -308,7 +323,9 @@ fn champion_list(
                 )
                 .child(place_stats(c.first_rate, c.avg_place));
             let hovered = page.hover == Some(target);
-            let other_hovered = !hovered && matches!(page.hover, Some(Hover::ArenaRow(..)));
+            // Only the list under the pointer dims.
+            let other_hovered =
+                !hovered && matches!(page.hover, Some(Hover::ArenaRow(l, _)) if l == list);
             div()
                 .relative()
                 .child(row.when(other_hovered, |d| d.opacity(0.35)))
@@ -328,7 +345,7 @@ fn lock_in_bar(state: &AppState, id: i64, name: &str, one_click: bool) -> AnyEle
             .top(ROW_HEIGHT - px(2.))
             .left_0()
             .right_0()
-            .h(px(26.))
+            .h(px(31.))
             .flex()
             .items_center()
             .justify_center()
@@ -353,11 +370,11 @@ fn trios(state: &AppState, data: &ArenaData) -> Div {
             div()
                 .flex()
                 .items_center()
-                .gap(px(3.))
-                .h(ROW_HEIGHT)
+                .gap(px(7.))
+                .h(px(40.))
                 .children(
                     t.champions.iter().map(|&c| {
-                        champion_icon(state.champion_image(c), &name_of(state, c), px(34.))
+                        champion_icon(state.champion_image(c), &name_of(state, c), px(33.))
                     }),
                 )
                 .child(div().ml(theme::SPACE_2).child(tier_shield(t.tier, px(20.))))
@@ -388,11 +405,7 @@ pub(super) fn builds(
             name_of(state, pick.champion_id)
         )));
     };
-    let mut skills = Build {
-        skill_order: build.skill_order.clone(),
-        ..Build::default()
-    };
-    skills.skill_max = skill_max(&build.skill_order);
+    let ability_icons = state.ability_icons(pick.champion_id);
     let grid = |title: &'static str, items: &[ArenaItem]| {
         div()
             .flex()
@@ -427,13 +440,16 @@ pub(super) fn builds(
                 .flex_1()
                 .gap(theme::SPACE_4)
                 .child(grid("Common Items", &build.common))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(theme::SPACE_2)
-                        .child(skill_order(&skills)),
-                ),
+                .when(!build.skill_order.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(theme::SPACE_2)
+                            .child(ruled_title("Skill Order"))
+                            .child(skill_grid(&build.skill_order, ability_icons.as_ref())),
+                    )
+                }),
         )
 }
 
@@ -463,7 +479,7 @@ fn item_cell(state: &AppState, item: &ArenaItem) -> AnyElement {
         .child(
             tabular(div())
                 .mt(px(10.))
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(format!("{:.1}%", item.pick_rate * 100.)),
@@ -476,41 +492,4 @@ fn item_cell(state: &AppState, item: &ArenaItem) -> AnyElement {
                 .child("PR"),
         )
         .into_any_element()
-}
-
-/// Q, W and E in the order they reach five points.
-fn skill_max(order: &[Skill]) -> [Skill; 3] {
-    let mut counts = [0u8; 3];
-    let mut maxed = Vec::new();
-    for skill in order {
-        let i = match skill {
-            Skill::Q => 0,
-            Skill::W => 1,
-            Skill::E => 2,
-            _ => continue,
-        };
-        counts[i] += 1;
-        if counts[i] == 5 {
-            maxed.push(*skill);
-        }
-    }
-    for skill in [Skill::Q, Skill::W, Skill::E] {
-        if !maxed.contains(&skill) {
-            maxed.push(skill);
-        }
-    }
-    [maxed[0], maxed[1], maxed[2]]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skill_max_follows_the_order() {
-        use Skill::*;
-        let order = [Q, W, E, Q, Q, R, Q, Q, E, E, R, E, E, W, W, R, W, W];
-        assert_eq!(skill_max(&order), [Q, E, W]);
-        assert_eq!(skill_max(&[]), [Q, W, E]);
-    }
 }

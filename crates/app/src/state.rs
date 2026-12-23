@@ -225,6 +225,9 @@ pub struct OverlayUi {
     pub settings_open: bool,
     /// Game id whose loading screen overlay the user hid.
     pub hidden_loading: Option<u64>,
+    /// Objective alert the user closed: the monster and its spawn time in
+    /// game seconds.
+    pub closed_alert: Option<(rl_engine::live_client::ObjectiveKind, f64)>,
     /// Overlay windows can be dragged (lock in the benchmark box).
     pub unlocked: bool,
     /// Another window is in front of the game, so no overlay shows (set by
@@ -753,6 +756,13 @@ impl AppState {
 
     /// Opens a dialog over the page, or closes it with `None`.
     pub fn set_modal(&mut self, modal: Option<Modal>, cx: &mut Context<Self>) {
+        if modal == Some(Modal::Changelog) {
+            // Read from now on: the title bar's button goes back to gray.
+            self.update_settings(
+                |s| s.changelog_seen = env!("CARGO_PKG_VERSION").to_owned(),
+                cx,
+            );
+        }
         if self.modal != modal {
             self.modal = modal;
             cx.notify();
@@ -1322,6 +1332,16 @@ impl AppState {
     pub fn champion_loading_image(&self, champion_id: i64) -> Option<PathBuf> {
         let id = self.static_data.as_ref()?.champion(champion_id)?.id.clone();
         self.image(ImageKind::ChampionLoading, &format!("{id}_0.jpg"))
+    }
+
+    /// Splash art of the base skin with the champion in the middle, from the
+    /// client's files.
+    pub fn champion_centered_splash(&self, champion_id: i64) -> Option<PathBuf> {
+        let id = &self.static_data.as_ref()?.champion(champion_id)?.id;
+        self.image(
+            ImageKind::ClientAsset,
+            &crate::game_art::centered_splash(id),
+        )
     }
 
     /// Splash art of a champion's base skin, by key.

@@ -70,6 +70,7 @@ impl ShapedLine {
         paint_line(
             origin,
             &self.layout,
+            &self.text,
             line_height,
             TextAlign::default(),
             None,
@@ -93,6 +94,7 @@ impl ShapedLine {
         paint_line_background(
             origin,
             &self.layout,
+            &self.text,
             line_height,
             TextAlign::default(),
             None,
@@ -142,6 +144,7 @@ impl WrappedLine {
         paint_line(
             origin,
             &self.layout.unwrapped_layout,
+            &self.text,
             line_height,
             align,
             align_width,
@@ -172,6 +175,7 @@ impl WrappedLine {
         paint_line_background(
             origin,
             &self.layout.unwrapped_layout,
+            &self.text,
             line_height,
             align,
             align_width,
@@ -188,6 +192,7 @@ impl WrappedLine {
 fn paint_line(
     origin: Point<Pixels>,
     layout: &LineLayout,
+    text: &str,
     line_height: Pixels,
     align: TextAlign,
     align_width: Option<Pixels>,
@@ -220,6 +225,7 @@ fn paint_line(
                 px(0.0),
                 &align,
                 layout,
+                text,
                 wraps.peek(),
             ),
             origin.y,
@@ -271,6 +277,7 @@ fn paint_line(
                         glyph.position.x,
                         &align,
                         layout,
+                        text,
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
@@ -425,6 +432,7 @@ fn paint_line(
 fn paint_line_background(
     origin: Point<Pixels>,
     layout: &LineLayout,
+    text: &str,
     line_height: Pixels,
     align: TextAlign,
     align_width: Option<Pixels>,
@@ -453,6 +461,7 @@ fn paint_line_background(
                 px(0.0),
                 &align,
                 layout,
+                text,
                 wraps.peek(),
             ),
             origin.y,
@@ -489,6 +498,7 @@ fn paint_line_background(
                         glyph.position.x,
                         &align,
                         layout,
+                        text,
                         wraps.peek(),
                     );
                     glyph_origin.y += line_height;
@@ -573,10 +583,34 @@ fn aligned_origin_x(
     last_glyph_x: Pixels,
     align: &TextAlign,
     layout: &LineLayout,
+    text: &str,
     wrap_boundary: Option<&&WrapBoundary>,
 ) -> Pixels {
     let end_of_line = if let Some(WrapBoundary { run_ix, glyph_ix }) = wrap_boundary {
-        layout.runs[*run_ix].glyphs[*glyph_ix].position.x
+        // Riftlight patch: the spaces at the wrap point stay on this line but
+        // are not part of its width, else centered lines sit too far left.
+        let mut end = layout.runs[*run_ix].glyphs[*glyph_ix].position.x;
+        if !matches!(align, TextAlign::Left) {
+            let before = layout.runs[..=*run_ix]
+                .iter()
+                .enumerate()
+                .rev()
+                .flat_map(|(ix, run)| {
+                    let count = if ix == *run_ix {
+                        *glyph_ix
+                    } else {
+                        run.glyphs.len()
+                    };
+                    run.glyphs[..count].iter().rev()
+                });
+            for glyph in before {
+                if text.as_bytes().get(glyph.index) != Some(&b' ') {
+                    break;
+                }
+                end = glyph.position.x;
+            }
+        }
+        end
     } else {
         layout.width
     };

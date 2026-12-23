@@ -10,7 +10,7 @@ use crate::components::{champion_icon, empty_state, role_icon, role_name, tabula
 use crate::state::AppState;
 use crate::theme;
 use crate::views::match_row::kda_text;
-use crate::views::profile::cards::{left_card, win_rate_color};
+use crate::views::profile::cards::left_card;
 use crate::views::profile::{ProfilePage, lp};
 
 /// Queue filter options and their queue ids (`None` for all).
@@ -141,7 +141,7 @@ fn tile(t: &Totals, state: &AppState, entity: &Entity<AppState>, id: usize) -> i
         )))
         .child(line(
             format!("{:.0}% WR", t.win_rate() * 100.),
-            win_rate_color(t.win_rate()),
+            theme::win_rate_color(t.win_rate()),
             true,
         ))
         .child(line(
@@ -151,17 +151,14 @@ fn tile(t: &Totals, state: &AppState, entity: &Entity<AppState>, id: usize) -> i
         ))
         .child(line(
             format!("{} KDA", kda_text(kda)),
-            match kda {
-                Some(k) if k < 5.0 => theme::TEXT_HINT,
-                _ => theme::ACCENT,
-            },
+            theme::kda_color(kda),
             false,
         ))
         .when(t.has_lp && t.lp != 0, |d| {
             d.child(
                 div()
                     .mt(px(8.))
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .text_color(theme::TEXT_LABEL)
                     .child(lp_label(t.lp)),
             )
@@ -198,8 +195,8 @@ pub fn pool_tab(
     div()
         .flex()
         .flex_col()
-        .gap(px(14.))
-        .child(div().flex().child(filter))
+        .gap(px(16.))
+        .child(div().flex().mb(px(4.)).child(filter))
         .when(groups.is_empty(), |d| {
             d.child(
                 left_card()
@@ -227,15 +224,13 @@ pub fn pool_tab(
             left_card().child(
                 div()
                     .flex()
-                    .p(px(16.))
-                    .pl(px(24.))
+                    .p(px(24.))
                     .child(
                         div()
                             .w(px(266.))
                             .flex_none()
                             .flex()
-                            .gap(px(22.))
-                            .pt(px(9.))
+                            .gap(px(23.))
                             .child(
                                 div()
                                     .size(px(52.))
@@ -244,31 +239,39 @@ pub fn pool_tab(
                                     .items_center()
                                     .justify_center()
                                     .rounded_full()
-                                    .bg(theme::SHADE6)
-                                    .child(role_icon(g.role, px(20.), theme::TEXT_SECONDARY)),
+                                    .bg(theme::STATS_CARD)
+                                    .border_1()
+                                    .border_color(theme::STATS_BORDER)
+                                    .child(role_icon(g.role, px(20.), theme::TEXT)),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .child(div().text_size(px(24.)).text_color(theme::TEXT).child(
-                                        match g.role {
-                                            Some(_) => role_name(g.role),
-                                            None => "No Role",
-                                        },
-                                    ))
+                                    .child(
+                                        div()
+                                            .text_size(px(24.))
+                                            .line_height(px(30.))
+                                            .text_color(theme::TEXT)
+                                            .child(match g.role {
+                                                Some(_) => role_name(g.role),
+                                                None => "No Role",
+                                            }),
+                                    )
                                     .when(g.total.has_lp, |d| {
                                         d.child(
                                             div()
-                                                .text_size(theme::TITLE)
-                                                .font_weight(theme::MEDIUM)
+                                                .text_size(px(22.))
+                                                .line_height(px(32.))
+                                                .font_weight(theme::SEMIBOLD)
                                                 .text_color(theme::TEXT_LABEL)
                                                 .child(lp_label(g.total.lp)),
                                         )
                                     })
                                     .child(
                                         div()
-                                            .text_size(theme::META)
+                                            .text_size(theme::LABEL)
+                                            .line_height(px(17.))
                                             .text_color(theme::TEXT_HINT)
                                             .child(format!(
                                                 "{}W - {}L",

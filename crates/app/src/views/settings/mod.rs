@@ -300,15 +300,19 @@ impl SettingsPage {
             .gap(theme::SPACE_2)
             .pl(px(13.))
             .pr(px(10.))
-            .rounded(theme::RADIUS_SMALL)
+            .rounded(theme::RADIUS_CONTROL)
             .border_1()
-            .border_color(if open { theme::SHADE4 } else { theme::SHADE5 })
-            .bg(theme::SHADE9)
-            .text_size(theme::BODY)
+            .border_color(if open {
+                theme::SHADE4
+            } else {
+                theme::MENU_HOVER
+            })
+            .bg(theme::RAISED)
+            .text_size(theme::LABEL)
             .font_weight(theme::MEDIUM)
             .text_color(theme::TEXT)
             .cursor_pointer()
-            .hover(|s| s.bg(theme::SHADE7))
+            .hover(|s| s.bg(theme::SHADE5))
             .on_click(cx.listener(move |page, _, _, cx| {
                 page.open_menu = if page.open_menu == Some(menu) {
                     None
@@ -341,7 +345,7 @@ impl SettingsPage {
                     .h(px(32.))
                     .px(theme::SPACE_2)
                     .rounded(px(4.))
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .cursor_pointer()
                     .text_color(if is_selected {
                         theme::TEXT
@@ -437,7 +441,7 @@ pub(crate) fn toggle_row(
     row(title, description, setting_toggle(state, id, on, apply)).when(on, |r| r.bg(theme::ROW_ON))
 }
 
-/// Pills on a `shade6` track, the selected one light with dark text
+/// Pills on a `pill_track` track, the selected one light with dark text
 /// (the reference's "`[Left] [Right]`" control), bound to one setting.
 pub(crate) fn pills<T: Copy + PartialEq + 'static>(
     state: &Entity<AppState>,
@@ -451,19 +455,19 @@ pub(crate) fn pills<T: Copy + PartialEq + 'static>(
         .flex_none()
         .items_center()
         .gap(px(2.))
-        .p(px(3.))
-        .rounded(theme::RADIUS_SMALL)
-        .bg(theme::SHADE6)
+        .p(px(4.))
+        .rounded(px(8.))
+        .bg(theme::PILL_TRACK)
         .children(options.iter().enumerate().map(|(i, &(value, label))| {
             let selected = value == current;
             let state = state.clone();
             div()
                 .id((id, i))
-                .h(px(30.))
+                .h(px(38.))
                 .px(px(9.))
                 .flex()
                 .items_center()
-                .rounded(px(4.))
+                .rounded(px(5.))
                 .text_size(theme::TAB)
                 .font_weight(theme::SEMIBOLD)
                 .cursor_pointer()
@@ -493,21 +497,24 @@ fn saved_key(settings: &Settings) -> String {
         .unwrap_or_default()
 }
 
-/// A rounded `shade8` card of rows separated by 1px lines.
+/// A rounded `shade8` card of rows separated by 1px lines. The outer rows
+/// bring the card's radius, which does not clip their fill.
 pub(crate) fn group(rows: Vec<Div>) -> Div {
+    let last = rows.len().saturating_sub(1);
+    let radius = theme::RADIUS_CARD - px(1.);
     div()
         .flex()
         .flex_col()
         .rounded(theme::RADIUS_CARD)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .bg(theme::SHADE8)
         .overflow_hidden()
-        .children(
-            rows.into_iter()
-                .enumerate()
-                .map(|(i, r)| r.when(i > 0, |r| r.border_t_1().border_color(theme::SHADE6))),
-        )
+        .children(rows.into_iter().enumerate().map(|(i, r)| {
+            r.when(i > 0, |r| r.border_t_1().border_color(theme::SHADE6))
+                .when(i == 0, |r| r.rounded_t(radius))
+                .when(i == last, |r| r.rounded_b(radius))
+        }))
 }
 
 /// A group with a section title above it.
@@ -570,7 +577,8 @@ fn row_text(title: impl Into<SharedString>, description: impl Into<SharedString>
         )
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
+                .font_weight(theme::MEDIUM)
                 .line_height(px(18.))
                 .text_color(theme::SHADE2)
                 .child(description.into()),

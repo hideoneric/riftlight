@@ -16,7 +16,7 @@
 //! `Div` without a card frame, so the caller wraps it in
 //! `components::card()` and adds its own header (games, import toggles).
 //! The parts are public too ([`rune_page`], [`summoner_spells`],
-//! [`item_groups`], [`skill_order`]) for pages that lay them out
+//! [`item_groups`], [`skill_order_with`]) for pages that lay them out
 //! differently.
 //!
 //! Element ids are built from `id_prefix`, which must be unique on the page
@@ -60,8 +60,10 @@ const RUNE_ROW_GAP: Pixels = px(10.);
 const PRIMARY_WIDTH: Pixels = px(253.);
 /// Circle size of stat shards.
 const SHARD_SIZE: Pixels = px(30.);
-/// Gap between stat shards, in a row and between rows (38px pitch).
-const SHARD_ROW_GAP: Pixels = px(8.);
+/// Gap between the stat shards of a row (38px pitch).
+const SHARD_GAP: Pixels = px(8.);
+/// Gap between stat shard rows (42px pitch).
+const SHARD_ROW_GAP: Pixels = px(12.);
 /// Size of the tree icons above each tree.
 const TREE_ICON_SIZE: Pixels = px(16.);
 /// Icon size of items.
@@ -73,10 +75,10 @@ const LIST_WIDTH: Pixels = px(328.);
 /// Width of the spells and items column.
 const SIDE_WIDTH: Pixels = px(220.);
 /// Width and height of a skill grid cell.
-const CELL_W: Pixels = px(20.);
-const CELL_H: Pixels = px(20.);
+const CELL_W: Pixels = px(18.);
+const CELL_H: Pixels = px(18.);
 /// Gap between skill grid cells.
-const CELL_GAP: Pixels = px(2.);
+const CELL_GAP: Pixels = px(4.);
 
 /// Click handler that gets an option's index.
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -216,9 +218,18 @@ pub fn build_card_full(
             .flex()
             .flex_wrap()
             .gap(theme::SPACE_4)
-            .child(runes.child(
-                rune_page(id_prefix, &build.runes, extras.rune_stats.as_ref(), state).mt(px(9.)),
-            ))
+            .child(
+                runes.child(
+                    rune_page(
+                        id_prefix,
+                        &build.runes,
+                        extras.rune_stats.as_ref(),
+                        false,
+                        state,
+                    )
+                    .mt(px(9.)),
+                ),
+            )
             .child(
                 div()
                     .flex()
@@ -270,14 +281,24 @@ pub fn build_card_full(
         .child(main)
 }
 
-/// One 50px row of the build list: the build name over "N GAMES", then
+/// Win rate change since the last patch from which a build list row shows
+/// the rising or falling chart. The threshold is ours: Blitz.gg sends the
+/// change but not when its website draws the chart.
+const TREND_CHANGE: f64 = 0.02;
+
+/// One 49px row of the build list: the build name over "N GAMES", then
 /// the keystone (when `keystone` is set) and the first two core items
-/// (26px) and a win rate chip. The selected row gets the accent bar and
+/// (24px) and a win rate chip. `change` is the win rate change since the
+/// last patch, when known; a build that moved by [`TREND_CHANGE`] gets a
+/// small chart after its name. The selected row gets the accent bar and
 /// tint.
+#[allow(clippy::too_many_arguments)]
 pub fn build_list_row(
     id: impl Into<ElementId>,
+    lead: Option<AnyElement>,
     name: impl Into<SharedString>,
     build: &Build,
+    change: Option<f64>,
     keystone: bool,
     selected: bool,
     state: &AppState,
@@ -287,11 +308,12 @@ pub fn build_list_row(
         .flex()
         .items_center()
         .gap(theme::SPACE_2)
-        .h(theme::LIST_ROW_HEIGHT)
-        .px(theme::SPACE_3)
+        .h(px(49.))
+        .px(theme::SPACE_4)
         .rounded(theme::RADIUS_SMALL)
         .cursor_pointer()
         .when(!selected, |d| d.hover(|s| s.bg(theme::SHADE6)))
+        .children(lead)
         .child(
             div()
                 .flex()
@@ -300,36 +322,57 @@ pub fn build_list_row(
                 .min_w(px(0.))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
                         .text_size(theme::SECTION)
+                        .line_height(px(19.))
                         .font_weight(theme::SEMIBOLD)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
                         .text_color(if selected { theme::TURQ } else { theme::TEXT })
-                        .child(name.into()),
+                        .child(name.into())
+                        .children(change.filter(|c| c.abs() >= TREND_CHANGE).map(|c| {
+                            let (glyph, color) = if c > 0. {
+                                (icons::TREND_UP, theme::STAT_GAIN)
+                            } else {
+                                (icons::TREND_DOWN, theme::LOSS)
+                            };
+                            icon(glyph, px(14.), color)
+                        })),
                 )
                 .when(build.games > 0, |d| {
-                    d.child(count_label(u64::from(build.games)))
+                    d.child(count_label(u64::from(build.games)).line_height(px(15.)))
                 }),
         )
         .when(keystone, |d| {
             d.child(keystone_icon(
                 build.runes.perks[0],
                 build.runes.sub_style,
-                px(26.),
+                px(24.),
                 state,
             ))
         })
-        .children(
-            build
-                .core_items
-                .iter()
-                .take(2)
-                .map(|&item| item_icon(state.item_image(item), px(26.))),
-        )
-        .when(build.games > 0, |d| d.child(list_wr_chip(build.win_rate)));
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .children(
+                    build
+                        .core_items
+                        .iter()
+                        .take(2)
+                        .map(|&item| item_icon(state.item_image(item), px(24.))),
+                )
+                .when(build.games > 0, |d| d.child(list_wr_chip(build.win_rate))),
+        );
     selected_build_row(row, selected)
 }
 
-/// The selected build list row: a turquoise tint that fades to the right
-/// and a 3px turquoise bar on the left edge.
+/// The selected build list row: a turquoise tint that fades to nothing at
+/// the right and a 2px turquoise bar on the left edge.
 pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> E {
     if !selected {
         return row;
@@ -338,8 +381,8 @@ pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> 
         .rounded(px(0.))
         .bg(linear_gradient(
             90.,
-            linear_color_stop(theme::alpha(theme::TURQ, 0.18), 0.),
-            linear_color_stop(theme::alpha(theme::TURQ, 0.04), 1.),
+            linear_color_stop(theme::alpha(theme::TURQ, 0.2), 0.),
+            linear_color_stop(theme::alpha(theme::TURQ, 0.), 1.),
         ))
         .child(
             div()
@@ -347,7 +390,7 @@ pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> 
                 .left_0()
                 .top_0()
                 .bottom_0()
-                .w(px(3.))
+                .w(px(2.))
                 .bg(theme::TURQ),
         )
 }
@@ -362,7 +405,8 @@ fn title(text: &'static str) -> Div {
 }
 
 /// Keystone option chips: the keystone with its secondary tree badge
-/// (28px), a win rate chip and the games under it. The selected chip has the raised fill and a border.
+/// (28px), a win rate chip and the games under it. The chips that are not
+/// selected are dimmed.
 pub fn keystone_chips(
     id_prefix: &str,
     options: &[(i64, i64, f64, u64)],
@@ -392,14 +436,12 @@ pub fn keystone_chips(
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .min_w(px(104.))
-                        .px(px(10.))
-                        .py(px(6.))
-                        .rounded(theme::RADIUS_SMALL)
+                        .min_w(px(106.))
+                        .px(px(9.))
+                        .py(px(7.))
+                        .rounded(px(8.))
                         .bg(theme::SHADE5)
-                        .border_1()
-                        .border_color(if active { theme::SHADE3 } else { theme::SHADE5 })
-                        .when(!active, |d| d.opacity(0.8))
+                        .when(!active, |d| d.opacity(0.6))
                         .when(on_select.is_some(), |d| {
                             d.cursor_pointer().hover(|s| s.opacity(1.))
                         })
@@ -407,11 +449,11 @@ pub fn keystone_chips(
                         .child(
                             div()
                                 .flex()
-                                .items_center()
+                                .items_start()
                                 .justify_between()
                                 .gap(theme::SPACE_2)
                                 .child(keystone_icon(keystone, sub_style, px(28.), state))
-                                .child(wr_chip(chip_percent(win_rate), wr_color(win_rate))),
+                                .child(list_wr_chip(win_rate)),
                         )
                         .child(count_label(games));
                     match on_select.clone() {
@@ -424,8 +466,8 @@ pub fn keystone_chips(
         )
 }
 
-/// A keystone `size` across with its secondary tree as a small round badge
-/// over the bottom right corner. Without a secondary tree (`sub_style` 0)
+/// A keystone `size` across with its secondary tree's icon over the bottom
+/// right corner. Without a secondary tree (`sub_style` 0)
 /// only the keystone shows.
 pub fn keystone_icon(keystone: i64, sub_style: i64, size: Pixels, state: &AppState) -> Div {
     let badge = size * 0.6;
@@ -444,8 +486,6 @@ pub fn keystone_icon(keystone: i64, sub_style: i64, size: Pixels, state: &AppSta
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .bg(theme::SHADE7)
                     .child(rune_icon(state.rune_image(sub_style), badge * 0.75)),
             )
         })
@@ -480,8 +520,8 @@ pub fn list_wr_chip(win_rate: f64) -> Div {
 }
 
 /// Summoner spell pairs with their win rate chip and games, one 36px
-/// raised row each. With `on_select`, rows are clickable and the
-/// `selected` one gets a border.
+/// row each. With `on_select`, rows are clickable and the ones that are
+/// not `selected` are dimmed.
 pub fn spell_rows(
     id_prefix: &str,
     rows: &[([i64; 2], f64, u64)],
@@ -500,42 +540,51 @@ pub fn spell_rows(
                 .take(2)
                 .enumerate()
                 .map(|(row, &(spells, win_rate, games))| {
-                    let active = selected == Some(row);
+                    let dimmed = selected.is_some_and(|s| s != row);
+                    let color = wr_color(win_rate);
                     let handler = on_select.clone();
                     div()
                         .id(element_id(id_prefix, "spell-pair", row))
                         .flex()
                         .items_center()
-                        .gap(theme::SPACE_2)
+                        .gap(px(4.))
                         .h(theme::CONTROL_HEIGHT)
-                        .px(px(5.))
-                        .bg(theme::RAISED)
-                        .rounded(theme::RADIUS_SMALL)
-                        .border_1()
-                        .border_color(if active { theme::SHADE3 } else { theme::RAISED })
+                        .pl(px(4.))
+                        .pr(px(14.))
+                        .bg(theme::SHADE5)
+                        .rounded(px(10.))
+                        .when(dimmed, |d| d.opacity(0.7))
                         .when_some(handler, |d, handler| {
                             d.cursor_pointer()
-                                .hover(|s| s.border_color(theme::SHADE4))
+                                .hover(|s| s.opacity(1.))
                                 .on_click(move |_, window, cx| handler(row, window, cx))
                         })
-                        .children(spells.iter().enumerate().map(|(i, &key)| {
-                            let spell = data.and_then(|d| d.summoner_spell(key));
-                            let name =
-                                spell.map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
-                            let desc = spell
-                                .map(|s| strip_html(&s.description))
-                                .unwrap_or_default();
-                            div()
-                                .id(element_id(id_prefix, "spell-row", row * 2 + i))
-                                .flex_none()
-                                .child(item_icon(state.spell_image(key), SPELL_SIZE))
-                                .tooltip(rich_tooltip(name, desc))
-                        }))
-                        .child(wr_chip(chip_percent(win_rate), wr_color(win_rate)))
                         .child(
                             div()
-                                .pr(theme::SPACE_2)
-                                .text_size(theme::CAPTION)
+                                .flex()
+                                .gap(px(2.))
+                                .children(spells.iter().enumerate().map(|(i, &key)| {
+                                    let spell = data.and_then(|d| d.summoner_spell(key));
+                                    let name = spell
+                                        .map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
+                                    let desc = spell
+                                        .map(|s| strip_html(&s.description))
+                                        .unwrap_or_default();
+                                    div()
+                                        .id(element_id(id_prefix, "spell-row", row * 2 + i))
+                                        .flex_none()
+                                        .child(item_icon(state.spell_image(key), SPELL_SIZE))
+                                        .tooltip(rich_tooltip(name, desc))
+                                })),
+                        )
+                        .child(wr_chip(chip_percent(win_rate), color).bg(theme::mix(
+                            theme::SHADE5,
+                            color,
+                            0.14,
+                        )))
+                        .child(
+                            div()
+                                .text_size(theme::MICRO)
                                 .font_weight(theme::BOLD)
                                 .text_color(theme::TEXT)
                                 .child(format!("{} GAMES", format_count(games))),
@@ -565,12 +614,27 @@ fn element_id(prefix: &str, part: &str, index: usize) -> ElementId {
 /// (30px circles). Chosen runes are lit with a ring in the tree color (gold for
 /// shards), the others dimmed. Falls back to a plain row of the nine icons
 /// when static data or a tree is missing. With `stats`, each tooltip
-/// shows the rune's win rate, games and pick rate in this build.
+/// shows the rune's win rate, games and pick rate in this build. With
+/// `marks`, a dot on a rune outside the page says that `stats` has games
+/// with it, so it is an alternative players of this build take.
 pub fn rune_page(
     id_prefix: &str,
     page: &RunePage,
     stats: Option<&RuneStats>,
+    marks: bool,
     state: &AppState,
+) -> Div {
+    rune_page_scaled(id_prefix, page, stats, marks, state, 1.)
+}
+
+/// [`rune_page`] with every size multiplied by `scale`.
+pub fn rune_page_scaled(
+    id_prefix: &str,
+    page: &RunePage,
+    stats: Option<&RuneStats>,
+    marks: bool,
+    state: &AppState,
+    scale: f32,
 ) -> Div {
     if page.perks.iter().all(|&perk| perk == 0) {
         return missing("This build has no rune page.");
@@ -590,13 +654,13 @@ pub fn rune_page(
         .flex()
         .flex_wrap()
         .justify_center()
-        .gap(px(28.))
+        .gap(px(28.) * scale)
         .child(
             div()
                 .flex()
                 .flex_col()
                 .items_center()
-                .w(PRIMARY_WIDTH)
+                .w(PRIMARY_WIDTH * scale)
                 .child(tree_icons(&tree_ids, primary.id, None, state))
                 .child(
                     keystone_row(
@@ -604,21 +668,25 @@ pub fn rune_page(
                         primary,
                         page.perks[0],
                         stats.map(|s| (&s.primary, total)),
+                        marks,
                         state,
+                        scale,
                     )
-                    .my(KEYSTONE_ROW_GAP),
+                    .my(KEYSTONE_ROW_GAP * scale),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(RUNE_ROW_GAP)
+                        .gap(RUNE_ROW_GAP * scale)
                         .children(minor_rows(
                             id_prefix,
                             primary,
                             &page.perks[1..4],
                             stats.map(|s| (&s.primary, total)),
+                            marks,
                             state,
+                            scale,
                         )),
                 ),
         )
@@ -627,37 +695,52 @@ pub fn rune_page(
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(RUNE_ROW_GAP)
-                .child(tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.)))
+                .gap(RUNE_ROW_GAP * scale)
+                .child(
+                    tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.) * scale),
+                )
                 .children(minor_rows(
                     id_prefix,
                     secondary,
                     &page.perks[4..6],
                     stats.map(|s| (&s.secondary, total)),
+                    marks,
                     state,
+                    scale,
                 ))
                 .child(
                     shard_rows(
                         id_prefix,
                         &page.perks[6..9],
                         stats.map(|s| (&s.shards, total)),
+                        marks,
                         state,
+                        scale,
                     )
                     .mt(px(2.)),
                 ),
         )
 }
 
-/// The row of tree icons over a tree column; `skip` leaves out the primary
-/// tree over the secondary column.
+/// The row of tree icons over a tree column, gray except the `active`
+/// tree; `skip` leaves out the primary tree over the secondary column. The icons have the same
+/// size at every scale.
 fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState) -> Div {
     div()
         .flex()
         .gap(theme::SPACE_3)
         .children(tree_ids.iter().filter(|&&id| Some(id) != skip).map(|&id| {
+            let picked = id == active;
             div()
-                .when(id != active, |d| d.opacity(0.3))
-                .child(rune_icon(state.rune_image(id), TREE_ICON_SIZE))
+                .size(TREE_ICON_SIZE)
+                .flex_none()
+                .when(!picked, |d| d.opacity(0.35))
+                .children(state.rune_image(id).map(|path| {
+                    sized_img(path)
+                        .size(TREE_ICON_SIZE)
+                        .rounded_full()
+                        .grayscale(!picked)
+                }))
         }))
 }
 
@@ -667,7 +750,9 @@ fn keystone_row(
     tree: &RuneTree,
     chosen: i64,
     stats: Option<(&HashMap<i64, Sample>, u64)>,
+    marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Div {
     let Some(slot) = tree.slots.first() else {
         return div();
@@ -675,22 +760,51 @@ fn keystone_row(
     div()
         .flex()
         .justify_center()
-        .gap(KEYSTONE_GAP)
+        .gap(KEYSTONE_GAP * scale)
         .children(slot.runes.iter().map(|rune| {
-            rune_option(
+            let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
+            let option = rune_option(
                 element_id(id_prefix, "rune", rune_index(rune.id)),
                 state.rune_image(rune.id),
                 rune.id == chosen,
                 RuneLook::Keystone,
-                KEYSTONE_SIZE,
+                KEYSTONE_SIZE * scale,
                 rune_tooltip(
                     rune.name.clone(),
                     state.rune_image(rune.id),
-                    stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                    stats.map(|(_, total)| (sample, total)),
                     rune_text(&rune.long_desc, &rune.short_desc),
                 ),
+            );
+            let marked = marks && rune.id != chosen && sample.is_some_and(|s| s.games > 0);
+            marked_option(
+                option,
+                marked.then(|| theme::rune_tree_color(tree.id)),
+                px(1.),
             )
         }))
+}
+
+/// A rune option with a 6px dot of the given color at its top right.
+/// `inset` is the dot's distance from the option's corner.
+fn marked_option(option: AnyElement, dot: Option<Rgba>, inset: Pixels) -> AnyElement {
+    let Some(color) = dot else {
+        return option;
+    };
+    div()
+        .relative()
+        .flex_none()
+        .child(option)
+        .child(
+            div()
+                .absolute()
+                .top(inset)
+                .right(inset)
+                .size(px(6.))
+                .rounded_full()
+                .bg(color),
+        )
+        .into_any_element()
 }
 
 /// Minor rune rows 1 to 3 of `tree` as 46px circles.
@@ -699,7 +813,9 @@ fn minor_rows(
     tree: &RuneTree,
     chosen: &[i64],
     stats: Option<(&HashMap<i64, Sample>, u64)>,
+    marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Vec<Div> {
     let color = theme::rune_tree_color(tree.id);
     tree.slots
@@ -710,21 +826,25 @@ fn minor_rows(
             div()
                 .flex()
                 .justify_center()
-                .gap(RUNE_ROW_GAP)
+                .gap(RUNE_ROW_GAP * scale)
                 .children(slot.runes.iter().map(|rune| {
-                    rune_option(
+                    let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
+                    let marked =
+                        marks && !chosen.contains(&rune.id) && sample.is_some_and(|s| s.games > 0);
+                    let option = rune_option(
                         element_id(id_prefix, "rune", rune_index(rune.id)),
                         state.rune_image(rune.id),
                         chosen.contains(&rune.id),
                         RuneLook::Circle(color),
-                        RUNE_SIZE,
+                        RUNE_SIZE * scale,
                         rune_tooltip(
                             rune.name.clone(),
                             state.rune_image(rune.id),
-                            stats.map(|(s, total)| (s.get(&rune.id).copied(), total)),
+                            stats.map(|(_, total)| (sample, total)),
                             rune_text(&rune.long_desc, &rune.short_desc),
                         ),
-                    )
+                    );
+                    marked_option(option, marked.then_some(color), px(2.))
                 }))
         })
         .collect()
@@ -739,37 +859,42 @@ fn shard_rows(
     id_prefix: &str,
     chosen: &[i64],
     stats: Option<(&ShardSamples, u64)>,
+    marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Div {
     let data = state.static_data.as_deref();
     div()
         .flex()
         .flex_col()
         .items_center()
-        .gap(SHARD_ROW_GAP)
+        .gap(SHARD_ROW_GAP * scale)
         .children(STAT_SHARD_ROWS.iter().enumerate().map(|(row, options)| {
             let pick = chosen.get(row).copied().unwrap_or(0);
             div()
                 .flex()
-                .gap(SHARD_ROW_GAP)
+                .gap(SHARD_GAP * scale)
                 .children(options.iter().enumerate().map(|(col, &shard)| {
                     let name = data
                         .and_then(|d| d.rune(shard))
                         .map(|r| (r.name.clone(), rune_text(&r.long_desc, &r.short_desc)))
                         .unwrap_or_else(|| (format!("Stat shard {shard}"), String::new()));
-                    rune_option(
+                    let sample = stats.and_then(|(s, _)| s.get(&(row, shard)).copied());
+                    let marked = marks && shard != pick && sample.is_some_and(|s| s.games > 0);
+                    let option = rune_option(
                         element_id(id_prefix, "shard", row * 3 + col),
                         state.rune_image(shard),
                         shard == pick,
-                        RuneLook::Circle(theme::YELLOW),
-                        SHARD_SIZE,
+                        RuneLook::Circle(theme::SHARD_RING),
+                        SHARD_SIZE * scale,
                         rune_tooltip(
                             name.0,
                             state.rune_image(shard),
-                            stats.map(|(s, total)| (s.get(&(row, shard)).copied(), total)),
+                            stats.map(|(_, total)| (sample, total)),
                             name.1,
                         ),
-                    )
+                    );
+                    marked_option(option, marked.then_some(theme::YELLOW), px(0.))
                 }))
         }))
 }
@@ -790,10 +915,26 @@ enum RuneLook {
     Circle(Rgba),
 }
 
+/// How much of its color a rune that was not picked keeps.
+const UNPICKED_COLOR: f32 = 0.25;
+
+/// `color` with its saturation cut to [`UNPICKED_COLOR`]: the ring of a
+/// rune that was not picked.
+fn unpicked_ring(color: Rgba) -> Rgba {
+    let gray = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b;
+    let gray = Rgba {
+        r: gray,
+        g: gray,
+        b: gray,
+        a: 1.,
+    };
+    theme::alpha(theme::mix(gray, color, UNPICKED_COLOR), 0.76)
+}
+
 /// How long a rune takes to change between its normal and hovered look.
 const RUNE_FADE: Duration = Duration::from_millis(150);
 
-/// A rune option `size` across. One that was not picked is gray and
+/// A rune option `size` across. One that was not picked is nearly gray and
 /// dimmed. Under the pointer every option grows by 10%, and one that was
 /// not picked gets its color, full opacity and its ring, fading over
 /// [`RUNE_FADE`] like blitz.gg (UI_REFERENCE.md, "Rune hover, tooltip and
@@ -836,7 +977,7 @@ fn rune_option(
                 let border = if chosen {
                     ring
                 } else {
-                    theme::mix(theme::SHADE4, ring, amount)
+                    theme::mix(unpicked_ring(ring), ring, amount)
                 };
                 option
                     .flex()
@@ -915,8 +1056,9 @@ fn rune_fade(id: &ElementId) -> RuneFade {
 }
 
 /// A rune icon `fraction` of its parent's size. `gray` draws a rune that
-/// was not picked without color, under the colored icon at `amount`
-/// opacity (the hover fade).
+/// was not picked without color, under the colored icon at a quarter of
+/// its opacity, which `amount` (the hover fade) raises to all of it. gpui
+/// draws images in full color or fully gray, nothing in between.
 fn rune_art(path: Option<PathBuf>, gray: bool, fraction: f32, amount: f32) -> Div {
     let icon = |path: PathBuf, gray: bool| {
         sized_img(path)
@@ -934,17 +1076,15 @@ fn rune_art(path: Option<PathBuf>, gray: bool, fraction: f32, amount: f32) -> Di
     let art = div().relative().flex_none().size(relative(fraction));
     match path {
         None => art.rounded_full().bg(theme::SHADE6),
-        Some(path) if gray => art.child(icon(path.clone(), true)).when(amount > 0., |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .opacity(amount)
-                    .child(icon(path, false)),
-            )
-        }),
+        Some(path) if gray => art.child(icon(path.clone(), true)).child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .opacity(UNPICKED_COLOR + (1. - UNPICKED_COLOR) * amount)
+                .child(icon(path, false)),
+        ),
         Some(path) => art.child(icon(path, false)),
     }
 }
@@ -971,8 +1111,8 @@ fn flat_runes(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
 
 // ---------------------------------------------------------------- spells and items
 
-/// The summoner spell pair: a 36px raised row with both 26px icons and
-/// their names.
+/// The summoner spell pair: a 36px row with both 28px icons and their
+/// names.
 pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> Div {
     if spells.iter().all(|&key| key <= 0) {
         return missing("This build has no summoner spells.");
@@ -989,11 +1129,11 @@ pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> D
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_2)
+        .gap(px(2.))
         .h(theme::CONTROL_HEIGHT)
-        .px(px(5.))
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
+        .px(px(4.))
+        .bg(theme::SHADE5)
+        .rounded(px(10.))
         .children(
             spells
                 .iter()
@@ -1016,6 +1156,7 @@ pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> D
             div()
                 .flex_1()
                 .min_w(px(0.))
+                .pl(px(6.))
                 .text_size(theme::CAPTION)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(names.join(" + ")),
@@ -1060,7 +1201,7 @@ pub fn item_groups(
     if groups.iter().all(|(_, _, ids)| ids.is_empty()) {
         return missing("This build has no items.");
     }
-    div().flex().flex_col().gap(px(10.)).children(
+    div().flex().flex_col().gap(px(8.)).children(
         groups
             .into_iter()
             .filter(|(_, _, ids)| !ids.is_empty())
@@ -1096,7 +1237,8 @@ fn item_group(id_prefix: &str, label: &'static str, ids: &[i64], state: &AppStat
         .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
+                .line_height(px(16.))
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::SHADE4)
                 .child(label),
@@ -1173,21 +1315,16 @@ const PASSIVE: usize = 4;
 /// The footer: the "Ability Max Order" block (three 36px keys joined by
 /// chevrons) and, when the build has one, the level grid for levels 1 to
 /// 18 16px to its right. The build cards center it under the runes and
-/// items with `.justify_center()`, like the reference.
-pub fn skill_order(build: &Build) -> Div {
-    skill_order_with(build, None, None)
-}
-
-/// [`skill_order`] with the order's win rate and games under the title, and
-/// the champion's ability icons instead of letter keys: framed in the key
-/// color with the letter in the corner for the max order, plain in the
-/// grid, like the reference.
+/// items with `.justify_center()`, like the reference. The order's win
+/// rate and games go under the title. With the champion's ability `icons`
+/// they replace the letter keys: framed in the key color with the letter in
+/// the corner for the max order, plain in the grid.
 pub fn skill_order_with(
     build: &Build,
     sample: Option<(f64, u64)>,
     icons: Option<&AbilityIcons>,
 ) -> Div {
-    let mut max = div().flex().items_center().gap(theme::SPACE_2);
+    let mut max = div().flex().items_center().gap(px(6.));
     for (i, &skill) in build.skill_max.iter().enumerate() {
         if i > 0 {
             max = max.child(icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_HINT));
@@ -1202,14 +1339,19 @@ pub fn skill_order_with(
         .flex_col()
         .flex_none()
         .gap(theme::SPACE_2)
-        .child(title("Ability Max Order"))
+        .child(
+            title("Ability Max Order")
+                .text_size(theme::TAB)
+                .line_height(px(20.))
+                .mb(px(-4.)),
+        )
         .when_some(sample, |d, (win_rate, games)| {
             d.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(theme::SPACE_2)
-                    .child(list_wr_chip(win_rate))
+                    .child(list_wr_chip(win_rate).h(px(19.)).px(px(5.)))
                     .child(count_label(games)),
             )
         })
@@ -1217,8 +1359,8 @@ pub fn skill_order_with(
     div()
         .flex()
         .flex_wrap()
-        .items_end()
-        .gap_x(theme::SPACE_6)
+        .items_center()
+        .gap_x(theme::SPACE_4)
         .gap_y(px(40.))
         .child(max)
         .when(!build.skill_order.is_empty(), |d| {
@@ -1233,34 +1375,6 @@ fn skill_index(skill: Skill) -> usize {
         Skill::E => 2,
         Skill::R => 3,
     }
-}
-
-/// An ability icon with its key letter in the bottom right corner.
-pub fn ability_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyElement {
-    let color = key_color(skill);
-    div()
-        .relative()
-        .flex_none()
-        .size(size)
-        .child(item_icon(image, size))
-        .child(
-            div()
-                .absolute()
-                .bottom(px(-2.))
-                .right(px(-2.))
-                .px(px(2.))
-                .rounded(px(3.))
-                .bg(theme::SHADE10)
-                .text_size(if size >= px(30.) {
-                    theme::MICRO
-                } else {
-                    px(8.)
-                })
-                .font_weight(theme::BOLD)
-                .text_color(color)
-                .child(skill.as_char().to_string()),
-        )
-        .into_any_element()
 }
 
 /// A max order key: the ability icon in a 2px frame of its key color
@@ -1304,7 +1418,7 @@ fn max_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyElement {
 }
 
 /// The level grid alone: a header row with the passive and levels 1 to 18,
-/// then rows Q, W, E and R; one 20x20 cell per level with a 2px gap, and
+/// then rows Q, W, E and R; one 18x18 cell per level with a 4px gap, and
 /// the taken ability's cell shows its letter in the key color. Each row
 /// starts with the champion's ability icon, or a letter key without
 /// `icons`.
@@ -1349,7 +1463,8 @@ pub fn skill_grid(order: &[Skill], icons: Option<&AbilityIcons>) -> Div {
                 .flex_none()
                 .text_center()
                 .text_size(theme::META)
-                .text_color(theme::TEXT_SECONDARY)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::GRID_LEVEL)
                 .child(level.to_string())
         }));
     div()

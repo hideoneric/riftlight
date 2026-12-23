@@ -91,7 +91,7 @@ impl Render for SupportPage {
             )
             .child(
                 div()
-                    .text_size(theme::TITLE)
+                    .text_size(px(24.))
                     .font_weight(theme::SEMIBOLD)
                     .child("Need help with Riftlight? Start here."),
             )
@@ -120,32 +120,33 @@ fn card(
         .flex()
         .flex_col()
         .items_center()
-        .justify_center()
-        .gap(px(6.))
+        .pt(px(41.))
+        .gap(px(4.))
         .rounded(px(12.))
-        .bg(theme::hex(0x1A1C21))
+        .bg(theme::MENU_SURFACE)
         .cursor_pointer()
         .hover(|s| s.bg(theme::SHADE6))
         .child(
             div()
                 .size(px(80.))
-                .mb(px(18.))
+                .mb(px(7.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
-                .bg(theme::SHADE8)
+                .bg(theme::SHADE6)
                 .child(icon(glyph, px(34.), theme::SHADE0)),
         )
         .child(
             div()
-                .text_size(px(22.))
+                .text_size(px(24.))
                 .font_weight(theme::SEMIBOLD)
                 .child(title),
         )
         .child(
             div()
-                .text_size(theme::SECTION)
+                .text_size(theme::HEADING)
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::SHADE2)
                 .child(subtitle),
         )

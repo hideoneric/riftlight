@@ -16,9 +16,7 @@ use rl_engine::match_analysis::{Badge, BadgeKind, badges};
 use rl_engine::profile::{MatchView, PlayerStats};
 
 use crate::assets::icons;
-use crate::components::{
-    champion_icon, icon, item_icon, rune_icon, tabular, tooltip, truncate_chars,
-};
+use crate::components::{champion_icon, icon, item_icon, rune_icon, tabular, tooltip};
 use crate::state::AppState;
 use crate::theme;
 
@@ -57,8 +55,8 @@ impl Outcome {
     /// Result color.
     pub fn color(self) -> Rgba {
         match self {
-            Outcome::Victory => theme::WIN,
-            Outcome::Defeat => theme::LOSS,
+            Outcome::Victory => theme::TURQ,
+            Outcome::Defeat => theme::RED,
             Outcome::Remake => theme::TEXT_LABEL,
         }
     }
@@ -149,14 +147,10 @@ pub fn time_ago_title(epoch_ms: i64) -> String {
     }
 }
 
-/// KDA color on the match card: gold from 5.0 (and deathless), else the
-/// secondary text color.
-pub fn kda_color(kda: Option<f64>) -> Rgba {
-    match kda {
-        None => theme::ACCENT,
-        Some(k) if k >= 5.0 => theme::ACCENT,
-        Some(_) => theme::TEXT_SECONDARY,
-    }
+/// KDA value on a match card: a deathless game counts as one death ("6.0"
+/// for 4/0/2).
+fn card_kda(p: &PlayerStats) -> f64 {
+    p.kda().unwrap_or((p.kills + p.assists) as f64)
 }
 
 /// "3.3" (for "3.3 KDA"), "Perfect" for a deathless game.
@@ -165,6 +159,11 @@ pub fn kda_text(kda: Option<f64>) -> String {
         Some(k) => format!("{k:.1}"),
         None => "Perfect".to_owned(),
     }
+}
+
+/// Color of an LP change: bright turquoise for a gain, red for a loss.
+pub fn lp_color(lp: i64) -> Rgba {
+    if lp >= 0 { theme::TURQ } else { theme::LOSS }
 }
 
 /// "+27 LP", "-18 LP".
@@ -206,15 +205,15 @@ fn badge_color(b: &Badge) -> Rgba {
     }
 }
 
-/// One badge pill: a round medal with the glyph, and the label. Small
-/// pills (match cards) fit the medal inside; on tall ones (match details
-/// header) the medal is larger than the pill and the pill starts behind
-/// its center.
+/// One badge pill: a round medal with the glyph, and the label. The pill
+/// starts behind the center of the medal, which overhangs it on the left.
+/// On tall pills (match details header) the medal is larger than the pill
+/// and glows.
 pub fn badge_pill(b: &Badge, height: gpui::Pixels) -> Div {
     let color = badge_color(b);
     let tall = height >= px(30.);
     let size = if tall {
-        height + px(3.)
+        height + px(5.)
     } else {
         height - px(4.)
     };
@@ -233,6 +232,14 @@ pub fn badge_pill(b: &Badge, height: gpui::Pixels) -> Div {
             linear_color_stop(theme::mix(theme::SHADE10, color, 0.3), 0.),
             linear_color_stop(theme::mix(theme::SHADE10, color, 0.1), 1.),
         ))
+        .when(tall, |d| {
+            d.shadow(vec![gpui::BoxShadow {
+                color: theme::alpha(color, 0.35).into(),
+                offset: gpui::point(px(0.), px(0.)),
+                blur_radius: px(4.),
+                spread_radius: px(0.),
+            }])
+        })
         .child(icon(badge_icon(b.kind), size * 0.7, color));
     let label = if b.label == "MVP" {
         "MVP!".to_owned()
@@ -240,7 +247,7 @@ pub fn badge_pill(b: &Badge, height: gpui::Pixels) -> Div {
         b.label.clone()
     };
     let label = div()
-        .text_size(theme::META)
+        .text_size(if tall { px(13.) } else { theme::META })
         .font_weight(theme::SEMIBOLD)
         .text_color(color)
         .child(label);
@@ -249,30 +256,30 @@ pub fn badge_pill(b: &Badge, height: gpui::Pixels) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(6.))
-        .pr(px(8.))
-        .rounded(px(6.))
-        .border_1()
+        .ml(size / 2.)
+        .pl(size / 2. + if tall { px(8.) } else { px(6.) })
+        .pr(if tall { px(10.) } else { px(8.) })
+        .rounded_r(px(6.))
+        .border_t_1()
+        .border_r_1()
+        .border_b_1()
         .border_color(theme::alpha(color, 0.35))
-        .bg(theme::mix(theme::SHADE7, color, 0.06));
-    if tall {
-        // The medal comes last so it paints over the pill's left edge.
-        div()
-            .relative()
-            .h(size)
-            .flex()
-            .flex_none()
-            .items_center()
-            .child(
-                pill.ml(size / 2.)
-                    .pl(size / 2. + px(8.))
-                    .pr(px(10.))
-                    .child(label),
-            )
-            .child(medal.absolute().left_0().top_0())
-    } else {
-        pill.pl(px(1.)).child(medal).child(label)
-    }
+        .bg(theme::mix(theme::SHADE7, color, 0.06))
+        .child(label);
+    // The medal comes last so it paints over the pill's left edge.
+    div()
+        .relative()
+        .h(size.max(height))
+        .flex()
+        .flex_none()
+        .items_center()
+        .child(pill)
+        .child(
+            medal
+                .absolute()
+                .left_0()
+                .top((size.max(height) - size) / 2.),
+        )
 }
 
 /// Glyph of a badge kind.
@@ -290,8 +297,9 @@ pub fn badge_icon(kind: BadgeKind) -> &'static str {
     }
 }
 
-/// The "+N More" pill.
-pub fn more_pill(n: usize, height: gpui::Pixels) -> Div {
+/// The "+N More" pill of the `hidden` badges, in the color of the first.
+pub fn more_pill(hidden: &[Badge], height: gpui::Pixels) -> Div {
+    let color = hidden.first().map_or(theme::BADGE_GOLD, badge_color);
     div()
         .h(height)
         .flex()
@@ -300,35 +308,46 @@ pub fn more_pill(n: usize, height: gpui::Pixels) -> Div {
         .px(px(8.))
         .rounded(px(6.))
         .border_1()
-        .border_color(theme::alpha(theme::ACCENT, 0.45))
-        .bg(theme::alpha(theme::SHADE9, 0.5))
-        .text_size(theme::META)
+        .border_color(theme::alpha(color, 0.35))
+        .bg(theme::mix(theme::SHADE7, color, 0.06))
+        .text_size(if height >= px(30.) {
+            px(13.)
+        } else {
+            theme::META
+        })
         .font_weight(theme::SEMIBOLD)
-        .text_color(theme::TEXT)
-        .child(format!("+{n} More"))
+        .text_color(color)
+        .child(format!("+{} More", hidden.len()))
 }
 
 // ---------------------------------------------------------------- card
-
-/// Player names in the team columns are cut to this many characters.
-const PLAYER_NAME_CHARS: usize = 9;
 
 /// Card tint: MVP gold, else win turquoise, loss red, remake gray.
 pub fn card_tint(outcome: Outcome, mvp: bool) -> Rgba {
     match (outcome, mvp) {
         (Outcome::Remake, _) => theme::SHADE4,
-        (_, true) => theme::ACCENT,
+        (_, true) => theme::MVP,
         (o, false) => o.color(),
     }
 }
 
-/// The card background: the tint fading from the left into the surface.
+/// The card background: the tint fading from the top left into the surface.
 pub fn tinted_background(tint: Rgba) -> gpui::Background {
     linear_gradient(
-        90.,
-        linear_color_stop(theme::mix(theme::SHADE7, tint, 0.13), 0.),
-        linear_color_stop(theme::mix(theme::SHADE7, tint, 0.03), 1.),
+        110.,
+        linear_color_stop(theme::mix(theme::SHADE8, tint, 0.1), 0.),
+        linear_color_stop(theme::STATS_CARD, 0.9),
     )
+}
+
+/// The soft glow of a portrait in its result color.
+pub fn portrait_glow(tint: Rgba) -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow {
+        color: theme::alpha(tint, 0.2).into(),
+        offset: gpui::point(px(0.), px(0.)),
+        blur_radius: px(10.),
+        spread_radius: px(0.),
+    }]
 }
 
 /// A match card for the player `puuid`. `id` must be unique on the page.
@@ -364,6 +383,8 @@ pub fn match_card(
         .rounded(px(8.))
         .border_2()
         .border_color(tint)
+        .bg(theme::SHADE9)
+        .shadow(portrait_glow(tint))
         .p(px(2.))
         .tooltip(tooltip(format!("{champion}, level {}", p.champion_level)))
         .child(champion_icon(
@@ -384,8 +405,9 @@ pub fn match_card(
         .gap(px(7.))
         .child(
             div()
-                .text_size(theme::SECTION)
-                .font_weight(theme::SEMIBOLD)
+                .text_size(theme::HEADING)
+                .line_height(px(22.))
+                .font_weight(theme::BOLD)
                 .text_color(tint)
                 .child(outcome.label()),
         )
@@ -394,7 +416,7 @@ pub fn match_card(
                 div()
                     .text_size(theme::META)
                     .font_weight(theme::BOLD)
-                    .text_color(if lp >= 0 { theme::WIN } else { theme::LOSS })
+                    .text_color(lp_color(lp))
                     .child(lp_text(lp)),
             )
         })
@@ -407,13 +429,15 @@ pub fn match_card(
 
     let stat = |value: String, color: Rgba, detail: String, width: f32| {
         div()
-            .w(px(width))
+            .min_w(px(width))
             .flex()
             .flex_col()
-            .gap(px(2.))
+            .gap(px(1.))
+            .whitespace_nowrap()
             .child(tabular(
                 div()
                     .text_size(theme::TAB)
+                    .line_height(px(19.))
                     .font_weight(theme::BOLD)
                     .text_color(color)
                     .child(value),
@@ -421,17 +445,18 @@ pub fn match_card(
             .child(tabular(
                 div()
                     .text_size(theme::META)
+                    .line_height(px(18.))
                     .text_color(theme::TEXT_HINT)
                     .child(detail),
             ))
     };
-    let kda = p.kda();
+    let kda = card_kda(p);
     let stats = div()
         .flex()
         .items_center()
         .child(stat(
-            format!("{} KDA", kda_text(kda)),
-            kda_color(kda),
+            format!("{kda:.1} KDA"),
+            theme::kda_color(Some(kda)),
             format!("{} / {} / {}", p.kills, p.deaths, p.assists),
             71.,
         ))
@@ -455,7 +480,7 @@ pub fn match_card(
         .map(|b| badge_pill(b, px(28.)))
         .collect();
     if all_badges.len() > BADGES_SHOWN {
-        pills.push(more_pill(all_badges.len() - BADGES_SHOWN, px(28.)));
+        pills.push(more_pill(&all_badges[BADGES_SHOWN..], px(28.)));
     }
 
     let body = div()
@@ -463,11 +488,12 @@ pub fn match_card(
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(10.))
+        .gap(px(12.))
         .child(result_line)
         .child(stats)
         .when(!pills.is_empty(), |d| {
-            d.child(div().flex().gap(px(8.)).mt(px(4.)).children(pills))
+            // The medals overhang the text column by 8px.
+            d.child(div().flex().gap(px(8.)).ml(px(-8.)).children(pills))
         });
 
     let entity = entity.clone();
@@ -478,11 +504,11 @@ pub fn match_card(
         .flex()
         .gap(px(16.))
         .px(px(15.))
-        .pt(px(16.))
+        .pt(px(15.))
         .pb(px(14.))
         .rounded(theme::RADIUS_CARD)
         .border_1()
-        .border_color(theme::alpha(tint, 0.12))
+        .border_color(theme::alpha(tint, 0.05))
         .bg(tinted_background(tint))
         .cursor_pointer()
         .hover(|s| s.border_color(theme::alpha(tint, 0.35)))
@@ -497,7 +523,8 @@ pub fn match_card(
 }
 
 /// Spells (2 rows), keystone and secondary tree, then the items in two
-/// rows of four (trinket last in the first row).
+/// rows of four (the trinket ends the first row, the role quest's item the
+/// second).
 pub fn loadout(p: &PlayerStats, state: &AppState) -> Div {
     let spell = |key: i64| {
         div()
@@ -508,7 +535,7 @@ pub fn loadout(p: &PlayerStats, state: &AppState) -> Div {
     };
     let items = |slots: [usize; 4]| {
         div().flex().gap(px(2.)).children(slots.map(|i| {
-            let id = if i < 7 { p.items[i] } else { 0 };
+            let id = p.items.get(i).copied().unwrap_or(p.quest_item);
             item_icon((id > 0).then(|| state.item_image(id)).flatten(), px(24.))
         }))
     };
@@ -560,21 +587,28 @@ fn teams(game: &MatchView, puuid: &str, state: &AppState) -> Div {
                 let me = p.puuid == puuid;
                 let champion = state.champion_name(p.champion_id).unwrap_or("");
                 div()
-                    .h(px(19.))
+                    .h(px(20.))
                     .flex()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(px(4.))
                     .child(champion_icon(
                         state.champion_image(p.champion_id),
                         champion,
-                        px(16.),
+                        px(20.),
                     ))
                     .child(
                         div()
+                            .flex_none()
+                            .w(px(54.))
+                            // Not `truncate()`: gpui keeps its first,
+                            // unbounded measure and draws no ellipsis.
+                            .overflow_hidden()
+                            .line_clamp(1)
+                            .text_ellipsis()
                             .text_size(theme::META)
-                            .text_color(if me { theme::TEXT } else { theme::TEXT_LABEL })
+                            .text_color(if me { theme::TEXT } else { theme::TEXT_HINT })
                             .when(me, |d| d.font_weight(theme::SEMIBOLD))
-                            .child(truncate_chars(&p.game_name, PLAYER_NAME_CHARS)),
+                            .child(p.game_name.clone()),
                     )
             }),
         )

@@ -79,12 +79,14 @@ the Windows demo checks and remaining live tests.
 | Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
 | Post-game summary | Built | LCU end-of-game stats | Live Game shows the result and the match details scoreboard from the end-of-game stats, then the full match details (summary card, scoreboard and tabs) once the game appears in history. The engine reloads the history every 10 seconds, up to 12 times, until the game is listed. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
+| Arena God Challenge card | Built | LCU challenges (challenge 602002) | Only for the logged-in player |
 | Summoner search by Riot ID | Partial | Riot API with your key | Requests ranks and up to 20 matches on the selected platform. Only the latest search updates the profile. Rank and match errors appear alongside the available data. Search does not request masteries. |
 | LP history | Built | Recorded by Riftlight (`lp_history.json`) | Starts empty and grows as Riftlight sees ranked changes; games get an LP change only when two snapshots are one game apart |
 | Match details scoreboard, stats, timeline, graphs | Built | LCU game and timeline (yourself), Riot match-v5 and timeline (looked-up players), player ranks per game | LCU timelines have no per-frame damage, so the damage graphs need Riot API data |
 | Performance analysis (farming, combat, deaths) | Built | Blitz.gg `postmatch_stats` averages per champion, role and rank group | Scores and win probability change per death are estimates; Blitz.gg gives averages only, no percentiles |
 | Win probability graph, MVP and badges | Built | Estimates from the timeline and the scoreboard | Formulas in `rl_engine::match_analysis` |
 | Arena and ARAM Mayhem match details | Built | Match data, Blitz.gg augment lists and CommunityDragon icons | Overview and Stats only. Known augments show names, descriptions and icons. Missing entries fall back to the augment ID. |
+| Share the match summary card | Built on Windows and macOS | Riftlight's own window | Arena and ARAM Mayhem; copies the card as an image to the clipboard. Checked on Windows only. |
 
 ## Live game and overlay
 

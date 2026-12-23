@@ -1,12 +1,15 @@
 //! The left column cards of the profile overview.
 
-use gpui::{Context, Div, Entity, Rgba, div, prelude::*, px};
+use gpui::{
+    Context, Div, Entity, Rgba, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
+};
 use rl_engine::match_analysis::{Totals, champion_totals, recently_played_with, totals};
 use rl_engine::profile::{MatchView, ProfileView, QueueRank, queue};
 
 use crate::assets::icons;
 use crate::components::{
-    avatar, champion_icon, divider, icon, progress_bar, rank_emblem, tabular, truncate_chars,
+    champion_icon, divider, icon, progress_bar, rank_crest, rank_emblem, role_icon, tabular,
+    truncate_chars,
 };
 use crate::game_art;
 use crate::sized_image::sized_img;
@@ -19,22 +22,22 @@ use crate::views::{Page, ProfileTab};
 /// Rows shown before "Show More".
 const COLLAPSED_ROWS: usize = 4;
 
-/// A left column card: surface fill, 1px border, 10px radius.
+/// A left column card: surface fill, 1px border, 16px radius.
 pub fn left_card() -> Div {
     div()
         .flex()
         .flex_col()
         .bg(theme::SURFACE)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .rounded(theme::RADIUS_CARD)
         .overflow_hidden()
 }
 
-/// Card title, 15px semibold.
+/// Card title, 14px semibold.
 pub fn card_title(text: impl Into<gpui::SharedString>) -> Div {
     div()
-        .text_size(theme::SECTION)
+        .text_size(theme::TAB)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
         .child(text.into())
@@ -67,19 +70,6 @@ pub fn title_case(s: &str) -> String {
     match chars.next() {
         Some(c) => c.to_ascii_uppercase().to_string() + chars.as_str(),
         None => String::new(),
-    }
-}
-
-/// Win rate color: turquoise from 50%, red below.
-pub fn win_rate_color(wr: f64) -> Rgba {
-    if wr >= 0.5 { theme::WIN } else { theme::LOSS }
-}
-
-/// KDA color in lists: gold from 5.0, else hint gray.
-fn list_kda_color(kda: Option<f64>) -> Rgba {
-    match kda {
-        Some(k) if k < 5.0 => theme::TEXT_HINT,
-        _ => theme::ACCENT,
     }
 }
 
@@ -118,6 +108,7 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                         .child(
                             div()
                                 .text_size(theme::BODY)
+                                .line_height(px(21.))
                                 .font_weight(theme::SEMIBOLD)
                                 .text_color(if rank.is_ranked() {
                                     colors.text
@@ -166,11 +157,15 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(6.))
                 .px(px(20.))
                 .pt(px(20.))
-                .pb(px(22.))
-                .child(card_title("Ranked Solo"))
+                .pb(px(16.))
+                .child(
+                    card_title("Ranked Solo")
+                        .text_size(theme::HEADING)
+                        .line_height(px(20.)),
+                )
                 .child(if profile.lookup_errors.ranks.is_some() {
                     div()
                         .text_size(theme::META)
@@ -187,8 +182,8 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                 .flex_col()
                 .px(px(24.))
                 .pt(px(16.))
-                .pb(px(12.))
-                .gap(px(8.))
+                .pb(px(5.))
+                .gap(px(10.))
                 .child(
                     div()
                         .text_size(theme::BODY)
@@ -202,7 +197,7 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                         .id("profile-full-history")
                         .flex()
                         .justify_center()
-                        .pt(px(6.))
+                        .pt(px(16.))
                         .text_size(theme::MICRO)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_LABEL)
@@ -246,25 +241,21 @@ pub fn queues(profile: &ProfileView) -> Div {
     let rows = [
         (
             icons::LAYERS,
-            game_art::MODE_ARAM,
+            Some(game_art::MODE_ARAM),
             "ARAM Mayhem",
             record(&[queue::ARAM_MAYHEM]),
         ),
-        (
-            icons::CS_WINGS,
-            game_art::MODE_RIFT,
-            "Ranked Flex",
-            flex_text,
-        ),
+        // The rank emblem instead of a mode icon.
+        (icons::RANK_CREST, None, "Ranked Flex", flex_text),
         (
             icons::GAME_LEAGUE,
-            game_art::MODE_ARAM,
+            Some(game_art::MODE_ARAM),
             "ARAM",
             record(&[queue::ARAM]),
         ),
         (
             icons::SWORDS,
-            game_art::MODE_ARENA,
+            Some(game_art::MODE_ARENA),
             "Arena",
             record(&[queue::ARENA, queue::ARENA_3V3]),
         ),
@@ -273,9 +264,13 @@ pub fn queues(profile: &ProfileView) -> Div {
         rows.into_iter()
             .enumerate()
             .map(|(i, (glyph, art, name, value))| {
-                let mode = match game_art::file(art) {
-                    Some(path) => sized_img(path).size(px(20.)).flex_none().into_any_element(),
-                    None => icon(glyph, px(18.), theme::TEXT_HINT).into_any_element(),
+                let ranked = art.is_none();
+                let mode = match art.map(game_art::file) {
+                    Some(Some(path)) => {
+                        sized_img(path).size(px(22.)).flex_none().into_any_element()
+                    }
+                    Some(None) => icon(glyph, px(22.), theme::TEXT_HINT).into_any_element(),
+                    None => rank_crest(&flex.tier, px(22.), theme::rank_colors(&flex.tier).fill),
                 };
                 div()
                     .h(px(49.))
@@ -288,15 +283,23 @@ pub fn queues(profile: &ProfileView) -> Div {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::TEXT_LABEL)
                             .child(name),
                     )
                     .child(tabular(
                         div()
-                            .text_size(theme::BODY)
-                            .font_weight(theme::MEDIUM)
-                            .text_color(theme::TEXT_SECONDARY)
+                            .text_size(theme::LABEL)
+                            .font_weight(if ranked {
+                                theme::SEMIBOLD
+                            } else {
+                                theme::MEDIUM
+                            })
+                            .text_color(if ranked && flex.is_ranked() {
+                                theme::rank_colors(&flex.tier).text
+                            } else {
+                                theme::TEXT_HINT
+                            })
                             .child(value),
                     ))
             }),
@@ -305,8 +308,46 @@ pub fn queues(profile: &ProfileView) -> Div {
 
 // ---------------------------------------------------------------- lists
 
+/// A 40px champion portrait with the position it is played in, if known,
+/// in the bottom right corner.
+fn role_portrait(t: &Totals, name: &str, state: &AppState) -> gpui::AnyElement {
+    div()
+        .relative()
+        .flex_none()
+        .size(px(40.))
+        .child(champion_icon(
+            state.champion_image(t.champion_id),
+            name,
+            px(40.),
+        ))
+        .when_some(t.role(), |d, role| {
+            d.child(
+                div()
+                    .absolute()
+                    .right(px(-1.))
+                    .bottom(px(-1.))
+                    .size(px(17.))
+                    .rounded_tl(px(5.))
+                    .bg(theme::SURFACE)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(role_icon(Some(role), px(11.), theme::TEXT)),
+            )
+        })
+        .into_any_element()
+}
+
 /// A 50px list row: picture, name and detail, then win rate and record.
-fn list_row(picture: gpui::AnyElement, name: String, detail: Div, wr: f64, record: String) -> Div {
+/// `decimals` is the number of decimals of the win rate.
+fn list_row(
+    picture: gpui::AnyElement,
+    name: String,
+    detail: Div,
+    wr: f64,
+    decimals: usize,
+    record: String,
+) -> Div {
     div()
         .h(px(50.))
         .flex()
@@ -319,10 +360,10 @@ fn list_row(picture: gpui::AnyElement, name: String, detail: Div, wr: f64, recor
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(1.))
+                .line_height(px(17.))
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .whitespace_nowrap()
@@ -336,13 +377,13 @@ fn list_row(picture: gpui::AnyElement, name: String, detail: Div, wr: f64, recor
                 .flex()
                 .flex_col()
                 .items_end()
-                .gap(px(1.))
+                .line_height(px(17.))
                 .child(tabular(
                     div()
                         .text_size(theme::META)
                         .font_weight(theme::SEMIBOLD)
-                        .text_color(win_rate_color(wr))
-                        .child(format!("{:.1}% WR", wr * 100.)),
+                        .text_color(theme::win_rate_color(wr))
+                        .child(format!("{:.decimals$}% WR", wr * 100.)),
                 ))
                 .child(small(record, theme::TEXT_HINT)),
         )
@@ -400,10 +441,11 @@ pub fn champion_performance(
                 entity.update(cx, |s, cx| s.open_champion(champion_id, None, cx))
             })
             .child(list_row(
-                champion_icon(state.champion_image(t.champion_id), &name, px(40.)),
+                role_portrait(t, &name, state),
                 name,
-                small(format!("{} KDA", kda_text(kda)), list_kda_color(kda)),
+                small(format!("{} KDA", kda_text(kda)), theme::kda_color(kda)),
                 t.win_rate(),
+                1,
                 format!("{}W - {}L", t.wins, t.losses),
             ))
     });
@@ -415,8 +457,7 @@ pub fn champion_performance(
                 .px(px(20.))
                 .pt(px(20.))
                 .pb(px(8.))
-                .gap(px(6.))
-                .child(card_title("Champion Performance"))
+                .child(card_title("Champion Performance").mb(px(2.)))
                 .when(all.is_empty(), |d| {
                     d.child(small("No games yet.".to_owned(), theme::TEXT_HINT))
                 })
@@ -457,7 +498,7 @@ pub fn played_with(
         let riot_id = m.riot_id.clone();
         let entity = entity.clone();
         let picture = if m.profile_icon_id > 0 {
-            avatar(
+            champion_icon(
                 state.profile_icon_image(m.profile_icon_id),
                 &m.riot_id,
                 px(40.),
@@ -480,6 +521,7 @@ pub fn played_with(
                 truncate_chars(&m.riot_id, 16),
                 small(format!("{games} Games"), theme::TEXT_HINT),
                 m.wins as f64 / games.max(1) as f64,
+                0,
                 format!("{}W - {}L", m.wins, m.losses),
             ))
     });
@@ -492,8 +534,7 @@ pub fn played_with(
                     .px(px(20.))
                     .pt(px(20.))
                     .pb(px(8.))
-                    .gap(px(6.))
-                    .child(card_title("Recently Played With"))
+                    .child(card_title("Recently Played With").mb(px(2.)))
                     .children(rows),
             )
             .when(mates.len() > COLLAPSED_ROWS, |d| {
@@ -509,8 +550,59 @@ pub fn played_with(
     )
 }
 
-/// ARAM Mayhem (Recent 10): win rate bar and the champions played.
-pub fn aram_mayhem(profile: &ProfileView, state: &AppState) -> Option<Div> {
+/// A 4px bar with a gradient fill from `from` to `to`.
+fn gradient_bar(fraction: f32, from: Rgba, to: Rgba) -> Div {
+    div().h(px(4.)).rounded(px(2.)).bg(theme::BAR_TRACK).child(
+        div()
+            .h_full()
+            .w(relative(fraction.clamp(0., 1.)))
+            .rounded(px(2.))
+            .bg(linear_gradient(
+                90.,
+                linear_color_stop(from, 0.),
+                linear_color_stop(to, 1.),
+            )),
+    )
+}
+
+/// A champion portrait with `mark` in a circle of the card's color over
+/// its bottom right corner.
+fn marked_portrait(
+    champion_id: i64,
+    size: gpui::Pixels,
+    circle: gpui::Pixels,
+    mark: impl IntoElement,
+    state: &AppState,
+) -> Div {
+    let name = state.champion_name(champion_id).unwrap_or("");
+    div()
+        .relative()
+        .flex_none()
+        .size(size)
+        .child(champion_icon(state.champion_image(champion_id), name, size))
+        .child(
+            div()
+                .absolute()
+                .right(px(-2.))
+                .bottom(px(-2.))
+                .size(circle)
+                .rounded_full()
+                .bg(theme::SURFACE)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(mark),
+        )
+}
+
+/// ARAM Mayhem (Recent 10): win rate bar and the champions played. "Show
+/// more" lists the record per champion over all loaded Mayhem games.
+pub fn aram_mayhem(
+    page: &ProfilePage,
+    profile: &ProfileView,
+    state: &AppState,
+    cx: &Context<ProfilePage>,
+) -> Option<Div> {
     let games: Vec<&MatchView> = profile
         .matches
         .iter()
@@ -522,52 +614,137 @@ pub fn aram_mayhem(profile: &ProfileView, state: &AppState) -> Option<Div> {
     }
     let t: Totals = totals(games.iter().copied(), &profile.puuid);
     let wr = t.win_rate();
+    let champions = if page.all_mayhem {
+        champion_totals(
+            profile
+                .matches
+                .iter()
+                .filter(|m| m.queue_id == queue::ARAM_MAYHEM),
+            &profile.puuid,
+        )
+    } else {
+        Vec::new()
+    };
+    let rows = champions.iter().map(|t| {
+        let name = state.champion_name(t.champion_id).unwrap_or("").to_owned();
+        let kda = t.kda();
+        list_row(
+            role_portrait(t, &name, state),
+            name,
+            small(format!("{} KDA", kda_text(kda)), theme::kda_color(kda)),
+            t.win_rate(),
+            1,
+            format!("{}W - {}L", t.wins, t.losses),
+        )
+    });
+    let toggle = show_more("profile-more-mayhem", page.all_mayhem).on_click(cx.listener(
+        |this, _, _, cx| {
+            this.all_mayhem = !this.all_mayhem;
+            cx.notify();
+        },
+    ));
+    let list = page
+        .all_mayhem
+        .then(|| div().px(px(20.)).pb(px(8.)).children(rows));
+    Some(
+        left_card()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .px(px(20.))
+                    .pt(px(20.))
+                    .pb(px(12.))
+                    .child(card_title(format!("ARAM Mayhem (Recent {})", games.len())))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .line_height(px(17.))
+                            .child(
+                                div()
+                                    .text_size(theme::META)
+                                    .font_weight(theme::SEMIBOLD)
+                                    .text_color(theme::win_rate_color(wr))
+                                    .child(format!("{:.1}% WR", wr * 100.)),
+                            )
+                            .child(small(
+                                format!("{}W - {}L", t.wins, t.losses),
+                                theme::TEXT_HINT,
+                            )),
+                    )
+                    .child(gradient_bar(
+                        wr as f32,
+                        theme::RATE_BAR_FROM,
+                        theme::RATE_BAR_TO,
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(4.))
+                            .mt(px(17.))
+                            .children(games.iter().filter_map(|g| {
+                                let p = g.player(&profile.puuid)?;
+                                let result = div().size(px(6.)).rounded_full().bg(if p.win {
+                                    theme::ONLINE
+                                } else {
+                                    theme::RED
+                                });
+                                Some(marked_portrait(
+                                    p.champion_id,
+                                    px(23.),
+                                    px(10.),
+                                    result,
+                                    state,
+                                ))
+                            })),
+                    ),
+            )
+            .children(list)
+            .child(toggle),
+    )
+}
+
+/// Arena God Challenge: how many champions the player has a first place
+/// with, and which. `None` when the League client did not report it.
+pub fn arena_god(profile: &ProfileView, state: &AppState) -> Option<Div> {
+    let god = profile.arena_god.as_ref()?;
+    let check = || {
+        div()
+            .size(px(10.))
+            .rounded_full()
+            .bg(theme::ONLINE)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(icons::CHECK, px(7.), theme::SURFACE))
+    };
     Some(
         left_card().child(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
-                .p(px(20.))
-                .child(card_title(format!("ARAM Mayhem (Recent {})", games.len())))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .text_size(theme::META)
-                                .font_weight(theme::SEMIBOLD)
-                                .text_color(win_rate_color(wr))
-                                .child(format!("{:.1}% WR", wr * 100.)),
-                        )
-                        .child(small(
-                            format!("{}W - {}L", t.wins, t.losses),
-                            theme::TEXT_HINT,
-                        )),
-                )
-                .child(progress_bar(wr as f32, theme::WIN, px(4.)))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(4.))
-                        .mt(px(6.))
-                        .children(games.iter().filter_map(|g| {
-                            let p = g.player(&profile.puuid)?;
-                            let name = state.champion_name(p.champion_id).unwrap_or("");
-                            Some(
-                                div()
-                                    .rounded(px(4.))
-                                    .border_b_2()
-                                    .border_color(if p.win { theme::WIN } else { theme::LOSS })
-                                    .child(champion_icon(
-                                        state.champion_image(p.champion_id),
-                                        name,
-                                        px(23.),
-                                    )),
-                            )
-                        })),
-                ),
+                .px(px(20.))
+                .pt(px(20.))
+                .pb(px(12.))
+                .child(card_title(format!(
+                    "Arena God Challenge ({}/{})",
+                    god.done, god.goal
+                )))
+                .child(gradient_bar(
+                    god.done as f32 / god.goal.max(1) as f32,
+                    theme::CHALLENGE_BAR_FROM,
+                    theme::CHALLENGE_BAR_TO,
+                ))
+                .when(!god.champions.is_empty(), |d| {
+                    d.child(
+                        div().flex().flex_wrap().gap(px(4.)).mt(px(17.)).children(
+                            god.champions
+                                .iter()
+                                .map(|&id| marked_portrait(id, px(30.), px(16.), check(), state)),
+                        ),
+                    )
+                }),
         ),
     )
 }

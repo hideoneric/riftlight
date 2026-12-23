@@ -32,10 +32,11 @@ use gpui::{
     linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::{BuildFilter, DamageShare, Queue, RankFilter};
+use rl_engine::builds::blitz_grade;
 use rl_engine::content::AugmentMode;
 use rl_engine::profile::queue;
 use rl_engine::settings::BuildSource;
-use rl_engine::stats::{Role, Skill};
+use rl_engine::stats::Role;
 use rl_engine::{
     ArenaBuild, AugmentTier, ChampionPart, LiveMode, LiveRoster, PartKey, PartRequest,
     RosterPlayer, SourcedBuild, TieredItem,
@@ -50,11 +51,12 @@ use crate::sized_image::sized_img;
 use crate::state::{AppState, PartState};
 use crate::theme;
 use crate::views::build_widget::{
-    BuildExtras, build_list_row, item_groups, key_color, rune_page, skill_order_with,
+    AbilityIcons, BuildExtras, build_list_row, item_groups, rune_page, skill_grid, skill_order_with,
 };
 use crate::views::champ_select::{open_champion_on_click, player_name};
 use crate::views::match_detail::MatchDetailPage;
 use crate::views::match_detail::hero::{augment_icon, augments_of};
+use crate::views::stats_common::tier_shield_on_icon;
 
 /// Card size on Summoner's Rift and ARAM.
 const CARD_W: Pixels = px(208.);
@@ -71,8 +73,10 @@ const ROW_GAP: Pixels = px(16.);
 const DAMAGE_BAR_H: Pixels = px(29.);
 /// Height of the damage bars on a card.
 const CARD_BAR_H: Pixels = px(23.);
-/// Width of the true damage box.
-const TRUE_BOX_W: Pixels = px(38.);
+/// Narrowest box of a team damage bar. It stays empty under this share,
+/// where the percent does not fit.
+const TEAM_BOX_MIN: Pixels = px(17.);
+const TEAM_LABEL_FROM: f64 = 0.055;
 /// Champion portrait on a card.
 const PORTRAIT: Pixels = px(40.);
 /// Top mastery champion icons.
@@ -87,6 +91,9 @@ const LIST_BG: Rgba = theme::hex(0x1A1D24);
 /// unranked players.
 const CARD_RING: Rgba = theme::SHADE10;
 const CARD_BG: Rgba = theme::SHADE8;
+/// Radius of a card, and of what is inside its 2px border.
+const CARD_RADIUS: Pixels = super::champ_select::CARD_RADIUS;
+const CARD_INNER_RADIUS: Pixels = px(14.);
 /// Fill of the "No damage data" bar.
 const TRUE_FILL: Rgba = theme::SHADE6;
 
@@ -370,8 +377,8 @@ const CARD_TRUE: BarColors = BarColors {
 
 /// Damage bars: "57% AD" and "35% AP" sized by share and the true damage
 /// box. Team bars (`card == false`) put AD first and add the "AD"/"AP"
-/// suffix. Card bars put AP first, like the reference, and leave out a
-/// share under 2%.
+/// suffix. Card bars put AP first, like the reference, and leave out an
+/// AD or AP share under 2%.
 fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: bool) -> Div {
     let Some(split) = split else {
         return div()
@@ -388,10 +395,11 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
     let pct = |v: f64| format!("{:.0}%", (v * 100.0).round());
     let shown = |v: f64| !card || v >= 0.02;
     // Flex grow factors that sum to 1 split all the free space.
-    let total = [split.physical, split.magic]
+    let total = ([split.physical, split.magic]
         .into_iter()
         .filter(|&v| shown(v))
         .sum::<f64>()
+        + split.true_damage)
         .max(f64::EPSILON);
     let fill = |d: Div, colors: BarColors| {
         d.bg(linear_gradient(
@@ -407,16 +415,19 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
             div()
                 .flex_grow()
                 .flex_basis(px(0.))
-                .min_w(if card { px(26.) } else { px(28.) })
+                // Card boxes have no fixed minimum: they never get narrower
+                // than their text, so the percent is always complete.
+                .when(!card, |d| d.min_w(TEAM_BOX_MIN))
                 .h_full()
                 .flex()
                 .items_center()
-                .px(if card { px(5.) } else { px(8.) })
-                .rounded(theme::RADIUS_SMALL)
+                .px(if card { px(5.) } else { px(7.) })
+                .rounded(if card { px(5.) } else { px(8.) })
                 .text_size(text)
                 .font_weight(theme::BOLD)
                 .text_color(color)
-                .child(label),
+                .whitespace_nowrap()
+                .when(card || share >= TEAM_LABEL_FROM, |d| d.child(label)),
             colors,
         );
         d.style().flex_grow = Some((share / total).max(0.02) as f32);
@@ -440,40 +451,18 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
         )
     });
     let (first, second) = if card { (ap, ad) } else { (ad, ap) };
-    let true_box = fill(
-        div()
-            .flex_none()
-            .h_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(theme::RADIUS_SMALL)
-            .text_size(text)
-            .font_weight(theme::BOLD)
-            .text_color(theme::TRUE_DMG)
-            .child(pct(split.true_damage)),
+    let true_box = bar(
+        split.true_damage,
         if card { CARD_TRUE } else { TEAM_TRUE },
-    )
-    .map(|d| {
-        if card {
-            d.w(px(26.))
-        } else {
-            d.min_w(TRUE_BOX_W).px(px(6.))
-        }
-    });
+        theme::TRUE_DMG,
+        pct(split.true_damage),
+    );
     div()
         .flex()
         .h(height)
         .gap(px(4.))
-        .child(
-            div()
-                .flex()
-                .flex_1()
-                .h_full()
-                .gap(px(4.))
-                .children(first)
-                .children(second),
-        )
+        .children(first)
+        .children(second)
         .child(true_box)
 }
 
@@ -486,8 +475,10 @@ fn team_damage(label: &'static str, split: Option<DamageShare>) -> Div {
         .gap(px(1.))
         .child(
             div()
+                .px(px(4.))
                 .text_size(theme::META)
                 .line_height(px(15.))
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::SHADE4)
                 .child(label),
         )
@@ -502,7 +493,9 @@ fn lobby_damage(roster: &LiveRoster) -> Div {
         .gap(px(3.))
         .child(
             div()
+                .px(px(4.))
                 .text_size(theme::META)
+                .font_weight(theme::MEDIUM)
                 .text_color(theme::SHADE4)
                 .child("Lobby Damage"),
         )
@@ -596,6 +589,7 @@ fn player_card(
     let compact = w < px(180.);
     let portrait_size = if compact { px(32.) } else { PORTRAIT };
     let classic = roster.mode != LiveMode::Aram;
+    let is_me = roster.me().is_some_and(|me| std::ptr::eq(me, p));
     let champion_name = state
         .champion_name(p.champion_id)
         .unwrap_or("Unknown")
@@ -605,7 +599,7 @@ fn player_card(
     let background = div()
         .absolute()
         .inset_0()
-        .rounded(theme::RADIUS_CARD)
+        .rounded(CARD_INNER_RADIUS)
         .overflow_hidden()
         .bg(CARD_BG)
         .when_some(art, |d, path| {
@@ -614,15 +608,22 @@ fn player_card(
                     .absolute()
                     .inset_0()
                     .size_full()
+                    .rounded(CARD_INNER_RADIUS)
                     .object_fit(ObjectFit::Cover)
                     .opacity(0.22),
             )
         })
-        .child(div().absolute().inset_0().bg(linear_gradient(
-            180.,
-            linear_color_stop(theme::alpha(CARD_BG, 0.2), 0.0),
-            linear_color_stop(CARD_BG, 0.78),
-        )));
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(CARD_INNER_RADIUS)
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(theme::alpha(CARD_BG, 0.2), 0.0),
+                    linear_color_stop(CARD_BG, 0.78),
+                )),
+        );
 
     let header = div()
         .flex()
@@ -641,8 +642,8 @@ fn player_card(
                     .child(rank.map(|r| roman(&r.division)).unwrap_or_default()),
             )
             .child(
-                tabular(div())
-                    .text_size(if compact { theme::MICRO } else { theme::META })
+                div()
+                    .text_size(if compact { theme::MICRO } else { px(11.) })
                     .font_weight(theme::SEMIBOLD)
                     .text_color(colors.text)
                     .child(rank.map_or(String::new(), |r| format!("{}W - {}L", r.wins, r.losses))),
@@ -663,10 +664,16 @@ fn player_card(
                 .then(|| format!("{}#{}", p.game_name, p.tag_line))
                 .as_deref(),
             div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
                 .text_size(if compact { theme::META } else { px(14.) })
                 .when(!compact, |d| d.line_height(px(19.)))
                 .font_weight(theme::BOLD)
                 .text_color(theme::TEXT)
+                .when(is_me, |d| {
+                    d.child(icon(icons::LOGO, px(12.), theme::PRIMARY))
+                })
                 .child(truncate_chars(
                     &p.game_name,
                     if w > px(180.) { 18 } else { 15 },
@@ -710,57 +717,47 @@ fn player_card(
     let stats = if classic {
         let record = p.record.filter(|r| r.games > 0);
         let wr = record.and_then(|r| r.win_rate());
-        let wr_color = match wr {
-            Some(v) if v >= 0.5 => theme::WIN,
-            Some(_) => theme::LOSS,
-            None => gray,
-        };
+        let wr_color = wr.map_or(gray, theme::win_rate_color);
         // Empty cells are dimmer, and skip tabular figures, which would
         // widen the "--" placeholders.
         let empty = theme::SHADE4;
         let cell = |text: String, color: Rgba, bold: bool| {
             div()
-                .flex_1()
-                .text_size(if compact { px(9.) } else { theme::CAPTION })
-                .line_height(if compact { px(11.) } else { px(16.) })
+                .text_size(if compact { px(9.) } else { px(11.) })
+                .line_height(if compact { px(13.) } else { px(15.) })
                 .font_weight(if bold { theme::BOLD } else { theme::SEMIBOLD })
                 .text_color(if record.is_some() { color } else { empty })
-                .when(record.is_some(), tabular)
                 .child(text)
         };
+        let column = || div().flex().flex_col().items_center();
         let (k, d, a) = record.map_or((0.0, 0.0, 0.0), |r| r.averages());
         div()
             .flex()
             .flex_col()
             .items_center()
-            .gap(if compact { px(2.) } else { px(6.) })
+            .gap(px(8.))
             .child(mastery)
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .w(if compact { px(110.) } else { px(130.) })
+                    .gap(px(12.))
                     .child(
-                        div()
-                            .flex()
-                            .text_center()
+                        column()
                             .child(cell(
                                 wr.map_or("-- WR".into(), |v| format!("{:.0}% WR", v * 100.0)),
                                 wr_color,
                                 wr.is_some(),
                             ))
                             .child(cell(
-                                record.map_or("-- KDA".into(), |r| format!("{:.1} KDA", r.kda())),
+                                record.map_or("-- Games".into(), |r| format!("{} Games", r.games)),
                                 gray,
                                 false,
                             )),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .text_center()
+                        column()
                             .child(cell(
-                                record.map_or("-- Games".into(), |r| format!("{} Games", r.games)),
+                                record.map_or("-- KDA".into(), |r| format!("{:.1} KDA", r.kda())),
                                 gray,
                                 false,
                             ))
@@ -803,6 +800,12 @@ fn player_card(
             .child(rank_crest(tier, px(25.), colors.fill))
     });
 
+    // Arena groups take the color of their size, others turquoise.
+    let party_color = match (roster.mode, p.party_size) {
+        (LiveMode::Arena, 2) => theme::STAT_PURPLE,
+        (LiveMode::Arena, _) => theme::BLUE,
+        _ => theme::WIN,
+    };
     let party = party_label(p.party_size).map(|label| {
         div()
             .absolute()
@@ -810,17 +813,17 @@ fn player_card(
             .left(px(8.))
             .flex()
             .items_center()
-            .gap(px(3.))
-            .px(px(4.))
-            .h(px(16.))
-            .rounded(px(4.))
-            .bg(theme::alpha(theme::WIN, 0.12))
-            .child(div().size(px(6.)).rounded_full().bg(theme::WIN))
+            .gap(px(4.))
+            .h(px(12.))
+            // One dot per player, side by side like links of a chain.
+            .child(div().flex().children(
+                (0..p.party_size).map(|_| div().size(px(7.)).rounded_full().bg(party_color)),
+            ))
             .child(
                 div()
                     .text_size(theme::MICRO)
                     .font_weight(theme::BOLD)
-                    .text_color(theme::WIN)
+                    .text_color(party_color)
                     .child(label),
             )
     });
@@ -843,7 +846,7 @@ fn player_card(
         .flex_none()
         .w(w)
         .h(h)
-        .rounded(theme::RADIUS_CARD)
+        .rounded(CARD_RADIUS)
         .border_2()
         .border_color(border)
         .child(background)
@@ -851,7 +854,7 @@ fn player_card(
             div()
                 .absolute()
                 .inset_0()
-                .rounded(px(8.))
+                .rounded(CARD_INNER_RADIUS)
                 .border_2()
                 .border_color(CARD_RING),
         )
@@ -866,7 +869,7 @@ fn player_card(
                 .child(portrait)
                 .child(
                     div()
-                        .mt(if compact { px(22.) } else { px(44.) })
+                        .mt(if compact { px(54.) } else { px(44.) })
                         .child(stats),
                 ),
         )
@@ -893,8 +896,10 @@ impl LiveGamePage {
             .h(theme::CONTROL_HEIGHT)
             .px(theme::SPACE_3)
             .rounded(theme::RADIUS_SMALL)
-            .bg(theme::SHADE5)
-            .text_size(theme::BODY)
+            .bg(theme::MENU_HOVER)
+            .border_1()
+            .border_color(theme::SHADE4)
+            .text_size(px(14.))
             .font_weight(theme::SEMIBOLD)
             .text_color(theme::TEXT)
             .child(icon(icons::BUILDS, px(16.), theme::TEXT))
@@ -912,14 +917,17 @@ impl LiveGamePage {
     ) -> Stateful<Div> {
         let open = self.menu == Some(which);
         let trigger = dropdown_button(("live-dd", which as usize), leading, label)
-            .w(width)
+            .min_w(width)
+            .whitespace_nowrap()
+            .rounded(px(8.))
+            .border_color(theme::mix(theme::SHADE6, theme::SHADE5, 0.8))
             .on_click(cx.listener(move |this, _, _, cx| this.set_menu(Some(which), cx)));
         let menu = div()
             .id(("live-dd-menu", which as usize))
             .occlude()
             .flex()
             .flex_col()
-            .w(width)
+            .min_w(width)
             .max_h(px(320.))
             .overflow_y_scroll()
             .p(theme::SPACE_1)
@@ -942,7 +950,7 @@ impl LiveGamePage {
                             .rounded(px(4.))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::SHADE5))
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::TEXT)
                             .children(lead)
                             .child(text)
@@ -1031,6 +1039,12 @@ impl LiveGamePage {
             .flex()
             .items_center()
             .gap(theme::SPACE_2)
+            .child(super::champ_select::focus_toggle(
+                &self.state,
+                state.settings.champ_select.focus_window,
+                "live-focus",
+                "Focus Riftlight",
+            ))
             .child(self.dropdown(Menu::Champion, lead, label, px(124.), champions, cx));
         if roster.mode != LiveMode::Classic {
             return row;
@@ -1086,7 +1100,7 @@ impl LiveGamePage {
             row = row
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child("vs"),
@@ -1194,8 +1208,9 @@ impl LiveGamePage {
                     div()
                         .flex()
                         .justify_end()
-                        .text_size(theme::CAPTION)
+                        .text_size(theme::META)
                         .line_height(px(14.))
+                        .font_weight(theme::SEMIBOLD)
                         .text_color(theme::SHADE4)
                         .child(format!("Patch: {}", crate::format::display_patch(&patch)))
                 });
@@ -1216,13 +1231,14 @@ impl LiveGamePage {
                         };
                         build_list_row(
                             ("live-build-row", i),
+                            None,
                             name,
                             &v.build,
+                            v.options.as_ref().and_then(|o| o.win_rate_change),
                             false,
                             i == selected,
                             state,
                         )
-                        .pl(px(17.))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.variant = i;
                             cx.notify();
@@ -1241,9 +1257,10 @@ impl LiveGamePage {
                         label.trim_end_matches('+'),
                     )
                 });
-                // Three 84px pills in a dark tray, like the reference.
+                // Three equal pills across a dark tray, like the reference.
                 let sort = div()
                     .flex()
+                    .flex_1()
                     .p(px(4.))
                     .rounded(theme::RADIUS_SMALL)
                     .bg(theme::SHADE8)
@@ -1251,7 +1268,7 @@ impl LiveGamePage {
                         let active = i == self.sort;
                         div()
                             .id(("live-sort", i))
-                            .w(px(84.))
+                            .flex_1()
                             .h(px(32.))
                             .flex()
                             .items_center()
@@ -1321,6 +1338,7 @@ impl LiveGamePage {
                             "live-runes",
                             &build.runes,
                             extras.rune_stats.as_ref(),
+                            false,
                             state,
                         ))
                     })
@@ -1364,7 +1382,7 @@ impl LiveGamePage {
         panel()
             .relative()
             .overflow_hidden()
-            .children(art.map(splash_art))
+            .children(art.map(|path| splash_art(path, 0.14)))
             .child(header)
             .child(body)
     }
@@ -1387,7 +1405,12 @@ impl LiveGamePage {
                  Settings to see them.",
             ),
             None => empty_state("Blitz.gg has no Arena items for this champion right now."),
-            Some(build) => arena_items(build, &roster.augments, state),
+            Some(build) => arena_items(
+                build,
+                &roster.augments,
+                champion.and_then(|c| state.ability_icons(c)).as_ref(),
+                state,
+            ),
         };
         panel().child(header).child(body)
     }
@@ -1401,10 +1424,25 @@ fn panel() -> Div {
         .border_color(theme::STATS_BORDER)
 }
 
-/// The champion's splash art in the panel's top right corner, faded into
-/// the panel to the left and bottom, like the reference.
-fn splash_art(path: std::path::PathBuf) -> Div {
+/// A champion's splash art in the top right corner of a [`theme::SURFACE`]
+/// card, faded into the card to the left and bottom, like the reference.
+pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
+    splash_art_faded(path, opacity, (0., 0.45), (0.5, 1.))
+}
+
+/// [`splash_art`] with its own fades, as parts of its width and height:
+/// `left` is where the art starts to show and where it is in full, `bottom`
+/// where it starts to fade and where it is gone.
+pub(crate) fn splash_art_faded(
+    path: std::path::PathBuf,
+    opacity: f32,
+    left: (f32, f32),
+    bottom: (f32, f32),
+) -> Div {
     let clear = theme::alpha(theme::SHADE8, 0.);
+    // Clipping is square, so every layer follows the card's corners itself.
+    let radius = theme::RADIUS_CARD - px(1.);
+    let layer = || div().absolute().inset_0().rounded(radius);
     div()
         .absolute()
         .top_0()
@@ -1416,26 +1454,27 @@ fn splash_art(path: std::path::PathBuf) -> Div {
                 .absolute()
                 .inset_0()
                 .size_full()
+                .rounded(radius)
                 .object_fit(ObjectFit::Cover)
-                .opacity(0.14),
+                .opacity(opacity),
         )
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             90.,
-            linear_color_stop(theme::SHADE8, 0.),
-            linear_color_stop(clear, 0.45),
+            linear_color_stop(theme::SHADE8, left.0),
+            linear_color_stop(clear, left.1),
         )))
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             180.,
-            linear_color_stop(clear, 0.5),
-            linear_color_stop(theme::SHADE8, 1.),
+            linear_color_stop(clear, bottom.0),
+            linear_color_stop(theme::SHADE8, bottom.1),
         )))
 }
 
 fn section_title(text: &'static str) -> Div {
     div()
-        .text_size(theme::SECTION)
+        .text_size(px(13.))
         .font_weight(theme::SEMIBOLD)
-        .text_color(theme::TEXT_LABEL)
+        .text_color(theme::SHADE4)
         .child(text)
 }
 
@@ -1462,22 +1501,22 @@ fn tier_fill(tier: u8) -> Rgba {
 }
 
 /// Arena item tile and the column pitch of the item grid.
-const ARENA_ITEM: Pixels = px(52.);
-const ARENA_ITEM_GAP: Pixels = px(21.);
+const ARENA_ITEM: Pixels = px(54.);
+const ARENA_ITEM_GAP: Pixels = px(19.);
 
-/// A 52px framed item with its tier badge on the bottom edge and the pick
+/// A 54px framed item with its tier badge on the bottom edge and the pick
 /// rate under it.
 fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> {
     tier_tile(
         id,
-        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(8.)).into_any_element(),
+        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(10.)).into_any_element(),
         item.tier,
         item.pick_rate,
     )
 }
 
 /// An item or augment `image` framed in its tier color, with the tier
-/// badge on the bottom edge and the pick rate under it.
+/// shield over the bottom edge and the pick rate under it.
 fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful<Div> {
     let fill = tier_fill(tier);
     let label = |text: String| {
@@ -1498,33 +1537,26 @@ fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful
             div()
                 .relative()
                 .size(ARENA_ITEM)
-                .p(px(2.))
-                .rounded(px(5.))
-                .border_2()
-                .border_color(theme::mix(theme::SHADE8, fill, 0.45))
-                .child(image)
+                // gpui paints a border after the children, so the frame is
+                // its own element and the shield comes after it.
+                .child(
+                    div()
+                        .size_full()
+                        .p(px(3.))
+                        .rounded(px(5.))
+                        .border_2()
+                        .border_color(theme::mix(theme::SHADE8, fill, 0.6))
+                        .child(image),
+                )
                 .child(
                     div()
                         .absolute()
-                        .bottom(px(-9.))
+                        .bottom(px(-6.))
                         .left_0()
                         .right_0()
                         .flex()
                         .justify_center()
-                        .child(
-                            div()
-                                .size(px(16.))
-                                .line_height(px(16.))
-                                .rounded(px(3.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(fill)
-                                .text_size(theme::CAPTION)
-                                .font_weight(theme::BOLD)
-                                .text_color(theme::SHADE10)
-                                .child(tier_letter(tier)),
-                        ),
+                        .child(tier_shield_on_icon(blitz_grade(Some(tier)), 15.)),
                 ),
         )
         .child(label(format!("{:.1}%", pick_rate * 100.0)).mt(px(12.)))
@@ -1561,7 +1593,12 @@ fn arena_title(title: &'static str) -> Div {
         .child(div().flex_1().h(px(1.)).bg(theme::STATS_BORDER))
 }
 
-fn arena_items(build: &ArenaBuild, augments: &[AugmentTier], state: &AppState) -> Div {
+fn arena_items(
+    build: &ArenaBuild,
+    augments: &[AugmentTier],
+    ability_icons: Option<&AbilityIcons>,
+    state: &AppState,
+) -> Div {
     let column = |title: &'static str, content: Div| {
         div()
             .flex()
@@ -1572,8 +1609,8 @@ fn arena_items(build: &ArenaBuild, augments: &[AugmentTier], state: &AppState) -
             .child(arena_title(title))
             .child(content)
     };
-    let skill_grid = (!build.skill_order.is_empty())
-        .then(|| column("Skill Order", arena_skill_grid(&build.skill_order)));
+    let skills = (!build.skill_order.is_empty())
+        .then(|| column("Skill Order", skill_grid(&build.skill_order, ability_icons)));
     div()
         .flex()
         .flex_col()
@@ -1593,7 +1630,7 @@ fn arena_items(build: &ArenaBuild, augments: &[AugmentTier], state: &AppState) -
                     "Starting & Boots",
                     item_grid(200, &build.starting, state),
                 ))
-                .child(skill_grid.unwrap_or_else(|| div().flex_1())),
+                .child(skills.unwrap_or_else(|| div().flex_1())),
         )
         .when(!augments.is_empty(), |d| {
             d.child(column("Augments", augment_grid(augments, state)))
@@ -1619,65 +1656,13 @@ fn augment_grid(augments: &[AugmentTier], state: &AppState) -> Div {
                 .map(|(i, (a, info))| {
                     tier_tile(
                         300 + i,
-                        augment_icon(&info, ARENA_ITEM - px(8.)).into_any_element(),
+                        augment_icon(&info, ARENA_ITEM - px(10.)).into_any_element(),
                         a.tier,
                         a.pick_rate,
                     )
                     .tooltip(tooltip(info.name))
                 }),
         )
-}
-
-/// Q W E R rows of 20px cells with the key in the level it is taken, like
-/// the Arena reference.
-fn arena_skill_grid(order: &[Skill]) -> Div {
-    let levels = order.len().min(18);
-    let cell = px(20.);
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(2.))
-        .child(
-            div()
-                .flex()
-                .gap(px(2.))
-                .child(div().w(cell))
-                .children((1..=levels).map(|l| {
-                    div()
-                        .w(cell)
-                        .text_center()
-                        .text_size(theme::CAPTION)
-                        .text_color(theme::TEXT_SECONDARY)
-                        .child(l.to_string())
-                })),
-        )
-        .children([Skill::Q, Skill::W, Skill::E, Skill::R].map(|skill| {
-            div()
-                .flex()
-                .gap(px(2.))
-                .child(
-                    div()
-                        .w(cell)
-                        .text_size(theme::CAPTION)
-                        .font_weight(theme::BOLD)
-                        .text_color(key_color(skill))
-                        .child(skill.as_char().to_string()),
-                )
-                .children(order[..levels].iter().map(|&taken| {
-                    div()
-                        .w(cell)
-                        .h(cell)
-                        .rounded(px(2.))
-                        .bg(theme::RAISED)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(theme::CAPTION)
-                        .font_weight(theme::BOLD)
-                        .text_color(key_color(skill))
-                        .when(taken == skill, |d| d.child(skill.as_char().to_string()))
-                }))
-        }))
 }
 
 #[cfg(test)]

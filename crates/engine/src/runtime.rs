@@ -60,7 +60,7 @@ use crate::planner::{
     resolve_role, validate_rune_page, visible_puuids,
 };
 use crate::profile::{
-    Benchmark, BenchmarkKey, LookupErrors, MatchDetailView, MatchTimeline, MatchView,
+    ArenaGod, Benchmark, BenchmarkKey, LookupErrors, MatchDetailView, MatchTimeline, MatchView,
     ProfileSource, ProfileView, QueueRank, match_from_lcu, match_from_v5,
 };
 use crate::settings::{BuildSource, Settings};
@@ -1161,6 +1161,7 @@ async fn lookup_summoner(
         ranks: QueueRank::from_entries(&league_entries),
         matches,
         lp_history: Vec::new(),
+        arena_god: None,
         lookup_errors,
         source: ProfileSource::RiotApi,
     })
@@ -1356,6 +1357,8 @@ enum Internal {
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
     OwnGames(std::result::Result<Vec<MatchView>, String>),
+    /// The logged-in player's Arena challenge.
+    ArenaGod(Option<ArenaGod>),
     /// The wait before the next history load for `awaited_game` is over.
     RetryHistory,
     LookedUp {
@@ -1445,6 +1448,8 @@ struct Actor {
     own_ranks: Vec<QueueRank>,
     /// The logged-in summoner's recent games, once loaded.
     own_games: Option<Vec<MatchView>>,
+    /// The logged-in summoner's Arena challenge, once loaded.
+    arena_god: Option<ArenaGod>,
     /// The game that just ended and the history loads left until it is
     /// listed, so the after-game page can switch to its match details.
     awaited_game: Option<(u64, u32)>,
@@ -1524,6 +1529,7 @@ impl Actor {
             lp_history: LpHistory::default(),
             own_ranks: Vec::new(),
             own_games: None,
+            arena_god: None,
             awaited_game: None,
             history_retry: None,
             poll_mode,
@@ -1907,6 +1913,7 @@ impl Actor {
                 self.lcu = None;
                 self.summoner = None;
                 self.own_games = None;
+                self.arena_god = None;
                 self.own_ranks.clear();
                 self.on_champ_select(None);
                 if let Some(task) = self.accept_task.take() {
@@ -2098,9 +2105,19 @@ impl Actor {
             return;
         };
         let tx = self.internal.clone();
+        let challenges = (client.clone(), tx.clone());
         self.spawn(async move {
             let games = load_own_games(client).await;
             Self::send_internal(&tx, Internal::OwnGames(games));
+        });
+        self.spawn(async move {
+            let (client, tx) = challenges;
+            match client.challenges().await {
+                Ok(all) => {
+                    Self::send_internal(&tx, Internal::ArenaGod(ArenaGod::from_lcu(&all)));
+                }
+                Err(e) => tracing::debug!(error = %e, "could not load the challenges"),
+            }
         });
     }
 
@@ -2156,6 +2173,7 @@ impl Actor {
             ranks: self.own_ranks.clone(),
             matches,
             lp_history,
+            arena_god: self.arena_god.clone(),
             lookup_errors: LookupErrors::default(),
             source: ProfileSource::Client,
         })));
@@ -3240,6 +3258,12 @@ impl Actor {
                 self.own_games = Some(games);
                 self.emit_profile();
                 self.await_listed_game();
+            }
+            Internal::ArenaGod(arena_god) => {
+                if self.arena_god != arena_god {
+                    self.arena_god = arena_god;
+                    self.emit_profile();
+                }
             }
             Internal::OwnGames(Err(e)) => {
                 self.events.send(EngineEvent::warning(e));

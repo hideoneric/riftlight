@@ -4,21 +4,21 @@
 //! A row is 47px: champion with level, spells and runes, name, the
 //! performance rank pill, the solo queue rank, items (augments in modes
 //! that have them), KDA, CS and kill participation, and damage to
-//! champions with a bar scaled to the game's highest damage.
+//! champions with a bar scaled to the game's highest damage. Modes with
+//! augments leave out spells and runes, and Arena the pill too.
 
 use gpui::{Div, Entity, Rgba, div, prelude::*, px};
 use rl_engine::profile::{MatchDetailView, MatchView, PlayerStats};
 
 use crate::assets::icons;
 use crate::components::{
-    Objective, avatar, champion_icon, icon, item_icon, objective_icon, rank_emblem, rune_icon,
-    tabular, tooltip, truncate_chars,
+    Objective, avatar, champion_icon, icon, item_icon, objective_icon, outlined_text, rank_emblem,
+    rune_icon, tabular, tooltip, truncate_chars,
 };
 use crate::format::format_count;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::match_detail::rank_labels;
-use crate::views::match_row::kda_color;
 use crate::views::profile::cards::title_case;
 
 /// Riot's Arena subteam names by subteam id.
@@ -40,7 +40,7 @@ pub fn subteam_name(id: i64) -> &'static str {
 fn placement_color(place: i64) -> Rgba {
     match place {
         1 => theme::RED,
-        2 => theme::AP,
+        2 => theme::ARENA_SECOND,
         3 => theme::TURQ,
         4 => theme::YELLOW,
         _ => theme::TEXT_LABEL,
@@ -97,7 +97,6 @@ pub fn bans(game: &MatchView, state: &AppState) -> Div {
                     .size(px(24.))
                     .rounded(px(4.))
                     .overflow_hidden()
-                    .opacity(0.85)
                     .child(champion_icon(state.champion_image(id), name, px(24.)))
             }))
     };
@@ -121,8 +120,8 @@ pub fn bans(game: &MatchView, state: &AppState) -> Div {
 const W_CHAMP: f32 = 86.;
 const W_NAME: f32 = 136.;
 const W_PILL: f32 = 70.;
-const W_RANK: f32 = 64.;
-const W_KDA: f32 = 104.;
+const W_RANK: f32 = 82.;
+const W_KDA: f32 = 188.;
 const W_CS: f32 = 90.;
 const W_DMG: f32 = 120.;
 
@@ -270,12 +269,16 @@ impl Rows<'_> {
                         )),
                 )
         });
+        let kda = format!("{k} / {d} / {a}");
         let header = div()
+            .relative()
             .h(px(35.))
             .flex()
             .items_center()
             .px(px(16.))
-            .bg(theme::SHADE8)
+            .bg(theme::STATS_CARD)
+            // gpui does not clip children to the panel's round corners.
+            .rounded_t(px(15.))
             .border_b_1()
             .border_color(theme::SHADE6)
             .text_size(theme::META)
@@ -287,12 +290,20 @@ impl Rows<'_> {
                     .text_color(color)
                     .child(title),
             )
-            .child(tabular(div()).w(px(150.)).child(format!("{k} / {d} / {a}")))
-            .child(div().flex_1().children(objectives))
+            .map(|d| {
+                if arena {
+                    // In the middle of the row; Arena has no objectives.
+                    d.child(tabular(div()).flex_1().flex().justify_center().child(kda))
+                        .child(div().w(px(W_CHAMP + W_NAME + 20. - W_DMG)))
+                } else {
+                    d.child(tabular(div()).w(px(150.)).child(kda))
+                        .child(div().flex_1().children(objectives))
+                }
+            })
             .when(!arena, |d| {
                 d.child(
                     div()
-                        .w(px(W_KDA + W_CS))
+                        .w(px(194.))
                         .flex()
                         .items_center()
                         .justify_end()
@@ -308,27 +319,24 @@ impl Rows<'_> {
                     .justify_end()
                     .child(format!("{} DMG", format_count(damage))),
             );
-        div()
-            .flex()
-            .flex_col()
-            .rounded(theme::RADIUS_SMALL)
-            .border_1()
-            .border_color(theme::SHADE6)
-            .overflow_hidden()
-            .child(header)
-            .children(
-                players
-                    .iter()
-                    .enumerate()
-                    .map(|(row, (i, p))| self.row(*i, p, color, row > 0)),
-            )
+        super::inner_panel().child(header).children(
+            players
+                .iter()
+                .enumerate()
+                .map(|(row, (i, p))| self.row(*i, p, color, row > 0)),
+        )
     }
 
     fn row(&self, index: usize, p: &PlayerStats, color: Rgba, border: bool) -> impl IntoElement {
         let state = self.state;
         let me = !self.puuid.is_empty() && p.puuid == self.puuid;
         let label = self.labels.get(index).cloned().unwrap_or_default();
-        let mvp = label == "MVP";
+        let (pill, pill_text) = match label.as_str() {
+            "MVP" => (theme::PLACE_MVP, theme::MVP),
+            "2nd" => (theme::PLACE_SECOND, theme::BADGE_SILVER),
+            "3rd" => (theme::PLACE_THIRD, theme::BADGE_BRONZE),
+            _ => (theme::PLACE_REST, theme::TEXT_HINT),
+        };
         let champion = state.champion_name(p.champion_id).unwrap_or("");
         let portrait = div()
             .relative()
@@ -347,17 +355,12 @@ impl Rows<'_> {
                     )),
             )
             .child(
-                tabular(div())
-                    .absolute()
-                    .bottom(px(-3.))
-                    .right(px(-4.))
-                    .px(px(3.))
-                    .rounded(px(4.))
-                    .bg(theme::SHADE9)
-                    .text_size(theme::MICRO)
-                    .font_weight(theme::SEMIBOLD)
-                    .text_color(theme::TEXT)
-                    .child(p.champion_level.to_string()),
+                div().absolute().bottom(px(-2.)).right_0().child(
+                    outlined_text(p.champion_level.to_string())
+                        .text_size(theme::CAPTION)
+                        .line_height(px(14.))
+                        .font_weight(theme::BOLD),
+                ),
             );
         let small = |path, round: bool| {
             if round {
@@ -392,7 +395,7 @@ impl Rows<'_> {
             );
         let rank = self.view.and_then(|v| v.ranks.get(&p.puuid));
         let rank_cell = div()
-            .w(px(W_RANK))
+            .w(px(if self.augments { 57. } else { W_RANK }))
             .flex()
             .flex_col()
             .items_center()
@@ -413,49 +416,34 @@ impl Rows<'_> {
                     .into_any_element(),
                 None => d.child("-").into_any_element(),
             });
+        // The role quest's slot exists on Summoner's Rift only.
+        let quest = (!self.augments && !self.game.is_aram()).then_some(p.quest_item);
         let items =
             div()
                 .flex_1()
+                .pl(px(30.))
                 .flex()
                 .items_center()
                 .gap(px(2.))
-                .children(p.items[..6].iter().map(|&id| {
-                    item_icon((id > 0).then(|| state.item_image(id)).flatten(), px(22.))
-                }))
-                .child(div().w(px(8.)))
-                .child(item_icon(
-                    (p.items[6] > 0)
-                        .then(|| state.item_image(p.items[6]))
-                        .flatten(),
-                    px(22.),
-                ))
+                .children(
+                    p.items.iter().copied().chain(quest).map(|id| {
+                        item_icon((id > 0).then(|| state.item_image(id)).flatten(), px(24.))
+                    }),
+                )
                 .when(self.augments, |d| {
-                    // Two rows of three, as in the reference.
                     let list = super::hero::augments(self.game, &p.augments, state);
-                    let icon_at = |j: usize| {
-                        list.get(j).map(|a| {
-                            super::hero::augment_icon(a, px(20.))
-                                .id(("augment", index * 10 + j))
-                                .tooltip(tooltip(a.name.clone()))
-                        })
-                    };
-                    d.child(div().w(px(14.))).child(
+                    d.child(
                         div()
+                            .ml(px(44.))
+                            .w(px(4. * 26.))
                             .flex()
-                            .flex_col()
+                            .flex_wrap()
                             .gap(px(2.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(2.))
-                                    .children((0..3).filter_map(icon_at)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap(px(2.))
-                                    .children((3..6).filter_map(icon_at)),
-                            ),
+                            .children(list.iter().enumerate().map(|(j, a)| {
+                                super::hero::augment_icon(a, px(24.))
+                                    .id(("augment", index * 10 + j))
+                                    .tooltip(tooltip(a.name.clone()))
+                            })),
                     )
                 });
         let kda = p.kda();
@@ -468,15 +456,24 @@ impl Rows<'_> {
         let entity = self.entity.clone();
         let lookup_id = p.riot_id();
         // Without spells and runes the name moves next to the portrait.
-        let champ_w = if self.augments { 44. } else { W_CHAMP };
+        let champ_w = if self.augments { 39. } else { W_CHAMP };
+        // Without the pill the name gets part of its room.
+        let name_w = W_NAME + if self.game.is_arena() { 28. } else { 0. };
+        let kda_w = if self.augments { 170. } else { W_KDA };
+        let cs_w = if self.augments { 70. } else { W_CS };
         div()
             .id(("score-row", index))
-            .h(px(if self.augments { 60. } else { 47. }))
+            .h(px(match (self.augments, p.augments.len()) {
+                (true, 5..) => 59.,
+                (true, _) => 42.,
+                _ => 47.,
+            }))
             .flex()
             .items_center()
             .px(px(12.))
             .when(border, |d| d.border_t_1().border_color(theme::SHADE6))
-            .when(me, |d| d.bg(theme::alpha(theme::ACCENT, 0.05)))
+            .text_size(theme::META)
+            .line_height(px(16.))
             .child(
                 div()
                     .w(px(champ_w))
@@ -490,8 +487,7 @@ impl Rows<'_> {
             .child(
                 div()
                     .id(("score-name", index))
-                    .w(px(W_CHAMP + W_NAME - champ_w))
-                    .text_size(theme::BODY)
+                    .w(px(name_w))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(if me { theme::YELLOW } else { theme::TEXT })
                     // A lookup needs the full Riot ID.
@@ -507,50 +503,41 @@ impl Rows<'_> {
                     })
                     .child(truncate_chars(&player.game_name, 16)),
             )
-            .child(
-                div().w(px(W_PILL)).child(
-                    div()
-                        .w(px(40.))
-                        .h(px(20.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(4.))
-                        .bg(if mvp {
-                            theme::alpha(theme::ACCENT, 0.3)
-                        } else {
-                            theme::SHADE5
-                        })
-                        .text_size(theme::CAPTION)
-                        .font_weight(theme::SEMIBOLD)
-                        .text_color(if mvp {
-                            theme::ACCENT
-                        } else {
-                            theme::TEXT_LABEL
-                        })
-                        .child(label),
-                ),
-            )
-            .when(!self.game.is_arena(), |d| d.child(rank_cell))
+            .when(!self.game.is_arena(), |d| {
+                d.child(
+                    div().w(px(W_PILL)).child(
+                        div()
+                            .w(px(40.))
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(5.))
+                            .bg(pill)
+                            .font_weight(theme::SEMIBOLD)
+                            .text_color(pill_text)
+                            .child(label),
+                    ),
+                )
+            })
+            .child(rank_cell)
             .child(items)
             .child(
                 div()
-                    .w(px(W_KDA))
+                    .w(px(kda_w))
                     .flex()
                     .flex_col()
                     .items_center()
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} / {} / {}", p.kills, p.deaths, p.assists)),
                     )
                     .child(
                         tabular(div())
-                            .text_size(theme::META)
                             .font_weight(theme::SEMIBOLD)
-                            .text_color(kda_color(kda))
+                            .text_color(theme::kda_color(kda))
                             .child(match kda {
                                 Some(k) => format!("{k:.2} KDA"),
                                 None => "Perfect KDA".to_owned(),
@@ -559,23 +546,17 @@ impl Rows<'_> {
             )
             .child(
                 div()
-                    .w(px(W_CS))
+                    .w(px(cs_w))
                     .flex()
                     .flex_col()
                     .items_center()
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} CS", p.cs())),
                     )
-                    .child(
-                        tabular(div())
-                            .text_size(theme::META)
-                            .text_color(theme::TEXT_LABEL)
-                            .child(kp),
-                    ),
+                    .child(tabular(div()).text_color(theme::TEXT_LABEL).child(kp)),
             )
             .child(
                 div()
@@ -586,7 +567,6 @@ impl Rows<'_> {
                     .gap(px(3.))
                     .child(
                         tabular(div())
-                            .text_size(theme::BODY)
                             .font_weight(theme::BOLD)
                             .text_color(theme::TEXT)
                             .child(format!("{} DMG", format_count(p.damage_to_champions.total))),

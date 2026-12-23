@@ -211,7 +211,8 @@ every caller and this document.
   `match_history(puuid, beg, end)`, `current_match_history(beg, end)`,
   `game(game_id)` (one game with every player),
   `game_timeline(game_id)` (frames and events), `eog_stats_block`,
-  `lobby`, `champion_masteries(summoner_id)`. Champ select actions, each sent only after
+  `lobby`, `champion_masteries(summoner_id)`, `challenges` (the logged-in
+  player's, by challenge id). Champ select actions, each sent only after
   a user click:
   `set_champ_select_action(action_id, champion_id, completed)`,
   `bench_swap(champion_id)`,
@@ -457,6 +458,8 @@ every caller and this document.
   | `overlay.arena_items` | true | Tier boxes under Arena item offers |
   | `overlay.ui_scale_pct` | 100 | Overlay size, 50 to 200 |
   | `overlay.bg_transparency_pct` | 30 | Panel background transparency |
+  | `overlay.hover_transparency_pct` | 0 | Background transparency of the panel under the pointer |
+  | `overlay.hide_controls` | true | Show the benchmark box's lock and gear only under the pointer |
   | `crawler_enabled` | false | Crawl at startup when a key is set |
   | `build_source` | Blitz | `Blitz`, `LocalStats` or `OverridesOnly` |
   | `blitz_base_url` | the default endpoint | Blank means the default |
@@ -467,6 +470,7 @@ every caller and this document.
   | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
   | `onboarding_done` | false | The first-run setup dialog was finished or skipped. A settings file without the key (written before the dialog existed) loads as true, so existing users do not see it |
   | `check_for_updates` | true | Ask GitHub for a newer release at startup (`rl_engine::update`); the title bar's Update button installs it |
+  | `changelog_seen` | empty | Version whose changelog was opened last. The title bar's changelog button is blue until it is the running version |
 
   `ApiKey`'s `Debug` prints `<redacted>`.
 - `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,
@@ -532,7 +536,8 @@ every caller and this document.
   rejects leaves the old page as it was. The page is then selected if it
   was not already.
 - `profile` module: `ProfileView` (ranks, recent `MatchView`s with every
-  player, LP snapshots, source), `MatchView`, `PlayerStats`, `TeamStats`,
+  player, LP snapshots, source, and for the logged-in player `ArenaGod`, the
+  progress in Arena challenge 602002), `MatchView`, `PlayerStats`, `TeamStats`,
   `QueueRank` and `MatchDetailView` (a game with its timeline and the
   players' ranks). The logged-in player's games come from the LCU (match
   history, then `game(id)` per entry), a looked-up player's from match-v5.
@@ -852,15 +857,15 @@ icons. Font: Inter (fall back to the system UI font).
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `shade0` | `#F3F4F6` | Primary text |
+| `shade0` | `#EBECF0` | Primary text |
 | `shade1` | `#AFB1B6` | Secondary text |
-| `shade2` | `#94979E` | Labels, inactive nav items |
+| `shade2` | `#999CA3` | Labels, inactive nav items |
 | `shade3` | `#787C87` | Hints, disabled text |
 | `shade4` | `#53575F` | Strong borders, scrollbars |
 | `shade5` | `#2E3138` | Hover, selected rows, input borders |
 | `shade6` | `#1D1F26` | Raised cards, inputs, table headers |
-| `shade7` | `#16181D` | Cards and panels |
-| `shade8` | `#15181E` | Sidebar background |
+| `shade7` | `#16181D` | Wells inside cards |
+| `shade8` | `#15181E` | Cards, panels, sidebar |
 | `shade9` | `#0E1015` | Window background |
 | `shade10` | `#07090E` | Deepest wells, overlay background |
 | `nav_bar` | `#101318` | Top bar |

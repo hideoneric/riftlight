@@ -58,14 +58,14 @@ const PRISMATIC: [AugmentRow; 8] = [
     (
         "Quiet Genius",
         "eureka_large.png",
-        "Gain <scaleAbilityHaste>Ability Haste</scaleAbilityHaste> equal to <scaleAP>30% Ability Power</scaleAP>.",
+        "Gain <scaleAbilityHaste>Ability Haste</scaleAbilityHaste> equal to <scaleAP>30% %i:scaleAP% Ability Power</scaleAP>.",
         1,
         [134, 61, 103, 99, 4],
     ),
     (
         "Towering Form",
         "goliath_large.png",
-        "Become large, gaining <scaleHealth>35% Health</scaleHealth> and <scaleAP>15% Adaptive Force</scaleAP>.",
+        "Become large, gaining <scaleHealth>35% %i:scaleHealth% Health</scaleHealth> and <scaleAP>15% Adaptive Force</scaleAP>.",
         1,
         [54, 3, 33, 36, 78],
     ),
@@ -159,7 +159,7 @@ const GOLD: [AugmentRow; 8] = [
     (
         "First to Last",
         "frombeginningtoend_large.png",
-        "Gain <scaleAD>12 Attack Damage</scaleAD> and <scaleAP>20 Ability Power</scaleAP> after your first takedown.",
+        "Gain <scaleAD>12 %i:scaleAD% Attack Damage</scaleAD> and <scaleAP>20 Ability Power</scaleAP> after your first takedown.",
         4,
         [84, 7, 38, 245, 91],
     ),
@@ -744,7 +744,8 @@ fn news_body(title: &str) -> Vec<Block> {
             bold("Blitzcrank"),
             text("."),
         ]),
-        Block::Video("demo://video".to_owned()),
+        // One of Riot's own videos, for its thumbnail.
+        Block::Video("https://www.youtube.com/watch?v=aR-KAldshAE".to_owned()),
         heading("What is changing?"),
         para(vec![text(
             "The map gets new brush, a second river crossing and faster minion waves. Items are sorted into fewer, clearer groups.",

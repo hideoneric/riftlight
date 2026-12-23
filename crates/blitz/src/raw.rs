@@ -67,6 +67,18 @@ pub struct RawBuild {
     /// Completed item id -> the orders its components were bought in.
     #[serde(rename = "itemOrders", deserialize_with = "flex::lenient")]
     pub item_orders: HashMap<String, Vec<RawItemOrder>>,
+    #[serde(deserialize_with = "flex::lenient")]
+    pub previous_patch_stats: RawPreviousBuild,
+}
+
+/// The same build on the previous patch.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct RawPreviousBuild {
+    #[serde(deserialize_with = "flex::num")]
+    pub games: f64,
+    #[serde(deserialize_with = "flex::num")]
+    pub win_rate: f64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

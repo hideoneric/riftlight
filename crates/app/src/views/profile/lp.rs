@@ -6,14 +6,18 @@
 
 use gpui::{
     AnchoredPositionMode, AnyElement, Context, Div, MouseButton, anchored, div, point, prelude::*,
-    px,
+    px, relative,
 };
+use rl_engine::ddragon::ImageKind;
 use rl_engine::lp_history::{LpSnapshot, tier_index};
 use rl_engine::profile::ProfileView;
 
 use crate::components::{dropdown_button, empty_state};
+use crate::game_art;
+use crate::state::AppState;
 use crate::theme;
-use crate::views::charts::{Line, Plot, framed, plot};
+use crate::views::backdrop::card_landscape;
+use crate::views::charts::{Grid, Line, Plot, plot};
 use crate::views::profile::ProfilePage;
 use crate::views::profile::cards::left_card;
 
@@ -45,6 +49,7 @@ fn tier_lines(pts: &[(i64, i64, String)], dot: f32) -> Vec<Line> {
                 width: 0.0,
                 area: None,
                 dot,
+                dashed: false,
             });
             last_tier = tier;
         }
@@ -91,6 +96,8 @@ pub fn sparkline(history: &[LpSnapshot]) -> AnyElement {
             x: (0.0, (pts.len() - 1) as f64),
             y: (min - pad, max + pad),
             grid_rows: 0,
+            grid: Grid::Dashed,
+            ticks: Vec::new(),
             markers: Vec::new(),
         }))
         .into_any_element()
@@ -143,6 +150,12 @@ fn division_label(v: i64) -> (String, gpui::Rgba) {
 
 /// `MM/DD` of epoch milliseconds (UTC).
 pub fn month_day(ms: i64) -> String {
+    let (_, month, day) = civil_date(ms);
+    format!("{month:02}/{day:02}")
+}
+
+/// Year, month and day of epoch milliseconds (UTC).
+fn civil_date(ms: i64) -> (i64, i64, i64) {
     let days = ms.div_euclid(86_400_000);
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
@@ -153,7 +166,37 @@ pub fn month_day(ms: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{month:02}/{day:02}")
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+/// Seasons that start in `snaps` (oldest first): the index of their first
+/// snapshot and their year. Wins and losses count from zero again when a
+/// season starts.
+fn season_starts(snaps: &[&LpSnapshot]) -> Vec<(usize, i64)> {
+    (0..snaps.len())
+        .filter(|&i| match i {
+            0 => snaps[0].games() <= 1,
+            _ => snaps[i].games() < snaps[i - 1].games(),
+        })
+        .map(|i| (i, civil_date(snaps[i].at_ms).0))
+        .collect()
+}
+
+/// Games played between the first and the last of `snaps` (oldest first).
+fn games_between(snaps: &[&LpSnapshot]) -> i64 {
+    snaps
+        .windows(2)
+        .map(|pair| {
+            let (before, after) = (pair[0].games(), pair[1].games());
+            // A lower count belongs to a new season.
+            if after < before {
+                after
+            } else {
+                after - before
+            }
+        })
+        .sum()
 }
 
 /// A small dropdown menu of `options` under a 36px trigger. `on_pick`
@@ -195,7 +238,7 @@ pub fn menu<T: 'static>(
                 .items_center()
                 .px(px(8.))
                 .rounded(px(4.))
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .cursor_pointer()
                 .text_color(if i == selected {
                     theme::TEXT
@@ -230,26 +273,26 @@ pub fn menu<T: 'static>(
 }
 
 /// The LP History tab: one card with the chart of the chosen queue.
-pub fn lp_tab(page: &ProfilePage, profile: &ProfileView, cx: &Context<ProfilePage>) -> Div {
+pub fn lp_tab(
+    page: &ProfilePage,
+    profile: &ProfileView,
+    state: &AppState,
+    cx: &Context<ProfilePage>,
+) -> Div {
     let (queue, name) = if page.lp_flex {
         (FLEX, "Ranked Flex")
     } else {
         (SOLO, "Ranked Solo")
     };
     let pts = points(&profile.lp_history, queue);
-    let games = match (pts.first(), pts.last()) {
-        (Some(_), Some(_)) => {
-            let snaps: Vec<&LpSnapshot> = profile
-                .lp_history
-                .iter()
-                .filter(|s| s.queue == queue)
-                .collect();
-            let first = snaps.iter().map(|s| s.games()).min().unwrap_or(0);
-            let last = snaps.iter().map(|s| s.games()).max().unwrap_or(0);
-            last - first
-        }
-        _ => 0,
-    };
+    // The same snapshots, in the same order, as `pts`.
+    let mut snaps: Vec<&LpSnapshot> = profile
+        .lp_history
+        .iter()
+        .filter(|s| s.queue == queue && s.absolute_lp().is_some())
+        .collect();
+    snaps.sort_by_key(|s| s.at_ms);
+    let games = games_between(&snaps);
     let header = div()
         .flex()
         .items_start()
@@ -266,7 +309,7 @@ pub fn lp_tab(page: &ProfilePage, profile: &ProfileView, cx: &Context<ProfilePag
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(theme::TITLE)
+                        .text_size(px(22.))
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(format!("{name} LP History")),
@@ -308,13 +351,42 @@ pub fn lp_tab(page: &ProfilePage, profile: &ProfileView, cx: &Context<ProfilePag
              it runs, and a looked-up player's rank each time you look them up.",
             ))
     } else {
-        chart(&pts)
+        chart(&pts, &season_starts(&snaps))
     };
-    left_card().child(header).child(body)
+    let art = state.image(ImageKind::ClientAsset, game_art::RIFT_LANDSCAPE);
+    left_card()
+        .relative()
+        .children(art.map(|path| card_landscape(path, px(-260.), true)))
+        .child(div().relative().child(header).child(body))
 }
 
-/// The dot chart with division labels and dates.
-fn chart(pts: &[(i64, i64, String)]) -> Div {
+/// The dashed line where a season starts, with its label. `at` is its place
+/// across the plot, 0 to 1.
+fn season_marker(year: i64, at: f32) -> Div {
+    let label = div()
+        .text_size(theme::META)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::TEXT_LABEL)
+        .whitespace_nowrap()
+        .child(format!("Season {year} Start"));
+    let line = div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(relative(at))
+        .border_l_2()
+        .border_dashed()
+        .border_color(theme::TEXT_LABEL);
+    // The label sits left of a line near the right edge.
+    if at < 0.8 {
+        line.pl(px(8.)).child(label)
+    } else {
+        line.child(div().absolute().right(px(9.)).child(label))
+    }
+}
+
+/// The dot chart with division labels, dates and season starts.
+fn chart(pts: &[(i64, i64, String)], seasons: &[(usize, i64)]) -> Div {
     let min = pts.iter().map(|p| p.1).min().unwrap_or(0);
     let max = pts.iter().map(|p| p.1).max().unwrap_or(0);
     let mut lo = min.div_euclid(100) * 100;
@@ -334,27 +406,53 @@ fn chart(pts: &[(i64, i64, String)]) -> Div {
         .rev()
         .map(|i| division_label(lo + i as i64 * step))
         .collect();
-    let first = pts.first().map(|p| p.0).unwrap_or(0);
-    let last = pts.last().map(|p| p.0).unwrap_or(0);
-    let ticks = 9.min(pts.len());
-    let x_labels: Vec<String> = (0..ticks)
-        .map(|i| {
-            let at = first + (last - first) * i as i64 / (ticks.max(2) - 1) as i64;
-            month_day(at)
-        })
-        .collect();
+    // A date under every tenth dot or so, for at most ten dates.
+    let ticks: Vec<usize> = (0..pts.len()).step_by(pts.len().div_ceil(10)).collect();
+    let slots = pts.len() as f32 + 1.;
+    let x_labels = ticks.iter().filter_map(|&i| {
+        let at = pts.get(i)?.0;
+        Some(
+            div()
+                .absolute()
+                .left(relative((i + 1) as f32 / slots))
+                .top(px(318.))
+                .ml(px(-25.))
+                .w(px(50.))
+                .text_center()
+                .text_size(theme::MICRO)
+                .text_color(theme::TEXT)
+                .child(month_day(at)),
+        )
+    });
+    let mut lines = vec![Line {
+        dashed: true,
+        ..Line::stroke(
+            pts.iter()
+                .enumerate()
+                .map(|(i, p)| (i as f64, p.1 as f64))
+                .collect(),
+            theme::SHADE4,
+            2.0,
+        )
+    }];
+    lines.extend(tier_lines(pts, 8.0));
     let chart = plot(Plot {
-        lines: tier_lines(pts, 8.0),
+        lines,
         bands: Vec::new(),
-        x: (-0.5, pts.len() as f64 - 0.5),
+        x: (-1.0, pts.len() as f64),
         y: (lo as f64, hi as f64),
         grid_rows: rows,
+        grid: Grid::Dashed,
+        ticks: ticks.iter().map(|&i| i as f64).collect(),
         markers: Vec::new(),
     });
     let label_width = px(46.);
-    div().px(px(20.)).pt(px(66.)).pb(px(32.)).child(
-        framed(chart, Vec::new(), x_labels, px(310.), label_width)
+    div().px(px(20.)).pt(px(66.)).pb(px(56.)).child(
+        div()
             .relative()
+            .h(px(310.))
+            .pl(label_width)
+            .child(div().relative().size_full().child(chart).children(x_labels))
             .child(
                 div()
                     .absolute()
@@ -374,6 +472,19 @@ fn chart(pts: &[(i64, i64, String)]) -> Div {
                             .text_color(color)
                             .child(text)
                     })),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-42.))
+                    .left(label_width)
+                    .right_0()
+                    .h(px(352.))
+                    .children(
+                        seasons
+                            .iter()
+                            .map(|&(i, year)| season_marker(year, (i as f32 + 0.5) / slots)),
+                    ),
             ),
     )
 }
@@ -387,6 +498,31 @@ mod tests {
         assert_eq!(month_day(0), "01/01");
         // 2026-11-19 12:00 UTC.
         assert_eq!(month_day(1_795_089_600_000), "11/19");
+    }
+
+    fn snapshot(at_ms: i64, wins: i64, losses: i64) -> LpSnapshot {
+        LpSnapshot {
+            at_ms,
+            wins,
+            losses,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn seasons_start_where_the_record_starts_again() {
+        // 2025-11-19, 2025-11-20 and 2026-01-10.
+        let old = snapshot(1_763_553_600_000, 40, 38);
+        let last = snapshot(1_763_640_000_000, 41, 38);
+        let new = snapshot(1_768_046_400_000, 2, 1);
+        let snaps = [&old, &last, &new];
+        assert_eq!(season_starts(&snaps), [(2, 2026)]);
+        assert_eq!(games_between(&snaps), 1 + 3);
+        // Recorded from the season's first game on.
+        let first = snapshot(1_768_046_400_000, 0, 1);
+        assert_eq!(season_starts(&[&first]), [(0, 2026)]);
+        assert_eq!(season_starts(&[]), []);
+        assert_eq!(games_between(&[]), 0);
     }
 
     #[test]

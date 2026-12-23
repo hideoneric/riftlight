@@ -14,6 +14,7 @@ use rl_stats::{Role, Skill, TierGrade};
 
 use crate::builds::stats_role;
 use crate::planner::{champion_choice, position_role};
+use crate::profile::lane_role;
 
 // ---------------------------------------------------------------- mode
 
@@ -154,6 +155,8 @@ pub struct ChampionRecord {
     pub deaths: i64,
     /// Assists, summed.
     pub assists: i64,
+    /// Role played most on the champion, `None` when the history has none.
+    pub role: Option<Role>,
 }
 
 impl ChampionRecord {
@@ -225,6 +228,7 @@ impl PlayerInsight {
 /// (ties: more wins first, then champion key).
 pub fn records_from_history(history: &MatchHistory, puuid: &str) -> Vec<ChampionRecord> {
     let mut by_champion: HashMap<i64, ChampionRecord> = HashMap::new();
+    let mut roles: HashMap<(i64, Role), u32> = HashMap::new();
     for game in &history.games.games {
         let Some(p) = game.participant_by_puuid(puuid) else {
             continue;
@@ -241,6 +245,16 @@ pub fn records_from_history(history: &MatchHistory, puuid: &str) -> Vec<Champion
         record.kills += p.stats.kills;
         record.deaths += p.stats.deaths;
         record.assists += p.stats.assists;
+        if let Some(role) = lane_role(&p.timeline.lane, &p.timeline.role) {
+            *roles.entry((p.champion_id, role)).or_default() += 1;
+        }
+    }
+    for record in by_champion.values_mut() {
+        let games = |role: &Role| roles.get(&(record.champion_id, *role)).copied();
+        record.role = Role::ALL
+            .into_iter()
+            .filter(|role| games(role).is_some())
+            .max_by_key(games);
     }
     let mut records: Vec<ChampionRecord> = by_champion.into_values().collect();
     records.sort_by(|a, b| {

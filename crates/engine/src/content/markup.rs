@@ -27,8 +27,10 @@ pub enum Tone {
     MagicDamage,
     /// True damage.
     TrueDamage,
-    /// Health and healing.
+    /// Health.
     Health,
+    /// Healing.
+    Healing,
     /// Shields.
     Shield,
     /// Armor.
@@ -47,8 +49,12 @@ pub enum Tone {
     Lifesteal,
     /// Gold.
     Gold,
-    /// Highlighted keywords and status effects.
+    /// Highlighted keywords.
     Keyword,
+    /// Crowd control and other status effects.
+    Status,
+    /// Stat names in an item's stat list.
+    Stats,
     /// Quest lines.
     Quest,
     /// Reward lines.
@@ -59,11 +65,47 @@ pub enum Tone {
     Rules,
 }
 
+/// A small glyph inside game text, from a `%i:name%` placeholder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StatIcon {
+    /// Health.
+    Health,
+    /// Attack damage.
+    AttackDamage,
+    /// Ability power.
+    AbilityPower,
+    /// Armor.
+    Armor,
+    /// Magic resist.
+    MagicResist,
+    /// Gold.
+    Gold,
+    /// On-hit effects.
+    OnHit,
+}
+
+/// The glyph of a `%i:name%` placeholder, or `None` for names the app has
+/// no glyph for.
+fn stat_icon(name: &str) -> Option<StatIcon> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "scalehealth" => StatIcon::Health,
+        "scalead" => StatIcon::AttackDamage,
+        "scaleap" => StatIcon::AbilityPower,
+        "scalearmor" | "scalear" => StatIcon::Armor,
+        "scalemr" => StatIcon::MagicResist,
+        "goldcoins" => StatIcon::Gold,
+        "onhit" => StatIcon::OnHit,
+        _ => return None,
+    })
+}
+
 /// A run of text with one style.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Span {
-    /// The text.
+    /// The text. Empty when the span is an `icon`.
     pub text: String,
+    /// A glyph drawn at this place in the line.
+    pub icon: Option<StatIcon>,
     /// Color class.
     pub tone: Tone,
     /// Bold.
@@ -255,7 +297,8 @@ fn tag_tone(tag: &str) -> Option<Tone> {
         "magicdamage" => Tone::MagicDamage,
         "scalead" | "physicaldamage" | "scalebonusad" => Tone::AttackDamage,
         "truedamage" => Tone::TrueDamage,
-        "scalehealth" | "healing" | "scalehealthbonus" | "health" => Tone::Health,
+        "scalehealth" | "scalehealthbonus" | "health" => Tone::Health,
+        "healing" | "scalehealing" => Tone::Healing,
         "shield" | "scaleshield" => Tone::Shield,
         "scalearmor" | "armor" => Tone::Armor,
         "scalemr" | "magicresist" => Tone::MagicResist,
@@ -265,10 +308,10 @@ fn tag_tone(tag: &str) -> Option<Tone> {
         "scaleabilityhaste" | "abilityhaste" | "cooldown" => Tone::Haste,
         "lifesteal" | "omnivamp" | "scalelifesteal" => Tone::Lifesteal,
         "gold" => Tone::Gold,
-        "keyword" | "status" | "attention" | "keywordmajor" | "keywordstealth" | "spellname"
-        | "passive" | "active" | "jadeunique" | "unique" | "raritylegendary" | "raritymythic" => {
-            Tone::Keyword
-        }
+        "status" => Tone::Status,
+        "stats" => Tone::Stats,
+        "keyword" | "attention" | "keywordmajor" | "keywordstealth" | "spellname" | "passive"
+        | "active" | "jadeunique" | "unique" | "raritylegendary" | "raritymythic" => Tone::Keyword,
         "quest" | "questname" => Tone::Quest,
         "reward" | "questreward" => Tone::Reward,
         "danger" => Tone::Danger,
@@ -296,8 +339,9 @@ fn tag_bold(tag: &str) -> bool {
 }
 
 /// Parses game data markup into lines. `<br>` and `<li>` start new lines;
-/// several `<br>` in a row leave one empty line. `%i:name%` icon
-/// placeholders and `@Var@` value placeholders are removed.
+/// several `<br>` in a row leave one empty line, or none after a list of
+/// stats. The `%i:name%` placeholders of the common stats become icon
+/// spans; the others and `@Var@` value placeholders are removed.
 pub fn parse_markup(input: &str) -> Vec<Line> {
     let mut lines: Vec<Line> = vec![Vec::new()];
     let mut stack: Vec<String> = Vec::new();
@@ -316,33 +360,50 @@ pub fn parse_markup(input: &str) -> Vec<Line> {
                 }
             }
             Token::Text(text) => {
-                let text = strip_placeholders(&text);
-                if text.is_empty() {
-                    continue;
-                }
-                let tone = stack
+                let mut tone = stack
                     .iter()
                     .rev()
                     .find_map(|t| tag_tone(t))
                     .unwrap_or_default();
-                let span = Span {
-                    text,
+                // The numbers in a list of stats are bold, not colored.
+                if tone == Tone::Keyword && stack.iter().any(|t| t == "stats") {
+                    tone = Tone::Plain;
+                }
+                let style = Span {
                     tone,
                     bold: stack.iter().any(|t| tag_bold(t)),
                     italic: stack
                         .iter()
                         .any(|t| matches!(t.as_str(), "i" | "em" | "rules" | "flavortext")),
-                    link: None,
+                    ..Span::default()
                 };
-                push_span(lines.last_mut(), span);
+                for (text, icon) in split_placeholders(&text) {
+                    if !text.is_empty() {
+                        let span = Span {
+                            text,
+                            ..style.clone()
+                        };
+                        push_span(lines.last_mut(), span);
+                    }
+                    if icon.is_some() {
+                        let span = Span {
+                            icon,
+                            ..Span::default()
+                        };
+                        push_span(lines.last_mut(), span);
+                    }
+                }
             }
         }
     }
     // Collapse runs of empty lines to one and trim both ends.
     let mut out: Vec<Line> = Vec::new();
     for line in lines {
-        let empty = line.iter().all(|s| s.text.trim().is_empty());
-        if empty && out.last().is_none_or(|l| l.is_empty()) {
+        let empty = line
+            .iter()
+            .all(|s| s.text.trim().is_empty() && s.icon.is_none());
+        let no_gap = |l: &Line| l.is_empty() || l.iter().any(|s| s.tone == Tone::Stats);
+        if empty && out.last().is_none_or(no_gap) {
             continue;
         }
         out.push(if empty { Vec::new() } else { line });
@@ -363,7 +424,10 @@ pub fn plain_text(input: &str) -> String {
         .join(" ")
 }
 
-fn strip_placeholders(text: &str) -> String {
+/// Splits text at its icon placeholders: each piece of text comes with the
+/// icon that follows it. Other placeholders are removed.
+fn split_placeholders(text: &str) -> Vec<(String, Option<StatIcon>)> {
+    let mut pieces = Vec::new();
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     loop {
@@ -381,6 +445,12 @@ fn strip_placeholders(text: &str) -> String {
         let after = &rest[i + open.len()..];
         match after.find(close) {
             Some(end) if !after[..end].contains(char::is_whitespace) => {
+                if close == '%'
+                    && let Some(icon) = stat_icon(&after[..end])
+                {
+                    pieces.push((single_spaces(&out), Some(icon)));
+                    out.clear();
+                }
                 rest = &after[end + 1..];
             }
             _ => {
@@ -390,9 +460,14 @@ fn strip_placeholders(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    // Placeholders leave double spaces behind.
-    let mut cleaned = String::with_capacity(out.len());
-    for c in out.chars() {
+    pieces.push((single_spaces(&out), None));
+    pieces
+}
+
+/// `text` without the double spaces that removed placeholders leave.
+fn single_spaces(text: &str) -> String {
+    let mut cleaned = String::with_capacity(text.len());
+    for c in text.chars() {
         if c == ' ' && cleaned.ends_with(' ') {
             continue;
         }
@@ -404,6 +479,8 @@ fn strip_placeholders(text: &str) -> String {
 fn push_span(line: Option<&mut Line>, span: Span) {
     let Some(line) = line else { return };
     if let Some(last) = line.last_mut()
+        && last.icon.is_none()
+        && span.icon.is_none()
         && last.tone == span.tone
         && last.bold == span.bold
         && last.italic == span.italic
@@ -545,6 +622,7 @@ pub fn parse_html(input: &str) -> Vec<Block> {
                         bold: bold > 0,
                         italic: italic > 0,
                         link: link.clone(),
+                        icon: None,
                     },
                 );
             }
@@ -603,6 +681,15 @@ fn trim_line(mut line: Line) -> Line {
     line
 }
 
+/// The thumbnail (JPEG, 1280x720) of a YouTube watch URL as [`Block::Video`]
+/// has them. `None` for other videos.
+pub fn video_thumbnail(url: &str) -> Option<String> {
+    let id = url.strip_prefix("https://www.youtube.com/watch?v=")?;
+    let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    (!id.is_empty() && id.chars().all(valid))
+        .then(|| format!("https://i.ytimg.com/vi/{id}/maxresdefault.jpg"))
+}
+
 /// Turns an embed URL into a link a browser can open
 /// (`youtube.com/embed/ID` becomes `youtube.com/watch?v=ID`).
 fn video_link(src: &str) -> String {
@@ -648,6 +735,33 @@ mod tests {
         assert_eq!(lines.len(), 1);
         let text: String = lines[0].iter().map(|s| s.text.as_str()).collect();
         assert_eq!(text, "Collect Tokens now for gold");
+    }
+
+    #[test]
+    fn markup_keeps_stat_icons() {
+        let lines = parse_markup("Gain <gold>+%i:goldCoins%150 gold</gold> and 5% %i:scaleAP%.");
+        let icons: Vec<_> = lines[0].iter().filter_map(|s| s.icon).collect();
+        assert_eq!(icons, vec![StatIcon::Gold, StatIcon::AbilityPower]);
+        assert_eq!(texts(&lines[0])[1], ("+", Tone::Gold, false));
+        assert_eq!(texts(&lines[0])[3], ("150 gold", Tone::Gold, false));
+        assert_eq!(plain_text("+%i:scaleHealth%5% health"), "+5% health");
+    }
+
+    #[test]
+    fn markup_item_stats() {
+        let lines = parse_markup(
+            "<stats><attention>70</attention> Attack Damage</stats><br><br>Hits hard.<br><br>Twice.",
+        );
+        assert_eq!(
+            texts(&lines[0]),
+            vec![
+                ("70", Tone::Plain, true),
+                (" Attack Damage", Tone::Stats, false)
+            ]
+        );
+        // No gap after the stats, one between paragraphs.
+        let lengths: Vec<_> = lines.iter().map(Vec::len).collect();
+        assert_eq!(lengths, vec![2, 1, 0, 1]);
     }
 
     #[test]
@@ -701,6 +815,21 @@ mod tests {
         );
         let toc = table_of_contents(&blocks);
         assert_eq!(toc, vec![(1, "First".into()), (7, "Second".into())]);
+    }
+
+    #[test]
+    fn youtube_videos_have_a_thumbnail() {
+        assert_eq!(
+            video_thumbnail("https://www.youtube.com/watch?v=ab-c_12").as_deref(),
+            Some("https://i.ytimg.com/vi/ab-c_12/maxresdefault.jpg")
+        );
+        for other in [
+            "https://www.youtube.com/watch?v=",
+            "https://www.youtube.com/watch?v=../x",
+            "https://example.com/watch?v=abc",
+        ] {
+            assert_eq!(video_thumbnail(other), None);
+        }
     }
 
     #[test]

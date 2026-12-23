@@ -39,6 +39,7 @@ mod sized_image;
 mod state;
 mod theme;
 mod views;
+mod window_image;
 
 use std::cell::RefCell;
 use std::rc::Rc;

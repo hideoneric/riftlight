@@ -39,8 +39,8 @@ use rl_engine::{BuildSource, ChampionPart, PartKey, PartRequest};
 use crate::assets::icons;
 use crate::components::{
     TextInput, TextInputEvent, card, champion_icon, dashed_bar, delayed, dropdown_button,
-    empty_state, error_state, icon, rank_filter_emblem, role_name, role_segmented, skeleton,
-    stat_cell, stat_strip, stat_value, tabular,
+    empty_state, error_state, icon, item_icon, rank_filter_emblem, role_name, role_segmented,
+    rounded_image, skeleton, stat_cell, stat_strip, stat_value, tabular,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::{AppState, PartState};
@@ -99,6 +99,9 @@ struct Ui {
     shown: Shown,
     /// Variant sort: 0 Best, 1 Win Rate, 2 Common.
     sort: usize,
+    /// The crown button's pick: Master+ builds or not. `None` follows the
+    /// rank filter.
+    high_elo: Option<bool>,
     keystone: usize,
     matchup: Option<i64>,
     menu: Option<Menu>,
@@ -122,6 +125,7 @@ impl Default for Ui {
         Ui {
             shown: Shown::Variant(0),
             sort: 0,
+            high_elo: None,
             keystone: 0,
             matchup: None,
             menu: None,
@@ -155,6 +159,9 @@ pub(super) struct Ctx<'a> {
     entity: Entity<AppState>,
     id: i64,
     role: Option<Role>,
+    /// Rank the builds are asked for: the rank filter, unless the crown
+    /// button picked another build pool.
+    build_rank: RankFilter,
     name: String,
     detail: Option<&'a ChampionDetail>,
 }
@@ -170,7 +177,10 @@ impl<'a> Ctx<'a> {
             champion_id: self.id,
             role: self.role,
             key,
-            rank: self.state.meta_rank,
+            rank: match key {
+                PartKey::Builds { .. } => self.build_rank,
+                _ => self.state.meta_rank,
+            },
         }
         .normalized()
     }
@@ -253,7 +263,7 @@ impl<'a> Ctx<'a> {
     /// Label and emblem of the build pool used for the rank filter. The
     /// data API has Platinum+ and Master+ builds only.
     fn build_pool(&self) -> (&'static str, &'static str) {
-        match BuildTier::for_rank(self.state.meta_rank) {
+        match BuildTier::for_rank(self.build_rank) {
             BuildTier::Standard => ("Platinum+", "PLATINUM"),
             BuildTier::Pro => ("Master+", "MASTER"),
         }
@@ -310,6 +320,7 @@ impl ChampionPage {
 
     fn set_rank(&mut self, rank: RankFilter, cx: &mut Context<Self>) {
         self.ui.menu = None;
+        self.ui.high_elo = None;
         self.state.update(cx, |state, cx| {
             let region = state.meta_region;
             state.set_meta_filters(rank, region, cx)
@@ -517,9 +528,14 @@ impl ChampionPage {
 
     /// The role group; picking a role reopens the champion in that role.
     fn role_filter(&self, ctx: &Ctx, cx: &Context<Self>) -> Div {
+        self.role_filter_of(ctx, &ROLES, cx)
+    }
+
+    /// [`Self::role_filter`] with only `roles`.
+    fn role_filter_of(&self, ctx: &Ctx, roles: &[Option<Role>], cx: &Context<Self>) -> Div {
         let page = cx.weak_entity();
         let id = ctx.id;
-        role_segmented("champion-role", &ROLES, ctx.role, move |role, _, cx| {
+        role_segmented("champion-role", roles, ctx.role, move |role, _, cx| {
             if let Some(role) = role {
                 page.update(cx, |page, cx| page.switch_role(id, role, cx))
                     .ok();
@@ -622,7 +638,7 @@ impl ChampionPage {
                             .h(px(32.))
                             .px(theme::SPACE_2)
                             .rounded(px(4.))
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .cursor_pointer()
                             .text_color(if selected {
                                 theme::TEXT
@@ -722,6 +738,7 @@ impl Render for ChampionPage {
             entity: self.state.clone(),
             id,
             role,
+            build_rank: build_rank(state.meta_rank, self.ui.high_elo),
             name: state
                 .champion_name(id)
                 .map_or_else(|| format!("Champion {id}"), str::to_owned),
@@ -755,6 +772,17 @@ impl Render for ChampionPage {
 
 // ---------------------------------------------------------------- pieces
 
+/// The rank to ask builds for. `high_elo` moves between the Master+ and
+/// the Platinum+ build pool; a rank already in the picked pool stays.
+fn build_rank(rank: RankFilter, high_elo: Option<bool>) -> RankFilter {
+    let pro = BuildTier::for_rank(rank) == BuildTier::Pro;
+    match high_elo {
+        Some(true) if !pro => RankFilter::MasterPlus,
+        Some(false) if pro => RankFilter::PlatinumPlus,
+        _ => rank,
+    }
+}
+
 /// Small extension to chain a closure on an element.
 trait Pipe: Sized {
     fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R {
@@ -764,22 +792,22 @@ trait Pipe: Sized {
 
 impl<T> Pipe for T {}
 
-/// A 64px champion portrait with a tier-colored frame and the tier shield
+/// A 68px champion portrait with a tier-colored frame and the tier shield
 /// over its bottom edge.
 fn header_portrait(path: Option<std::path::PathBuf>, name: &str, grade: Option<TierGrade>) -> Div {
     let frame = grade.map_or(theme::BORDER, theme::tier_color);
     div()
         .relative()
         .flex_none()
-        .size(px(64.))
+        .size(px(68.))
         .child(
             div()
                 .size_full()
-                .rounded(theme::RADIUS_CARD)
+                .rounded(px(14.))
                 .border_2()
                 .border_color(frame)
                 .overflow_hidden()
-                .child(champion_icon(path, name, px(60.))),
+                .child(rounded_image(path, name, px(64.), px(12.))),
         )
         .when_some(grade, |d, grade| {
             d.child(
@@ -795,10 +823,54 @@ fn header_portrait(path: Option<std::path::PathBuf>, name: &str, grade: Option<T
         })
 }
 
-/// The tier shield (the shared one from `stats_common`), `size` wide.
+/// An ability icon with its key letter in a 20px tab in the top left
+/// corner. The selected one has a blue tab and frame.
+fn ability_icon(
+    path: Option<std::path::PathBuf>,
+    key: &'static str,
+    size: gpui::Pixels,
+    selected: bool,
+) -> Div {
+    div()
+        .relative()
+        .size(size)
+        .child(item_icon(path, size))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_tl(px(4.))
+                .rounded_br(px(4.))
+                .bg(if selected {
+                    theme::AP
+                } else {
+                    theme::alpha(theme::SHADE10, 0.8)
+                })
+                .text_size(theme::BODY)
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
+                .child(key),
+        )
+        .when(selected, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(4.))
+                    .border_2()
+                    .border_color(theme::AP),
+            )
+        })
+}
+
 /// A player picture for one-trick and pro rows: a `size` rounded square
-/// with a 2px `frame` and the region tag ("KR", "EUW") over its bottom
-/// edge.
+/// with a 2px `frame` and the region tag ("KR", "EUW") in its bottom right
+/// corner, on the frame's color.
 fn player_avatar(
     path: Option<std::path::PathBuf>,
     name: &str,
@@ -826,26 +898,22 @@ fn player_avatar(
             d.child(
                 div()
                     .absolute()
-                    .bottom(px(-4.))
-                    .left_0()
+                    .bottom_0()
                     .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .px(px(3.))
-                            .rounded(px(3.))
-                            .bg(theme::SHADE10)
-                            .text_size(px(9.))
-                            .line_height(px(11.))
-                            .font_weight(theme::BOLD)
-                            .text_color(theme::TEXT)
-                            .child(tag),
-                    ),
+                    .px(px(6.))
+                    .rounded_tl(px(6.))
+                    .rounded_br(px(6.))
+                    .bg(frame)
+                    .text_size(px(9.))
+                    .line_height(px(12.))
+                    .font_weight(theme::BOLD)
+                    .text_color(theme::SHADE10)
+                    .child(tag),
             )
         })
 }
 
+/// The tier shield (the shared one from `stats_common`), `size` wide.
 fn tier_shield(grade: TierGrade, size: gpui::Pixels) -> Div {
     crate::views::stats_common::tier_shield(grade, size / px(1.))
 }
@@ -863,6 +931,7 @@ fn patch_label(patch: &str) -> Div {
     div()
         .px(theme::SPACE_1)
         .text_size(theme::BODY)
+        .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT_SECONDARY)
         .child(format!("Patch: {}", display_patch(patch)))
 }
@@ -880,30 +949,41 @@ fn filter_row() -> Div {
     div().flex().flex_wrap().items_center().gap(theme::SPACE_2)
 }
 
-/// A table value in `color` over the six-dash micro bar.
-fn value_with_bar(text: String, color: Rgba, fraction: f32) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(6.))
-        .child(
-            tabular(div())
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(color)
-                .child(text),
-        )
-        .child(dashed_bar(fraction, color))
-        .into_any_element()
+/// A centered table value in `color`, with a six-dash micro bar in `bar`
+/// near the bottom of the row. Each column has its own bar color.
+fn value_with_bar(text: String, color: Rgba, fraction: f32, bar: Rgba) -> AnyElement {
+    over_bar(
+        tabular(div())
+            .text_size(theme::BODY)
+            .font_weight(theme::SEMIBOLD)
+            .text_color(color)
+            .child(text),
+        fraction,
+        bar,
+    )
 }
 
-/// A plain centered table number.
-fn number(text: String) -> AnyElement {
-    tabular(div())
-        .text_size(theme::BODY)
-        .text_color(theme::TEXT)
-        .child(text)
+/// `value` in the middle of a table row, over a micro bar 5px above the
+/// row's divider.
+fn over_bar(value: impl IntoElement, fraction: f32, bar: Rgba) -> AnyElement {
+    div()
+        .relative()
+        .h(theme::TABLE_ROW_HEIGHT - px(1.))
+        .w_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(value)
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(5.))
+                .flex()
+                .justify_center()
+                .child(dashed_bar(fraction, bar)),
+        )
         .into_any_element()
 }
 
@@ -1035,6 +1115,16 @@ fn time_ago(timestamp_ms: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crown_switches_the_build_pool() {
+        use RankFilter::{Challenger, Emerald, MasterPlus, PlatinumPlus};
+        assert_eq!(build_rank(Emerald, None), Emerald);
+        assert_eq!(build_rank(Emerald, Some(false)), Emerald);
+        assert_eq!(build_rank(Emerald, Some(true)), MasterPlus);
+        assert_eq!(build_rank(Challenger, Some(true)), Challenger);
+        assert_eq!(build_rank(Challenger, Some(false)), PlatinumPlus);
+    }
 
     #[test]
     fn time_ago_reads_naturally() {

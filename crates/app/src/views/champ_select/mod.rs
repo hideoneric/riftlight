@@ -33,20 +33,26 @@ use gpui::{
     Render, SharedString, Stateful, Subscription, Window, anchored, div, point, prelude::*, px,
 };
 use rl_engine::champ_select::{SelectMode, SuggestionWeights, TurnKind};
+use rl_engine::ddragon::ImageKind;
 use rl_engine::stats::Role;
 use rl_engine::{ChampSelectMember, ChampSelectView, Command};
 
 use crate::assets::icons;
-use crate::components::{champion_icon, empty_state, icon, role_icon, role_name};
+use crate::components::{champion_icon, empty_state, icon, primary_fill, role_icon, role_name};
+use crate::game_art;
 use crate::state::AppState;
 use crate::theme;
+use crate::views::backdrop::card_landscape;
+use crate::views::live_game::splash_art;
 
 /// Height of the header row and its controls.
 pub(crate) const HEADER_HEIGHT: Pixels = px(36.);
 /// Width of the left column (tier list, build variants).
 pub(crate) const LEFT_WIDTH: Pixels = px(328.);
 /// Background of the left column cards.
-pub(crate) const LIST_BG: gpui::Rgba = theme::RAISED;
+pub(crate) const LIST_BG: gpui::Rgba = theme::BUILD_LIST_BG;
+/// Corner radius of the player and suggestion cards.
+pub(crate) const CARD_RADIUS: Pixels = px(16.);
 
 /// The two tabs of the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,6 +140,8 @@ pub struct ChampSelectPage {
     pub(crate) one_click: bool,
     /// Comfort counts only from this mastery share of the top champion.
     pub(crate) mastery_floor: usize,
+    /// The ARAM strip shows win rates instead of tiers.
+    pub(crate) strip_rates: bool,
     pub(crate) sort: BuildSort,
     /// The build row the user clicked and the build it imported.
     pub(crate) picked: Option<builds::Picked>,
@@ -176,6 +184,7 @@ impl ChampSelectPage {
             weights_on_lists: false,
             one_click: true,
             mastery_floor: 0,
+            strip_rates: false,
             sort: preset.sort.unwrap_or(BuildSort::Best),
             picked: None,
             build_choice: None,
@@ -248,6 +257,30 @@ impl ChampSelectPage {
         cx.defer(move |cx| entity.update(cx, |state, cx| state.load_tier_list(role, cx)));
     }
 
+    /// The dim art behind the panel: the player's champion on Builds, the
+    /// map on Suggestions.
+    fn panel_art(&self, view: &ChampSelectView, tab: Tab, cx: &Context<Self>) -> Option<Div> {
+        let state = self.state.read(cx);
+        if tab == Tab::Builds {
+            let champion = view.my_pick.as_ref()?.champion_id;
+            let path = state.champion_splash_image(champion)?;
+            return Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .overflow_hidden()
+                    .child(splash_art(path, 0.14)),
+            );
+        }
+        let (name, top) = if view.mode == SelectMode::Arena {
+            (game_art::ARENA_LANDSCAPE, px(-300.))
+        } else {
+            (game_art::RIFT_LANDSCAPE, px(-260.))
+        };
+        let path = state.image(ImageKind::ClientAsset, name)?;
+        Some(card_landscape(path, top, true))
+    }
+
     // ------------------------------------------------------------ header
 
     /// [Suggestions | Builds]: 36px buttons with a 16px icon; the selected
@@ -309,9 +342,10 @@ impl ChampSelectPage {
         if let (Tab::Builds, Some(champion)) = (tab, champion) {
             let name = state.champion_name(champion).unwrap_or("Unknown");
             row = row.child(
-                chip("cs-champion", px(184.))
+                chip("cs-champion", px(124.))
                     .child(champion_icon(state.champion_image(champion), name, px(22.)))
-                    .child(div().flex_1().child(name.to_owned())),
+                    .child(div().flex_1().whitespace_nowrap().child(name.to_owned()))
+                    .child(icon(icons::CARET_DOWN, px(16.), theme::TEXT)),
             );
         }
         if view.mode == SelectMode::Classic {
@@ -321,7 +355,7 @@ impl ChampSelectPage {
                 .child(
                     div()
                         .px(px(2.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .child("vs"),
@@ -348,11 +382,11 @@ impl ChampSelectPage {
                     .items_center()
                     .h(HEADER_HEIGHT)
                     .px(theme::SPACE_3)
-                    .rounded(theme::RADIUS_SMALL)
-                    .bg(theme::PRIMARY)
+                    .rounded(px(8.))
+                    .bg(primary_fill())
                     .hover(|s| s.bg(theme::PRIMARY_HOVER))
                     .cursor_pointer()
-                    .text_size(theme::BODY)
+                    .text_size(px(14.))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)
                     .on_click(move |_, _, _| {
@@ -505,6 +539,7 @@ impl Render for ChampSelectPage {
             .h(HEADER_HEIGHT)
             .child(self.tabs(&view, auto, cx))
             .child(self.header_controls(&view, tab, cx));
+        let art = self.panel_art(&view, tab, cx);
         let body = match (view.mode, tab) {
             (SelectMode::Arena, Tab::Builds) => arena::builds(self, &view, cx),
             (SelectMode::Arena, Tab::Suggestions) => arena::suggestions(self, &view, cx),
@@ -529,7 +564,7 @@ impl Render for ChampSelectPage {
             .when(view.mode.is_aram(), |d| {
                 d.child(aram::strip(self, &view, cx))
             })
-            .child(panel().child(header).child(body))
+            .child(panel().children(art).child(header).child(body))
             .child(team::damage_row(self, &view, cx))
             .child(team::cards(self, &view, cx))
     }
@@ -537,7 +572,7 @@ impl Render for ChampSelectPage {
 
 // ---------------------------------------------------------------- shared parts
 
-/// The main card: surface fill, 1px border, 10px radius, 12px padding.
+/// The main card: surface fill, 1px border, 16px radius, 12px padding.
 pub(crate) fn panel() -> Div {
     div()
         .relative()
@@ -548,7 +583,26 @@ pub(crate) fn panel() -> Div {
         .bg(theme::SHADE8)
         .border_1()
         .border_color(theme::RAISED)
-        .rounded(theme::RADIUS_CARD)
+        .rounded(CARD_RADIUS)
+}
+
+/// The champion's colors as a faint tint over a whole card: its icon,
+/// blurred and stretched. Goes first into a `relative` card, `radius` is
+/// that of the card's inner edge.
+pub(crate) fn champion_tint(
+    image: Option<std::path::PathBuf>,
+    radius: Pixels,
+) -> Option<impl IntoElement> {
+    image.map(|path| {
+        crate::sized_image::sized_img(path)
+            .blurred()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .rounded(radius)
+            .opacity(0.12)
+    })
 }
 
 /// Fill of the selected tab and other raised buttons.
@@ -556,21 +610,21 @@ pub(crate) fn button_bg() -> gpui::Rgba {
     theme::mix(theme::SHADE5, theme::SHADE4, 0.25)
 }
 
-/// A 36px header chip of a fixed width, the look of a dropdown trigger.
-pub(crate) fn chip(id: &'static str, width: Pixels) -> Stateful<Div> {
+/// A 36px header chip as wide as its content, but at least `min_width`.
+pub(crate) fn chip(id: &'static str, min_width: Pixels) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
         .gap(theme::SPACE_2)
-        .w(width)
+        .min_w(min_width)
         .h(HEADER_HEIGHT)
         .px(theme::SPACE_3)
         .bg(theme::RAISED)
         .border_1()
-        .border_color(theme::alpha(theme::SHADE5, 0.6))
-        .rounded(theme::RADIUS_SMALL)
+        .border_color(theme::mix(theme::SHADE6, theme::SHADE5, 0.8))
+        .rounded(px(8.))
         .text_size(theme::TAB)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
@@ -587,7 +641,7 @@ fn menu_row(id: impl Into<gpui::ElementId>, active: bool) -> Stateful<Div> {
         .h(px(32.))
         .px(theme::SPACE_2)
         .rounded(px(4.))
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .cursor_pointer()
         .text_color(if active {
             theme::TEXT
@@ -636,10 +690,11 @@ pub(crate) fn focus_toggle(
         .flex()
         .flex_none()
         .items_center()
-        .gap(theme::SPACE_2)
-        .px(theme::SPACE_2)
+        .gap(theme::SPACE_1)
+        // 9px to the next chip, with the row's own 8px gap.
+        .mr(px(1.))
         .cursor_pointer()
-        .text_size(theme::BODY)
+        .text_size(theme::META)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT_LABEL)
         .tooltip(crate::components::tooltip(
@@ -671,7 +726,7 @@ pub(crate) fn title_block(title: impl Into<SharedString>, description: &'static 
             div()
                 .text_size(theme::META)
                 .line_height(px(18.))
-                .text_color(theme::TEXT_SECONDARY)
+                .text_color(theme::TEXT_LABEL)
                 .child(description),
         )
 }
@@ -685,7 +740,7 @@ pub(crate) fn popup() -> Div {
         .bg(theme::SHADE7)
         .border_1()
         .border_color(theme::SHADE5)
-        .rounded(px(8.))
+        .rounded(px(12.))
         .shadow_lg()
 }
 

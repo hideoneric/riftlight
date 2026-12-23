@@ -137,7 +137,7 @@ pub fn summary(eog: &EogStatsBlock, state: &AppState, entity: &Entity<AppState>)
                 .flex_col()
                 .bg(theme::SURFACE)
                 .border_1()
-                .border_color(theme::SHADE6)
+                .border_color(theme::CARD_BORDER)
                 .rounded(theme::RADIUS_CARD)
                 .child(scoreboard::overview(&game, &puuid, None, state, entity)),
         )

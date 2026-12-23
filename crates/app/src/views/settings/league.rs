@@ -47,10 +47,10 @@ impl SettingsPage {
         div()
             .flex()
             .flex_col()
-            .gap(px(14.))
+            .gap(px(6.))
             .child(
                 div()
-                    .text_size(theme::TITLE)
+                    .text_size(px(22.))
                     .font_weight(theme::BOLD)
                     .child("Accounts"),
             )
@@ -68,7 +68,7 @@ impl SettingsPage {
                             .border_1()
                             .border_dashed()
                             .border_color(theme::SHADE5)
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::SHADE2)
                             .text_center()
                             .child(div().w_full().child(
@@ -238,11 +238,11 @@ impl SettingsPage {
             let state = self.state.clone();
             div()
                 .id(id)
-                .size(px(30.))
+                .size(px(38.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(4.))
+                .rounded(px(5.))
                 .text_size(theme::SECTION)
                 .font_weight(theme::SEMIBOLD)
                 .child(label)
@@ -264,9 +264,9 @@ impl SettingsPage {
         div()
             .flex()
             .items_center()
-            .p(px(3.))
-            .rounded(theme::RADIUS_SMALL)
-            .bg(theme::SHADE6)
+            .p(px(4.))
+            .rounded(px(8.))
+            .bg(theme::PILL_TRACK)
             .child(step(
                 "settings-delay-down",
                 "\u{2212}",
@@ -292,7 +292,8 @@ impl SettingsPage {
 }
 
 /// A 290x138 account tile: the profile icon over a dimmed, enlarged copy of
-/// itself, the Riot ID below. Clicking opens the profile.
+/// itself, inside a border with a dark gap, the Riot ID below. Clicking
+/// opens the profile.
 fn account_tile(
     index: usize,
     account: &SeenAccount,
@@ -306,12 +307,12 @@ fn account_tile(
         .as_ref()
         .is_some_and(|s| s.puuid == account.puuid);
     let backdrop: Option<AnyElement> = icon_path.clone().map(|path| {
+        // Round corners of its own: gpui clips children to a square.
         sized_img(path)
             .absolute()
-            .left(px(0.))
-            .top(px(-76.))
-            .w(px(TILE_WIDTH))
-            .h(px(TILE_WIDTH))
+            .inset_0()
+            .size_full()
+            .rounded(px(11.))
             .object_fit(ObjectFit::Cover)
             .opacity(0.22)
             .into_any_element()
@@ -323,14 +324,10 @@ fn account_tile(
         .relative()
         .w(px(TILE_WIDTH))
         .h(px(TILE_HEIGHT))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_CARD)
+        .p(px(2.))
+        .rounded(px(15.))
         .border_2()
         .border_color(theme::SHADE6)
-        .bg(theme::SHADE7)
-        .overflow_hidden()
         .cursor_pointer()
         .hover(|s| s.border_color(theme::SHADE5))
         .on_click(move |_, _, cx| {
@@ -345,13 +342,17 @@ fn account_tile(
                 }
             })
         })
-        .children(backdrop)
         .child(
             div()
-                .rounded_full()
-                .border_2()
-                .border_color(theme::alpha(theme::SHADE0, 0.15))
-                .child(avatar(icon_path, &account.game_name, px(64.))),
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(11.))
+                .bg(theme::SHADE7)
+                .children(backdrop)
+                .child(avatar(icon_path, &account.game_name, px(68.))),
         );
     div()
         .w(px(TILE_WIDTH))

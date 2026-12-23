@@ -368,17 +368,24 @@ fn overlay_settings_round_trip_and_old_files() {
     assert!(settings.overlay.enabled);
     assert!(!settings.overlay.camp_timers);
     assert!(settings.overlay.ultimate_timers, "new fields get defaults");
+    assert!(settings.overlay.hide_controls);
+    assert_eq!(settings.overlay.hover_opacity(), 1.0);
     assert_eq!(settings.overlay.ui_scale(), 1.0);
+    assert_eq!(settings.changelog_seen, "", "the notes count as unread");
 
     let mut changed = settings.clone();
     changed.overlay.arena_items = false;
     changed.overlay.ui_scale_pct = 900;
     changed.overlay.bg_transparency_pct = 40;
+    changed.overlay.hover_transparency_pct = 20;
+    changed.overlay.hide_controls = false;
+    changed.changelog_seen = "0.1.0".to_owned();
     changed.save(&file).expect("save");
     let loaded = Settings::load(&file).expect("reload");
     assert_eq!(loaded, changed);
     assert_eq!(loaded.overlay.ui_scale(), 2.0, "scale is clamped");
     assert!((loaded.overlay.bg_opacity() - 0.6).abs() < 1e-6);
+    assert!((loaded.overlay.hover_opacity() - 0.8).abs() < 1e-6);
 }
 
 #[test]

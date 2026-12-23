@@ -625,7 +625,10 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if input.content.is_empty() {
-            (input.placeholder.clone(), theme::TEXT_HINT.into())
+            (
+                input.placeholder.clone(),
+                theme::alpha(theme::TEXT_HINT, 0.75).into(),
+            )
         } else {
             (input.display_text(), style.color)
         };
@@ -778,17 +781,17 @@ impl Render for TextInput {
             .h(theme::CONTROL_HEIGHT)
             .when(!self.borderless, |d| {
                 d.px(theme::SPACE_3)
-                    .bg(theme::RAISED)
-                    .rounded(theme::RADIUS_SMALL)
+                    .bg(theme::MENU_SURFACE)
+                    .rounded(theme::RADIUS_CONTROL)
                     .border_1()
                     .border_color(if focused {
                         theme::PRIMARY
                     } else {
-                        theme::BORDER
+                        theme::MENU_HOVER
                     })
                     .text_color(theme::TEXT)
             })
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .line_height(px(20.))
             .gap(theme::SPACE_2)
             .child(

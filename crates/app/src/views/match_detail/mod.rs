@@ -25,9 +25,13 @@ pub(crate) mod scoreboard;
 mod stats;
 mod timeline;
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui::{
-    ClipboardItem, Context, Div, Entity, IntoElement, Render, Subscription, Window, div,
-    prelude::*, px,
+    Bounds, ClipboardItem, Context, Div, Entity, IntoElement, Pixels, Render, Subscription, Window,
+    div, point, prelude::*, px,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::match_analysis::{badges, performance_ranks, rank_label};
@@ -35,16 +39,21 @@ use rl_engine::profile::{BenchmarkTier, MatchView, PlayerStats, queue};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, button, card, champion_icon, empty_state, error_state, icon_button, skeleton,
+    ButtonStyle, button, card, empty_state, error_state, icon_button, rounded_image, skeleton,
     tab_bar, tooltip,
 };
 use crate::state::AppState;
 use crate::theme;
 use crate::views::match_row::{
-    BADGES_SHOWN, Outcome, badge_pill, dot, format_duration, lp_text, more_pill, queue_name,
-    time_ago,
+    BADGES_SHOWN, Outcome, badge_pill, dot, format_duration, lp_color, lp_text, more_pill,
+    portrait_glow, queue_name, time_ago,
 };
 use crate::views::{MatchTab, Page, ProfileTab};
+use crate::window_image;
+
+/// Time for the window to show the summary card without its buttons before
+/// the card is copied.
+const SHARE_DELAY: Duration = Duration::from_millis(120);
 
 /// Which half of the analysis panel is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,14 +115,22 @@ pub struct MatchDetailPage {
     pub(crate) tier: BenchmarkTier,
     /// The Rank menu is open.
     pub(crate) tier_menu: bool,
+    /// Scroll position of the Rank menu.
+    pub(crate) tier_scroll: gpui::ScrollHandle,
     /// Death shown on the deaths map; `None` is the most impactful one.
     pub(crate) death: Option<usize>,
+    /// The breakdown of the shown death is open.
+    pub(crate) death_details: bool,
     /// Graphs tab series.
     pub(crate) graph: GraphKind,
     /// Shows the kill participation breakdown (demo screenshots).
     pub(crate) breakdown: bool,
     /// The user hid the analysis panel (or summary card).
     pub(crate) top_hidden: bool,
+    /// Where the summary card was last drawn, for the Share button.
+    hero_area: Rc<Cell<Bounds<Pixels>>>,
+    /// The summary card is being copied, so it draws no buttons.
+    sharing: bool,
     /// Game the page state belongs to; a new game resets it.
     game_id: u64,
     /// The tab of an embedded view, which keeps its own tab instead of the
@@ -147,10 +164,14 @@ impl MatchDetailPage {
             },
             tier: BenchmarkTier::Emerald,
             tier_menu: has("rank-menu"),
+            tier_scroll: gpui::ScrollHandle::new(),
             death: None,
+            death_details: has("death-details"),
             graph,
             breakdown: has("breakdown"),
             top_hidden: has("hide-analysis"),
+            hero_area: Rc::default(),
+            sharing: false,
             game_id: 0,
             embedded: None,
         }
@@ -247,9 +268,9 @@ impl Render for MatchDetailPage {
             .flex()
             .items_center()
             .justify_between()
-            .border_b_1()
-            .border_color(theme::SHADE6)
-            .px(px(12.))
+            .pt(px(4.))
+            .pl(px(12.))
+            .pr(px(8.))
             .child(
                 tab_bar(
                     "match-tab",
@@ -269,7 +290,8 @@ impl Render for MatchDetailPage {
                     },
                 )
                 .border_b_0()
-                .h(px(56.)),
+                .gap(px(6.))
+                .h(px(43.)),
             )
             .when(!game.is_arena(), |d| d.child(scoreboard::bans(game, state)));
 
@@ -288,7 +310,12 @@ impl Render for MatchDetailPage {
         };
 
         let top = if simple {
-            hero::hero(game, index, view, state)
+            let share = (window_image::SUPPORTED && !self.sharing).then(|| {
+                hero::share_button()
+                    .on_click(cx.listener(|page, _, window, cx| page.share(window, cx)))
+                    .into_any_element()
+            });
+            hero::hero(game, index, view, state, &self.hero_area, share)
         } else {
             analysis::panel(self, game, index, view, state, &entity, cx)
         };
@@ -342,7 +369,7 @@ impl Render for MatchDetailPage {
                     .flex_col()
                     .bg(theme::SURFACE)
                     .border_1()
-                    .border_color(theme::SHADE6)
+                    .border_color(theme::CARD_BORDER)
                     .rounded(theme::RADIUS_CARD)
                     .child(tab_row)
                     .child(content),
@@ -351,6 +378,59 @@ impl Render for MatchDetailPage {
 }
 
 impl MatchDetailPage {
+    /// Copies the summary card as an image: draws it once without the
+    /// buttons and in view, then copies that part of the window.
+    fn share(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sharing {
+            return;
+        }
+
+        self.sharing = true;
+        let scroll = self.state.read(cx).page_scroll.clone();
+        let before = scroll.offset();
+        let hidden = scroll.bounds().top() - self.hero_area.get().top();
+        if hidden > px(0.) {
+            scroll.set_offset(point(before.x, before.y + hidden));
+        }
+        cx.notify();
+        cx.spawn_in(window, async move |page, cx| {
+            cx.background_executor().timer(SHARE_DELAY).await;
+            let shot = page
+                .update_in(cx, |page, window, _| {
+                    let number = window_image::number(window)?;
+                    Some((number, page.hero_area.get(), window.scale_factor()))
+                })
+                .ok()
+                .flatten();
+            let png = match shot {
+                Some((number, area, scale)) => {
+                    cx.background_spawn(async move { window_image::png(number, area, scale) })
+                        .await
+                }
+                None => None,
+            };
+            // Fails only when the page is gone.
+            let _ = page.update(cx, |page, cx| {
+                page.sharing = false;
+                if hidden > px(0.) {
+                    scroll.set_offset(before);
+                }
+                let (level, message) = match png {
+                    Some(bytes) => {
+                        let image = gpui::Image::from_bytes(gpui::ImageFormat::Png, bytes);
+                        cx.write_to_clipboard(ClipboardItem::new_image(&image));
+                        (NotificationLevel::Info, "Copied the card as an image")
+                    }
+                    None => (NotificationLevel::Warning, "Could not copy the card"),
+                };
+                page.state
+                    .update(cx, |s, cx| s.notify_user(level, message.to_owned(), cx));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Requests the averages the analysis panel compares with, outside
     /// render (updating the state notifies observers).
     fn ensure_benchmark(&self, cx: &mut Context<Self>) {
@@ -396,6 +476,17 @@ impl MatchDetailPage {
     }
 }
 
+/// A bordered panel inside the details card.
+pub(crate) fn inner_panel() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .bg(theme::SHADE8)
+        .border_1()
+        .border_color(theme::STATS_BORDER)
+        .rounded(px(16.))
+}
+
 /// The load error, if the details failed.
 fn load_error(state: &AppState) -> Option<String> {
     match &state.selected_match.detail {
@@ -436,14 +527,14 @@ fn header(
     let match_id = game.match_id();
     let meta = |text: String| {
         div()
-            .text_size(theme::BODY)
+            .text_size(theme::TAB)
+            .line_height(px(20.))
             .text_color(theme::TEXT_LABEL)
             .child(text)
     };
     let copy = icon_button("match-copy-id", icons::LINK, px(32.))
-        .border_1()
-        .border_color(theme::SHADE5)
-        .bg(theme::alpha(theme::SHADE6, 0.6))
+        .rounded(px(8.))
+        .bg(theme::TITLE_FIELD)
         .tooltip(tooltip("Copy match id"))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(match_id.clone()));
@@ -453,21 +544,22 @@ fn header(
             });
         });
     let portrait = div()
-        .size(px(64.))
+        .size(px(68.))
         .flex_none()
-        .rounded(px(8.))
+        .rounded(px(16.))
         .border_2()
         .border_color(color)
-        .overflow_hidden()
-        .child(champion_icon(
+        .shadow(portrait_glow(color))
+        .child(rounded_image(
             state.champion_image(p.champion_id),
             state.champion_name(p.champion_id).unwrap_or(""),
-            px(60.),
+            px(64.),
+            px(14.),
         ));
     div()
         .flex()
         .items_center()
-        .gap(px(14.))
+        .gap(px(12.))
         .child(portrait)
         .child(
             div()
@@ -478,6 +570,7 @@ fn header(
                 .child(
                     div()
                         .text_size(px(22.))
+                        .line_height(px(28.))
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(result_title(game, p)),
@@ -490,9 +583,10 @@ fn header(
                         .when_some(game.lp_change, |d, lp| {
                             d.child(
                                 div()
-                                    .text_size(theme::BODY)
+                                    .text_size(theme::TAB)
+                                    .line_height(px(20.))
                                     .font_weight(theme::SEMIBOLD)
-                                    .text_color(if lp >= 0 { theme::WIN } else { theme::LOSS })
+                                    .text_color(lp_color(lp))
                                     .child(lp_text(lp)),
                             )
                             .child(dot())
@@ -507,9 +601,9 @@ fn header(
                         .child(meta(time_ago(game.ended_ms()))),
                 ),
         )
-        .children(all.iter().take(shown).map(|b| badge_pill(b, px(34.))))
+        .children(all.iter().take(shown).map(|b| badge_pill(b, px(32.))))
         .when(all.len() > shown, |d| {
-            d.child(more_pill(all.len() - shown, px(34.)))
+            d.child(more_pill(&all[shown..], px(32.)))
         })
         .child(copy)
 }

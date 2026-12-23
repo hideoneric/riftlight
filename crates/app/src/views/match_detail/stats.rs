@@ -1,8 +1,7 @@
 //! The Stats tab: one column per player (blue side first), rows grouped
 //! into Combat, Damage Dealt, Damage Taken and Healed, Vision, Income and
 //! Objectives. The highest value of a row is bold white, even in the page
-//! player's column; the player's other values are yellow and their KDA is
-//! bold white.
+//! player's column; the player's other values are yellow.
 
 use gpui::{Div, div, prelude::*, px};
 use rl_engine::profile::{MatchView, PlayerStats};
@@ -10,6 +9,7 @@ use rl_engine::profile::{MatchView, PlayerStats};
 use crate::components::{avatar, tabular};
 use crate::state::AppState;
 use crate::theme;
+use crate::views::match_detail::inner_panel;
 
 /// Width of the label column.
 const LABEL_WIDTH: f32 = 190.;
@@ -144,25 +144,31 @@ pub fn stats_tab(game: &MatchView, puuid: &str, state: &AppState) -> Div {
                 } else if Some(i) == me {
                     theme::YELLOW
                 } else {
-                    theme::TEXT_HINT
+                    theme::SHADE4
                 };
                 cell(short_number(v), color, top)
             })
             .collect()
     };
+    // A deathless game counts as one with a single death.
+    let kda = |p: &PlayerStats| p.kda().unwrap_or((p.kills + p.assists) as f64);
+    let best_kda = players.iter().map(|p| kda(p)).fold(0.0, f64::max);
     let mut kda_cells: Option<Vec<Div>> = Some(
         players
             .iter()
             .enumerate()
             .map(|(i, p)| {
+                let top = best_kda > 0.0 && kda(p) == best_kda;
                 cell(
                     format!("{}/{}/{}", p.kills, p.deaths, p.assists),
-                    if Some(i) == me {
+                    if top {
                         theme::TEXT
+                    } else if Some(i) == me {
+                        theme::YELLOW
                     } else {
-                        theme::TEXT_HINT
+                        theme::SHADE4
                     },
-                    Some(i) == me,
+                    top,
                 )
             })
             .collect(),
@@ -182,13 +188,13 @@ pub fn stats_tab(game: &MatchView, puuid: &str, state: &AppState) -> Div {
     );
     let group_header = |title: &str, extra: Vec<Div>| {
         div()
-            .h(px(36.))
+            .h(px(30.))
             .flex()
             .items_center()
             .px(px(12.))
-            .mt(px(6.))
-            .bg(theme::SHADE8)
-            .rounded(theme::RADIUS_SMALL)
+            .bg(theme::STATS_CARD)
+            // gpui does not clip children to the panel's round corners.
+            .rounded_t(px(15.))
             .child(
                 div()
                     .w(px(LABEL_WIDTH))
@@ -200,18 +206,16 @@ pub fn stats_tab(game: &MatchView, puuid: &str, state: &AppState) -> Div {
             )
             .children(extra)
     };
-    let mut body = div().flex().flex_col().p(px(8.));
-    for (gi, (title, rows)) in groups().into_iter().enumerate() {
-        if gi == 0 {
-            body = body
-                .child(group_header(title, portraits.take().unwrap_or_default()))
-                .child(row("KDA", kda_cells.take().unwrap_or_default()));
-        } else {
-            body = body.child(group_header(title, Vec::new()));
-        }
+    let mut body = div().flex().flex_col().p(px(8.)).gap(px(7.));
+    for (title, rows) in groups() {
+        // Only the first group has the portraits and the KDA.
+        let mut panel = inner_panel()
+            .child(group_header(title, portraits.take().unwrap_or_default()))
+            .children(kda_cells.take().map(|cells| row("KDA", cells)));
         for (label, get) in rows {
-            body = body.child(row(label, values(get)));
+            panel = panel.child(row(label, values(get)));
         }
+        body = body.child(panel);
     }
     body
 }

@@ -290,11 +290,17 @@ pub(super) fn options(role: Role, games: u64) -> BuildOptions {
         runes: rune_stats(&page.perks, games),
         // The build order falls back to Data Dragon recipes.
         item_orders: Default::default(),
+        // Rare builds move more: one falls, the others rise.
+        win_rate_change: Some(match games {
+            227 => -0.031,
+            ..=500 => 0.027,
+            _ => 0.004,
+        }),
     }
 }
 
-/// Synthetic rune samples: the page's runes are common, the other options
-/// of each row show nothing.
+/// Synthetic rune samples: the page's runes are common, some other options
+/// have a few games, the rest show nothing.
 fn rune_stats(perks: &[i64], games: u64) -> RuneStats {
     let mut stats = RuneStats::default();
     for (i, &perk) in perks.iter().enumerate() {
@@ -308,6 +314,20 @@ fn rune_stats(perks: &[i64], games: u64) -> RuneStats {
         };
     }
     stats.primary.insert(8128, sample(games / 12, 0.55));
+    for (i, rune) in [
+        9101, 9105, 8017, 8139, 8126, 8106, 8446, 8429, 8242, 8234, 8237, 8313,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let few = sample(games / (14 + i as u64), 0.47 + (i % 5) as f64 * 0.015);
+        stats.primary.entry(rune).or_insert(few);
+        stats.secondary.entry(rune).or_insert(few);
+    }
+    for (row, shard) in [(0, 5005), (1, 5001), (2, 5001)] {
+        let few = sample(games / 15, 0.5);
+        stats.shards.entry((row, shard)).or_insert(few);
+    }
     stats.total_games = games;
     stats
 }
@@ -657,40 +677,48 @@ fn classic(role: Role) -> ChampionPart {
         role: Some(blitz_role(role)),
         starting_items: vec![771056, 772003],
         core_items: vec![773089, 773020, 773157],
-        optional_items: vec![773135, 773165, 773102, 773116, 774645],
+        optional_items: vec![773135, 773165, 773102, 773116, 773100],
         spells: vec![4, 14],
         skill_order: vec![1, 2, 3, 1, 1, 4, 1, 2, 1, 2, 4, 2, 2, 3, 3, 4, 3, 3],
         masteries: vec![
             (511, 1),
-            (512, 4),
-            (522, 4),
+            (513, 4),
+            (523, 4),
             (531, 3),
-            (532, 1),
-            (541, 4),
-            (542, 1),
-            (551, 3),
-            (611, 1),
-            (612, 4),
-            (622, 3),
+            (533, 1),
+            (543, 3),
+            (552, 3),
+            (553, 1),
+            (562, 1),
+            (612, 3),
+            (613, 1),
+            (621, 3),
+            (622, 2),
         ],
         runes: vec![
-            ("quintessence".to_owned(), vec![775301, 775301, 775301]),
+            ("quintessence".to_owned(), vec![775357; 3]),
             ("mark".to_owned(), vec![775273; 9]),
-            ("seal".to_owned(), vec![775289; 9]),
-            ("glyph".to_owned(), vec![775277; 9]),
+            ("seal".to_owned(), vec![775317; 9]),
+            ("glyph".to_owned(), vec![775297; 9]),
         ],
     };
-    let tree = |name: &str, base: i64| MasteryTree {
+    // The shape of Riot's trees: the highest rank per cell, 0 for no
+    // mastery, and which masteries need another one first.
+    let tree = |name: &str, base: i64, ranks: [[u8; 4]; 6], requires: &[(i64, i64)]| MasteryTree {
         name: name.to_owned(),
-        rows: (0..6)
-            .map(|row| {
-                (0..4)
-                    .map(|col| {
-                        (row < 5 || col == 1).then(|| Mastery {
-                            id: base + (row + 1) * 10 + col + 1,
+        rows: (0..)
+            .zip(ranks)
+            .map(|(row, ranks)| {
+                (0..)
+                    .zip(ranks)
+                    .map(|(col, max_rank)| {
+                        let id = base + (row + 1) * 10 + col + 1;
+                        (max_rank > 0).then(|| Mastery {
+                            id,
                             name: format!("{name} {}", row * 4 + col + 1),
                             description: "A synthetic mastery for demo mode.".to_owned(),
-                            max_rank: if col % 2 == 0 { 4 } else { 1 },
+                            max_rank,
+                            requires: requires.iter().find(|r| r.0 == id).map(|r| r.1),
                         })
                     })
                     .collect()
@@ -707,15 +735,51 @@ fn classic(role: Role) -> ChampionPart {
     ChampionPart::Classic {
         builds: vec![build(&["AP"], role), build(&["AP", "ADC"], Role::Bottom)],
         masteries: vec![
-            tree("Offense", 500),
-            tree("Defense", 600),
-            tree("Utility", 700),
+            tree(
+                "Offense",
+                500,
+                [
+                    [1, 4, 4, 2],
+                    [0, 4, 4, 1],
+                    [3, 1, 1, 0],
+                    [2, 2, 3, 1],
+                    [1, 3, 4, 0],
+                    [0, 1, 0, 0],
+                ],
+                &[(532, 522), (533, 523), (551, 541)],
+            ),
+            tree(
+                "Defense",
+                600,
+                [
+                    [1, 3, 4, 2],
+                    [3, 3, 0, 1],
+                    [2, 2, 1, 1],
+                    [1, 3, 3, 0],
+                    [1, 3, 1, 1],
+                    [0, 1, 0, 0],
+                ],
+                &[(624, 614), (633, 613), (641, 631)],
+            ),
+            tree(
+                "Utility",
+                700,
+                [
+                    [1, 3, 3, 1],
+                    [1, 3, 3, 2],
+                    [4, 1, 3, 1],
+                    [2, 4, 3, 1],
+                    [1, 3, 0, 0],
+                    [0, 1, 0, 0],
+                ],
+                &[(741, 731), (744, 734)],
+            ),
         ],
         runes: vec![
-            rune(775301, "kBlack", "Ability Power", 4.95),
+            rune(775357, "kQuintessence", "Ability Power", 5.0),
             rune(775273, "kMark", "Magic Penetration", 1.0),
-            rune(775289, "kSeal", "Armor", 1.0),
-            rune(775277, "kGlyph", "Ability Power", 1.19),
+            rune(775317, "kSeal", "Armor", 1.0),
+            rune(775297, "kGlyph", "Ability Power", 1.2),
         ],
     }
 }
