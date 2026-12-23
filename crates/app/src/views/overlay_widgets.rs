@@ -2569,9 +2569,10 @@ mod tests {
             1.0,
             hud,
         );
-        // Centered widgets keep their offset from the screen center.
+        // Centered widgets keep their offset from the screen center. The
+        // alert's box is the 146px pill and its 30px close button.
         let center = f32::from(b.origin.x) + f32::from(b.size.width) / 2.0;
-        assert!((center - (1720.0 + (913.0 - 1000.0) * 1.28)).abs() < 1.0);
+        assert!((center - (1720.0 + (928.0 - 1000.0) * 1.28)).abs() < 1.0);
     }
 
     /// Relic spots measured by hand in a 2560x1440 game with
