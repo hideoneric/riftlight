@@ -744,7 +744,8 @@ fn news_body(title: &str) -> Vec<Block> {
             bold("Blitzcrank"),
             text("."),
         ]),
-        Block::Video("demo://video".to_owned()),
+        // One of Riot's own videos, for its thumbnail.
+        Block::Video("https://www.youtube.com/watch?v=aR-KAldshAE".to_owned()),
         heading("What is changing?"),
         para(vec![text(
             "The map gets new brush, a second river crossing and faster minion waves. Items are sorted into fewer, clearer groups.",
