@@ -300,15 +300,19 @@ impl SettingsPage {
             .gap(theme::SPACE_2)
             .pl(px(13.))
             .pr(px(10.))
-            .rounded(theme::RADIUS_SMALL)
+            .rounded(theme::RADIUS_CONTROL)
             .border_1()
-            .border_color(if open { theme::SHADE4 } else { theme::SHADE5 })
-            .bg(theme::SHADE9)
+            .border_color(if open {
+                theme::SHADE4
+            } else {
+                theme::MENU_HOVER
+            })
+            .bg(theme::RAISED)
             .text_size(theme::BODY)
             .font_weight(theme::MEDIUM)
             .text_color(theme::TEXT)
             .cursor_pointer()
-            .hover(|s| s.bg(theme::SHADE7))
+            .hover(|s| s.bg(theme::SHADE5))
             .on_click(cx.listener(move |page, _, _, cx| {
                 page.open_menu = if page.open_menu == Some(menu) {
                     None

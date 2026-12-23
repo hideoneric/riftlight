@@ -267,6 +267,17 @@ fn nav_owner(page: Page, modal: Option<Modal>) -> Option<usize> {
     })
 }
 
+/// Whether the [`NAV`] entry `index` is marked as current: it owns `page`, or
+/// its menu lists it. The Arena tier list marks "Tier List" and "Arena".
+fn nav_current(index: usize, page: Page, modal: Option<Modal>) -> bool {
+    nav_owner(page, modal) == Some(index)
+        || (!matches!(modal, Some(Modal::Settings(_)))
+            && NAV[index]
+                .menu
+                .iter()
+                .any(|&(_, target)| target == Target::Page(page)))
+}
+
 /// The nav entry that leads back to a running draft or game, if any.
 fn live_entry(state: &AppState) -> Option<(&'static str, Page)> {
     if state.in_game() || state.live_game.is_some() || state.live_roster.is_some() {
@@ -635,11 +646,11 @@ impl AppView {
 
     fn nav_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
-        let owner = nav_owner(state.page, state.modal);
         let open = self.nav_hover.or(self.menu_hover);
         let connected = state.connected();
         let overlay_on = state.settings.overlay.enabled;
         let page_now = state.page;
+        let modal_now = state.modal;
         let live = live_entry(state);
 
         let game_badge = div()
@@ -677,11 +688,15 @@ impl AppView {
                 b.child(
                     div()
                         .absolute()
-                        .top(px(-2.))
-                        .left(px(-2.))
-                        .size(px(6.))
+                        .top(px(-4.))
+                        .left(px(-4.))
+                        .size(px(10.))
+                        .p(px(2.))
                         .rounded_full()
-                        .bg(theme::ONLINE),
+                        // A ring that cuts the dot out of the gold square. As a
+                        // border it would let the green shine through its edge.
+                        .bg(theme::SHADE9)
+                        .child(div().size(px(6.)).rounded_full().bg(theme::ONLINE)),
                 )
             })
             .when(self.games_open, |b| b.child(game_switcher(&self.state, cx)));
@@ -755,7 +770,7 @@ impl AppView {
         }
 
         for (index, entry) in NAV.iter().enumerate() {
-            let current = owner == Some(index);
+            let current = nav_current(index, page_now, modal_now);
             let target = entry.target;
             let has_menu = !entry.menu.is_empty();
             let text_color = if entry.highlight {
@@ -1889,4 +1904,30 @@ fn demo_menu() -> (Option<usize>, bool, bool) {
             .position(|n| n.label.to_lowercase().replace(' ', "-") == name)
     });
     (nav, state == "profiles", state == "menu-game-switcher")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nav_marks_every_menu_with_the_page() {
+        let current = |page, modal| -> Vec<&str> {
+            (0..NAV.len())
+                .filter(|&i| nav_current(i, page, modal))
+                .map(|i| NAV[i].label)
+                .collect()
+        };
+        let arena = Page::TierList(GameMode::Arena3v3);
+        assert_eq!(current(arena, None), ["Tier List", "Arena"]);
+        assert_eq!(
+            current(Page::Classic(ClassicTab::Champions), None),
+            ["Champions", "League Classic"]
+        );
+        assert_eq!(current(Page::Augments(AugmentsTab::Arena), None), ["Arena"]);
+        assert_eq!(
+            current(arena, Some(Modal::Settings(SettingsTab::Overlays))),
+            ["Overlays"]
+        );
+    }
 }

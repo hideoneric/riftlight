@@ -75,10 +75,10 @@ const LIST_WIDTH: Pixels = px(328.);
 /// Width of the spells and items column.
 const SIDE_WIDTH: Pixels = px(220.);
 /// Width and height of a skill grid cell.
-const CELL_W: Pixels = px(20.);
-const CELL_H: Pixels = px(20.);
+const CELL_W: Pixels = px(18.);
+const CELL_H: Pixels = px(18.);
 /// Gap between skill grid cells.
-const CELL_GAP: Pixels = px(2.);
+const CELL_GAP: Pixels = px(4.);
 
 /// Click handler that gets an option's index.
 pub type IndexHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -1301,7 +1301,7 @@ pub fn skill_order_with(
     sample: Option<(f64, u64)>,
     icons: Option<&AbilityIcons>,
 ) -> Div {
-    let mut max = div().flex().items_center().gap(theme::SPACE_2);
+    let mut max = div().flex().items_center().gap(px(6.));
     for (i, &skill) in build.skill_max.iter().enumerate() {
         if i > 0 {
             max = max.child(icon(icons::CHEVRON_RIGHT, px(14.), theme::TEXT_HINT));
@@ -1316,14 +1316,19 @@ pub fn skill_order_with(
         .flex_col()
         .flex_none()
         .gap(theme::SPACE_2)
-        .child(title("Ability Max Order").text_size(px(14.)))
+        .child(
+            title("Ability Max Order")
+                .text_size(theme::TAB)
+                .line_height(px(20.))
+                .mb(px(-4.)),
+        )
         .when_some(sample, |d, (win_rate, games)| {
             d.child(
                 div()
                     .flex()
                     .items_center()
                     .gap(theme::SPACE_2)
-                    .child(list_wr_chip(win_rate))
+                    .child(list_wr_chip(win_rate).h(px(19.)).px(px(5.)))
                     .child(count_label(games)),
             )
         })
@@ -1331,8 +1336,8 @@ pub fn skill_order_with(
     div()
         .flex()
         .flex_wrap()
-        .items_end()
-        .gap_x(theme::SPACE_6)
+        .items_center()
+        .gap_x(theme::SPACE_4)
         .gap_y(px(40.))
         .child(max)
         .when(!build.skill_order.is_empty(), |d| {
@@ -1390,7 +1395,7 @@ fn max_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyElement {
 }
 
 /// The level grid alone: a header row with the passive and levels 1 to 18,
-/// then rows Q, W, E and R; one 20x20 cell per level with a 2px gap, and
+/// then rows Q, W, E and R; one 18x18 cell per level with a 4px gap, and
 /// the taken ability's cell shows its letter in the key color. Each row
 /// starts with the champion's ability icon, or a letter key without
 /// `icons`.
@@ -1435,7 +1440,8 @@ pub fn skill_grid(order: &[Skill], icons: Option<&AbilityIcons>) -> Div {
                 .flex_none()
                 .text_center()
                 .text_size(theme::META)
-                .text_color(theme::TEXT_SECONDARY)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::GRID_LEVEL)
                 .child(level.to_string())
         }));
     div()

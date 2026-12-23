@@ -326,7 +326,7 @@ fn match_sessions(
                         .rounded_l(px(8.)),
                 )
                 .child(session_header(&games, &profile.puuid, state))
-                .child(div().flex().flex_col().gap(px(10.)).pl(px(13.)).children(
+                .child(div().flex().flex_col().gap(px(9.)).pl(px(13.)).children(
                     indexes.iter().map(|&i| {
                         match_card(
                             ("profile-match", s * 1000 + i),

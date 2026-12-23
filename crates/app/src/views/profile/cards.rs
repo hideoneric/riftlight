@@ -34,10 +34,10 @@ pub fn left_card() -> Div {
         .overflow_hidden()
 }
 
-/// Card title, 15px semibold.
+/// Card title, 14px semibold.
 pub fn card_title(text: impl Into<gpui::SharedString>) -> Div {
     div()
-        .text_size(theme::SECTION)
+        .text_size(theme::TAB)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::TEXT)
         .child(text.into())
@@ -108,6 +108,7 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                         .child(
                             div()
                                 .text_size(theme::BODY)
+                                .line_height(px(21.))
                                 .font_weight(theme::SEMIBOLD)
                                 .text_color(if rank.is_ranked() {
                                     colors.text
@@ -156,11 +157,15 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
             div()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
+                .gap(px(6.))
                 .px(px(20.))
                 .pt(px(20.))
-                .pb(px(22.))
-                .child(card_title("Ranked Solo"))
+                .pb(px(16.))
+                .child(
+                    card_title("Ranked Solo")
+                        .text_size(theme::HEADING)
+                        .line_height(px(20.)),
+                )
                 .child(if profile.lookup_errors.ranks.is_some() {
                     div()
                         .text_size(theme::META)
@@ -177,8 +182,8 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                 .flex_col()
                 .px(px(24.))
                 .pt(px(16.))
-                .pb(px(12.))
-                .gap(px(8.))
+                .pb(px(5.))
+                .gap(px(10.))
                 .child(
                     div()
                         .text_size(theme::BODY)
@@ -192,7 +197,7 @@ pub fn ranked_solo(profile: &ProfileView, entity: &Entity<AppState>) -> Div {
                         .id("profile-full-history")
                         .flex()
                         .justify_center()
-                        .pt(px(6.))
+                        .pt(px(16.))
                         .text_size(theme::MICRO)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_LABEL)

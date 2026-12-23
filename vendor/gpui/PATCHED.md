@@ -1,8 +1,8 @@
 # Patched gpui 0.2.2
 
-This is gpui 0.2.2 from crates.io with three changes: Windows idle CPU
-(the vsync thread), browser-like wheel scrolling, and shaped text kept
-across frames. The root `Cargo.toml` applies it with `[patch.crates-io]`.
+This is gpui 0.2.2 from crates.io with four changes: Windows idle CPU
+(the vsync thread), browser-like wheel scrolling, shaped text kept
+across frames, and the alignment of wrapped lines. The root `Cargo.toml` applies it with `[patch.crates-io]`.
 The `examples/` and `tests/` folders of the crate are left out, and their
 `[[example]]` and `[[test]]` entries are removed from `Cargo.toml`. Nothing
 else differs from the published crate.
@@ -114,11 +114,19 @@ is cleared first. Wrapped lines still compute their wrap points again,
 but they shape their text through `layout_line`, so they use the kept
 lines too.
 
+## Alignment of wrapped lines
+
+Stock gpui counts the space at a wrap point as part of the line's width, so
+every centered line but the last sat about 2px too far left, and right
+aligned lines ended early. `aligned_origin_x` in `src/text_system/line.rs`
+leaves those spaces out. It gets the line's text to find them.
+
 ## Updating gpui
 
 When moving to a newer gpui, copy the new crate here and apply the
 changes again (search for "Riftlight patch"). Drop the vsync change if the
 Windows vsync thread no longer redraws every window on every vblank, the
-wheel change if gpui eases wheel steps itself, and the text change if
-`LineLayoutCache` keeps lines longer than two frames. Once none is needed,
+wheel change if gpui eases wheel steps itself, the text change if
+`LineLayoutCache` keeps lines longer than two frames, and the alignment
+change if gpui trims wrapped lines itself. Once none is needed,
 delete this folder and the `gpui` line under `[patch.crates-io]`.

@@ -54,7 +54,8 @@ Two text treatments recur everywhere:
 
 - Spacing steps: 4, 8, 12, 16, 24px. Cards sit 16 to 17px apart. Inner card
   padding is 16px (12px in dense tables, 20px in prose cards).
-- Card radius is 10px. Chips, pills, inputs and segmented buttons use 6px.
+- Card radius is 10px. Chips, pills and buttons use 6px, filter controls
+  (inputs, dropdowns, segmented groups) 8px.
   Champion portraits in lists use 6px; portraits in profile headers and team
   tables are circles.
 - Borders are 1px in the border token. Cards have a surface fill and a 1px
@@ -76,8 +77,9 @@ These apply on every screen unless a section overrides them.
   on the tab row's 1px bottom divider.
 - **Selected list row.** A 3px accent bar on the left edge plus a horizontal
   gradient tint of the accent at low opacity across the row.
-- **Selected segmented button.** A raised fill (one step lighter than the
-  group) on the active segment. Role icon groups use this.
+- **Selected segmented button.** The group is filled `MENU_SURFACE` with a
+  `MENU_HOVER` border and dividers; the active segment is filled `MENU_HOVER`.
+  Role icon groups use this.
 - **Disabled.** Text drops to the hint token and the element ignores input.
   Blitz shows this for a queue tab whose mode is out of rotation.
 - **Loading.** no reference found. The screenshots were taken after data
@@ -114,13 +116,15 @@ window
               12 semibold online text follows the changelog button
               (Riftlight's own)
   nav row     40px, shade8, 1px nav_border line under it, 1056px column
-    game badge 20px accent square with the League icon, 6px online dot
+    game badge 20px accent square with the League icon, 6px online dot in
+              a 2px shade9 ring
     overlay switch 24px, then the profile switcher (20px avatar, name 14
               medium, 20px up-down chevron), 8px gap
     entries   14px text, 12px side padding (about 24px between labels);
-              the current page is semibold with a 20x2 accent bar; "New
-              Dawn" is semibold accent with a 20px "NEW" badge (12 bold,
-              radius 5)
+              the current page is semibold with a 20x2 accent bar, in every
+              entry whose menu lists the page (the Arena tier list marks
+              "Tier List" and "Arena"); "New Dawn" is semibold accent with a
+              20px "NEW" badge (12 bold, radius 5)
   page        scrolls, 1056px column centered
 ```
 
@@ -187,8 +191,9 @@ Every page state has a loading (skeletons at final sizes), empty and error
 
 ### Left column, top to bottom
 
-1. **Ranked Solo card.** Rank emblem 52px, tier name in the tier text color,
-   LP right-aligned, an 8px LP bar toward the next division, "50.3% WR" and
+1. **Ranked Solo card.** Title 16px, 123px down to the divider. The titles of
+   the other cards are 14px. Rank emblem 52px, tier name in the tier text color,
+   LP right-aligned, an 8px LP bar (its fill ends square) toward the next division, "50.3% WR" and
    "24W - 21L". Then "LP History": a dot sparkline (height 46) of the last
    15 solo snapshots, one line per tier run in that tier's color, and a
    "VIEW FULL HISTORY" link to the LP History tab. Fewer than two snapshots
@@ -645,16 +650,17 @@ uses a negative margin to keep neighbors in place. The badge circle is
 
 **Ability Max Order and skill grid (bottom).**
 
-- The two blocks sit 24px apart, centered under the runes and items.
-- Left block: "Ability Max Order" (`section`), a WR chip and "10,229 GAMES"
+- The two blocks sit 16px apart, centered under the runes and items.
+- Left block: "Ability Max Order" (14px semibold), a WR chip and "10,229 GAMES"
   `micro`, then three 36px ability icons joined by small chevrons. Each
   icon sits in a 2px frame of its key color (mixed 60% into `shade10`)
   with the key letter in a dark tab in the bottom right corner. Without
   the champion's Data Dragon detail, letter keys stand in.
 - Right block: a grid with 19 columns. The header row starts with the
-  champion's passive icon and shows levels 1 to 18 in `meta` secondary.
-  Rows: Q, W, E, R, each led by the plain 20px ability icon (no letter).
-  Cells 20x20 with a 2px gap (22px pitch), `shade9` fill. The cell for the
+  champion's passive icon and shows levels 1 to 18 in `meta`
+  semibold `GRID_LEVEL`.
+  Rows: Q, W, E, R, each led by the plain 18px ability icon (no letter).
+  Cells 18x18 with a 4px gap (22px pitch), `shade9` fill. The cell for the
   ability taken at that level shows the letter in `meta` bold in that
   ability's color: Q orange `#FF5F00`, W cyan `#00F0E5`, E blue `#00B0FF`,
   R yellow `#FCD600`, sampled from the reference. Grid width is about
@@ -807,9 +813,9 @@ card, or the error with Retry.
   the order's win rate.
 - ARAM and URF: region and patch, 4-cell strip (Tier, Win rate, Pick rate,
   Matches), build card, damage breakdown, similar champions.
-- ARAM Mayhem: augments card (Prismatic, Gold, Silver groups, 163x56 tiles
-  with a 44px icon box framed in the tier color, the tier shield and a 12px
-  name, six per group until "Show All Augments"), then the build card
+- ARAM Mayhem: augments card (Prismatic, Gold, Silver groups, 166x56 tiles
+  with a 6px gap, a 46px icon box framed in the tier color, the tier shield and
+  a 12px name; group titles are inset 8px, six per group until "Show All Augments"), then the build card
   without runes (items wide, spells on the right), then similar champions.
 - Arena: 7-cell strip (Tier, Patch, Avg. Place, 1st Place, Top 4, Pick Rate,
   Appearances), Prismatics and Common Items side by side, Starting & Boots
@@ -889,7 +895,7 @@ column, 1056px wide
 - Filters per tab: Ranked and Mastery have roles, rank and region. ARAM and
   URF have region only. Arena and Arena 3v3 have no filters (the API rejects
   them). Synergies has a duo picker (Top, Jungle, Mid or Bot, then the ally
-  role, default Bot with Support), rank and region.
+  role, default Bot with Support), rank and region, and no patch label.
 - Rank dropdown: Challenger down to Iron, with the "+" variants, each with a
   small rank emblem. Region dropdown: World and 14 regions with a globe icon.
   Both menus open below the trigger and are shared with the tier list page.
@@ -1225,7 +1231,7 @@ are 14 semibold, 16px in and 8px above their group.
 Controls: the switch is 42x24 (track `toggle_on` / `toggle_off`, knob 16px
 `online` when on, 13px `toggle_knob_off` when off). Pills are 38px tall on a
 `pill_track` track with 4px padding and radius 8; the selected pill is `shade0` with dark text. Dropdowns are 36px,
-`shade9` with a `shade5` border. Plain buttons ("Open Build Folder") are
+`shade6` with a `MENU_HOVER` border and an 8px radius. Plain buttons ("Open Build Folder") are
 36px `shade6` with `shade1` text.
 
 Tabs:
@@ -1247,8 +1253,8 @@ Tabs:
   (`#242A2B`). Customize replaces the card with its options panel (`shade8`,
   12px padding, 32px close button). The previews are drawn with elements and
   Data Dragon icons, not screenshots.
-- Account: profile card (47px banner, 64px avatar in a 4px `shade6` ring,
-  name 20 bold beside it, a `menu_surface` info box 24px in with Riot ID,
+- Account: profile card (47px banner, 64px avatar in a 4px `shade9` ring,
+  name 20 bold beside it, a box in `info_box` 24px in with Riot ID,
   level, region, PUUID masked until Show Details and last login, 36px
   buttons), App Data (folder tiles 162x120) and League Accounts (rows 16px
   title, 36px red Forget). Section cards have 20px padding, a 16px title,
@@ -1323,13 +1329,13 @@ tokens, and adds the few extra tokens the layouts need.
 | Sidebar | `shade8` | `#15181E` |
 | Top bar | `nav_bar` | `#101318` |
 | Cards, panels, table bodies | `shade7` | `#16181D` |
-| Inputs, dropdowns, chips, table headers, skill grid cells | `shade6` | `#1D1F26` |
-| Row hover, selected segment, card borders, row dividers | `shade5` | `#2E3138` |
+| Dropdowns, chips, table headers | `shade6` | `#1D1F26` |
+| Row hover, card borders, row dividers | `shade5` | `#2E3138` |
 | Scrollbars, strong outlines | `shade4` | `#53575F` |
-| Primary text | `shade0` | `#F3F4F6` |
+| Primary text | `shade0` | `#EBECF0` |
 | Secondary text | `shade1` | `#AFB1B6` |
-| Labels, inactive tabs and nav icons, table headers | `shade2` | `#94979E` |
-| Hints, placeholders, disabled, "--" | `shade3` | `#787C87` |
+| Labels, inactive tabs and nav icons, table headers | `shade2` | `#999CA3` |
+| Hints, placeholders (at 75%), disabled, "--" | `shade3` | `#787C87` |
 
 ### Accent and semantic colors
 
@@ -1349,7 +1355,7 @@ tokens, and adds the few extra tokens the layouts need.
 | Second place in Arena | `arena_second` | `#BA65C6` |
 | Magic damage segment | `ap` | `#7E88F7` |
 | Physical damage segment | `ad` | `#FF5757` |
-| True damage segment | `true_dmg` | `#F3F4F6` (same as `shade0`) |
+| True damage segment | `true_dmg` | `#EBECF0` (same as `shade0`) |
 | Dashed micro bars under pick rate | `bar` | `#30D9D3` (same as `win`) |
 | Remake / neutral result | `shade3` | `#787C87` |
 
@@ -1373,6 +1379,7 @@ around 50% is `tier_4`.
 | Switch knob off | `toggle_knob_off` | `#73777F` |
 | Overlay card "Enabled" button | `enabled_fill` | `#0C3412` |
 | Settings row whose switch is on | `row_on` | `#141E1D` |
+| Fields box of the account card | `info_box` | `#181C22` |
 
 ### Tier list badges
 
@@ -1507,7 +1514,8 @@ Fame.
   line with a link to the original, 528px hero image with a 2px border and 14px radius. Below,
   a 150px table of contents (level 2 headings) and a 720px body: 15px text
   with 25px lines, 19px bold headings, bullets, quotes, images, video cards
-  (open the video in the browser) and embedded build blocks.
+  (open the video in the browser) and embedded build blocks. A bold or linked
+  champion name starts with a 22px portrait.
 
 ## Screens and their references
 

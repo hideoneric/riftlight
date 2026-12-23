@@ -473,7 +473,8 @@ impl Render for ChampionStatsPage {
             roles: matches!(table, MetaTable::Ranked | MetaTable::Mastery),
             rank: table.has_rank(),
             region: table.has_region(),
-            patch: patch.clone(),
+            // The Synergies row has no patch label, as on Blitz.gg.
+            patch: patch.clone().filter(|_| tab != StatsTab::Synergies),
         };
         let extra = (tab == StatsTab::Synergies).then(|| self.duo_controls(cx));
         let state_entity = self.state.clone();

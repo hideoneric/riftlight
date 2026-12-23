@@ -378,7 +378,8 @@ the thread sleeps otherwise. It also makes wheel scrolling work like a
 browser in every scroll area (`src/elements/div.rs`): steps ease out,
 inner lists and the page never scroll together, and quick steps stay on
 one area. Its text layout cache keeps shaped lines beyond the previous
-frame, so a page that comes back is not shaped again. Each change is
+frame, so a page that comes back is not shaped again. Centered lines leave
+the space at a wrap point out of their width. Each change is
 marked "Riftlight patch". The
 compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
 that is upstream code, left as it is. Details and how to update:

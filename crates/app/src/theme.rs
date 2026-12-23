@@ -44,11 +44,11 @@ pub const fn mix(base: Rgba, top: Rgba, amount: f32) -> Rgba {
 // ---------------------------------------------------------------- grays
 
 /// Primary text.
-pub const SHADE0: Rgba = hex(0xF3F4F6);
+pub const SHADE0: Rgba = hex(0xEBECF0);
 /// Secondary text.
 pub const SHADE1: Rgba = hex(0xAFB1B6);
 /// Labels, inactive tabs and nav icons, table headers.
-pub const SHADE2: Rgba = hex(0x94979E);
+pub const SHADE2: Rgba = hex(0x999CA3);
 /// Hints, placeholders, disabled text, "--".
 pub const SHADE3: Rgba = hex(0x787C87);
 /// Strong borders, scrollbars.
@@ -74,9 +74,12 @@ pub const NAV_BORDER: Rgba = hex(0x1A1D24);
 pub const BUILD_LIST_BG: Rgba = hex(0x1A1D24);
 /// Search field of the title bar.
 pub const TITLE_FIELD: Rgba = hex(0x25282F);
-/// Nav menus and the search dialog's input row.
+/// Nav menus, the search dialog's input row, search fields and role groups.
 pub const MENU_SURFACE: Rgba = hex(0x181A20);
-/// Hovered or selected menu row, selected settings nav row, key chips.
+/// Fields box of the account card in the settings.
+pub const INFO_BOX: Rgba = hex(0x181C22);
+/// Hovered or selected menu row, selected settings nav row, key chips,
+/// borders of filter controls and their selected segment.
 pub const MENU_HOVER: Rgba = hex(0x353940);
 /// Selected nav and tab underline, "New" badges, the game badge.
 pub const ACCENT: Rgba = hex(0xD5A038);
@@ -423,6 +426,8 @@ pub const KEY_R: Rgba = hex(0xFCD600);
 
 // ---------------------------------------------------------------- content pages
 
+/// Level numbers over the skill grid.
+pub const GRID_LEVEL: Rgba = hex(0x898D94);
 /// League Classic gold frame around champion and item icons.
 pub const CLASSIC_GOLD: Rgba = hex(0x865817);
 /// Augment and headliner card fill.
@@ -472,7 +477,7 @@ pub const AUGMENT_PRISMATIC: Rgba = hex(0xE0C5F6);
 /// Gold augment section title.
 pub const AUGMENT_GOLD: Rgba = hex(0xF4C874);
 /// Silver augment section title.
-pub const AUGMENT_SILVER: Rgba = hex(0xC9D3E0);
+pub const AUGMENT_SILVER: Rgba = hex(0x8AA3A6);
 /// League Classic parchment panel.
 pub const PARCHMENT: Rgba = hex(0xE3C48A);
 /// League Classic parchment edge.
@@ -547,8 +552,10 @@ pub const SPACE_6: Pixels = px(24.);
 
 /// Card radius.
 pub const RADIUS_CARD: Pixels = px(10.);
-/// Chips, pills, inputs, buttons, list portraits.
+/// Chips, pills, buttons, list portraits.
 pub const RADIUS_SMALL: Pixels = px(6.);
+/// Filter controls: inputs, dropdowns and segmented groups.
+pub const RADIUS_CONTROL: Pixels = px(8.);
 
 // ---------------------------------------------------------------- layout
 
@@ -622,6 +629,7 @@ mod tests {
             "key_w" => KEY_W,
             "key_e" => KEY_E,
             "key_r" => KEY_R,
+            "info_box" => INFO_BOX,
             "online" => ONLINE,
             "pill_track" => PILL_TRACK,
             "toggle_on" => TOGGLE_ON,

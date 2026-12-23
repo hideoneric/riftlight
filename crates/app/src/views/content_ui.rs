@@ -6,12 +6,13 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Bounds, Entity, FontStyle, HighlightStyle, InteractiveText, IntoElement,
-    ParentElement, Pixels, Point, SharedString, Styled, StyledText, TextAlign, TextLayout,
-    TransformationMatrix, UnderlineStyle, canvas, div, point, prelude::FluentBuilder, px, size,
+    AnyElement, App, AvailableSpace, Bounds, Entity, FontStyle, HighlightStyle, InteractiveText,
+    IntoElement, ParentElement, Pixels, Point, SharedString, Styled, StyledText, TextAlign,
+    TextLayout, TransformationMatrix, UnderlineStyle, canvas, div, point, prelude::FluentBuilder,
+    px, size,
 };
 use rl_engine::content::markup::StatIcon;
-use rl_engine::content::{ContentRequest, Line, Tone, markup};
+use rl_engine::content::{ContentRequest, Line, Span, Tone, markup};
 
 use crate::assets::icons;
 use crate::components::{error_state, icon, skeleton};
@@ -170,9 +171,70 @@ fn line_highlights(line: &Line, base: gpui::Rgba) -> (String, Vec<(Range<usize>,
     (text, highlights)
 }
 
-/// A line whose links open in the browser.
-pub fn linked_line(id: impl Into<gpui::ElementId>, line: &Line, base: gpui::Rgba) -> AnyElement {
-    let (text, highlights) = line_highlights(line, base);
+/// Size of the portrait in front of a champion's name in article text.
+const MENTION_SIZE: Pixels = px(22.);
+/// Space between the portrait and the name.
+const MENTION_GAP: Pixels = px(6.);
+/// Keeps the room for the portrait: invisible text as wide as portrait and
+/// gap (28px in the 18px semibold of article text). They are letters because
+/// gpui may break a line next to most other characters.
+const MENTION_ROOM: &str = "M0";
+
+/// The champion a span is about: a bold or linked span that is exactly the
+/// name of one of `champions`.
+fn mentioned<'a>(span: &Span, mut champions: impl Iterator<Item = (i64, &'a str)>) -> Option<i64> {
+    if !span.bold && span.link.is_none() {
+        return None;
+    }
+    let text = span.text.trim_end();
+    champions.find(|&(_, name)| name == text).map(|(id, _)| id)
+}
+
+/// A line of article text: links open in the browser, and champion names
+/// (see [`mentioned`]) start with the champion's portrait.
+pub fn linked_line(
+    id: impl Into<gpui::ElementId>,
+    line: &Line,
+    base: gpui::Rgba,
+    state: &AppState,
+) -> AnyElement {
+    // The champions to draw, by the index of the span that keeps their room.
+    let mut mentions = Vec::new();
+    let mut spans = Line::new();
+    for span in line {
+        let champion = state.static_data.as_deref().and_then(|data| {
+            let names = data.champions.iter().map(|(&id, c)| (id, c.name.as_str()));
+            mentioned(span, names)
+        });
+        if let Some(champion) = champion {
+            mentions.push((spans.len(), champion));
+            spans.push(Span {
+                text: MENTION_ROOM.to_owned(),
+                bold: true,
+                ..Span::default()
+            });
+        }
+        spans.push(span.clone());
+    }
+    let line = &spans;
+    let (text, mut highlights) = line_highlights(line, base);
+    for &(index, _) in &mentions {
+        highlights[index].1.fade_out = Some(1.);
+    }
+    // Each portrait goes in front of the span after its room.
+    let portraits: Vec<(usize, AnyElement)> = mentions
+        .into_iter()
+        .map(|(index, champion)| {
+            let portrait = match state.champion_image(champion) {
+                Some(path) => sized_img(path)
+                    .size(MENTION_SIZE)
+                    .rounded(px(3.))
+                    .into_any_element(),
+                None => div().size(MENTION_SIZE).into_any_element(),
+            };
+            (highlights[index + 1].0.start, portrait)
+        })
+        .collect();
     let mut ranges = Vec::new();
     let mut links = Vec::new();
     let mut offset = 0;
@@ -187,15 +249,46 @@ pub fn linked_line(id: impl Into<gpui::ElementId>, line: &Line, base: gpui::Rgba
         offset = end;
     }
     let styled = StyledText::new(text).with_highlights(highlights);
-    if ranges.is_empty() {
-        return styled.into_any_element();
+    let layout = styled.layout().clone();
+    let text = if ranges.is_empty() {
+        styled.into_any_element()
+    } else {
+        InteractiveText::new(id, styled)
+            .on_click(ranges, move |i, _, cx: &mut App| {
+                if let Some(url) = links.get(i) {
+                    cx.open_url(url);
+                }
+            })
+            .into_any_element()
+    };
+    if portraits.is_empty() {
+        return text;
     }
-    InteractiveText::new(id, styled)
-        .on_click(ranges, move |i, _, cx: &mut App| {
-            if let Some(url) = links.get(i) {
-                cx.open_url(url);
+    // The text knows where the names ended up once it is laid out, so the
+    // portraits are placed in the canvas after it.
+    let placed = canvas(
+        move |_, window, cx| {
+            let middle = (layout.line_height() - MENTION_SIZE) / 2.;
+            portraits
+                .into_iter()
+                .filter_map(|(name, mut portrait)| {
+                    let at = layout.position_for_index(name)?;
+                    let origin = at + point(-MENTION_GAP - MENTION_SIZE, middle);
+                    portrait.prepaint_as_root(origin, AvailableSpace::min_size(), window, cx);
+                    Some(portrait)
+                })
+                .collect::<Vec<_>>()
+        },
+        |_, portraits, window, cx| {
+            for mut portrait in portraits {
+                portrait.paint(window, cx);
             }
-        })
+        },
+    );
+    div()
+        .relative()
+        .child(text)
+        .child(placed.absolute().inset_0())
         .into_any_element()
 }
 
@@ -269,9 +362,12 @@ fn glyph_origin(layout: &TextLayout, index: usize, align: TextAlign) -> Option<P
         0 => px(0.),
         n => text.x_for_index(breaks[n - 1]),
     };
-    let row_end = breaks
-        .get(row)
-        .map_or(text.width, |&end| text.x_for_index(end));
+    // The spaces at a wrap point do not count, as in gpui's own alignment.
+    let row_end = breaks.get(row).map_or(text.width, |&end| {
+        let chars = layout.text();
+        let row = chars.get(..end).map(|t| t.trim_end_matches(' ').len());
+        text.x_for_index(row.unwrap_or(end))
+    });
     let bounds = layout.bounds();
     let free = bounds.size.width - (row_end - row_start);
     let shift = match align {
@@ -511,6 +607,29 @@ mod tests {
         assert_eq!(text, "Gain 3% \u{2003}) Shield");
         assert_eq!(line_glyphs(&lines[0]), vec![(8, StatIcon::Health)]);
         assert!(text[8..].starts_with(GLYPH_SPACE));
+    }
+
+    #[test]
+    fn champion_mentions() {
+        let names = || [(53, "Blitzcrank"), (64, "Lee Sin")].into_iter();
+        let bold = |text: &str| Span {
+            text: text.to_owned(),
+            bold: true,
+            ..Span::default()
+        };
+        assert_eq!(mentioned(&bold("Blitzcrank"), names()), Some(53));
+        assert_eq!(mentioned(&bold("Lee Sin "), names()), Some(64));
+        assert_eq!(mentioned(&bold("Blitzcrank buffs"), names()), None);
+        let plain = Span {
+            bold: false,
+            ..bold("Blitzcrank")
+        };
+        assert_eq!(mentioned(&plain, names()), None);
+        let link = Span {
+            link: Some("https://example.test/blitzcrank".to_owned()),
+            ..plain
+        };
+        assert_eq!(mentioned(&link, names()), Some(53));
     }
 
     #[test]

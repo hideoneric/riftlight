@@ -192,7 +192,7 @@ impl AugmentsPage {
                     .px(px(12.))
                     .flex()
                     .items_center()
-                    .rounded(theme::RADIUS_SMALL)
+                    .rounded(theme::RADIUS_CONTROL)
                     .border_1()
                     .border_color(theme::MENU_HOVER)
                     .bg(theme::AUGMENT_CARD)
