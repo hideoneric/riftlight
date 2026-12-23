@@ -1283,6 +1283,25 @@ async fn match_from_riot(
     })
 }
 
+/// Writes each profile from `profiles` to `path`, or deletes the file when
+/// there is none.
+async fn save_last_profile(
+    mut profiles: watch::Receiver<Option<Box<ProfileView>>>,
+    path: std::path::PathBuf,
+) {
+    while profiles.changed().await.is_ok() {
+        let profile = profiles.borrow_and_update().clone();
+        let path = path.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::last_profile::save(profile.as_deref(), &path)
+        })
+        .await;
+        if let Ok(Err(e)) = saved {
+            tracing::warn!(error = %e, "could not save the last profile");
+        }
+    }
+}
+
 /// Milliseconds since the Unix epoch.
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -1356,9 +1375,17 @@ enum Internal {
     /// Roster of the game with this id.
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
     CrawlerDone(std::result::Result<CrawlProgress, String>),
-    OwnGames(std::result::Result<Vec<MatchView>, String>),
+    OwnGames {
+        /// The account the games were loaded for.
+        puuid: String,
+        games: std::result::Result<Vec<MatchView>, String>,
+    },
     /// The logged-in player's Arena challenge.
-    ArenaGod(Option<ArenaGod>),
+    ArenaGod {
+        /// The account the challenge was loaded for.
+        puuid: String,
+        arena_god: Option<ArenaGod>,
+    },
     /// The wait before the next history load for `awaited_game` is over.
     RetryHistory,
     LookedUp {
@@ -1450,6 +1477,10 @@ struct Actor {
     own_games: Option<Vec<MatchView>>,
     /// The logged-in summoner's Arena challenge, once loaded.
     arena_god: Option<ArenaGod>,
+    /// The profile saved for the next start. It also stands in for data the
+    /// client has not sent or could not load. One task writes it, so two
+    /// writes never overlap and only the newest waiting one is written.
+    last_profile: watch::Sender<Option<Box<ProfileView>>>,
     /// The game that just ended and the history loads left until it is
     /// listed, so the after-game page can switch to its match details.
     awaited_game: Option<(u64, u32)>,
@@ -1481,8 +1512,29 @@ impl Actor {
     ) {
         let (internal, mut internal_rx) = mpsc::unbounded_channel();
         let (connector_tx, mut connector_rx) = mpsc::unbounded_channel();
+        let mut actor = Actor::new(settings, paths, events, internal);
+        actor.start(connector_tx);
+        loop {
+            tokio::select! {
+                command = commands.recv() => match command {
+                    Ok(Command::Shutdown) | Err(_) => break,
+                    Ok(command) => actor.handle_command(command),
+                },
+                Some(msg) = connector_rx.recv() => actor.handle_connector(msg),
+                Some(msg) = internal_rx.recv() => actor.handle_internal(msg),
+            }
+        }
+        actor.stop();
+    }
+
+    fn new(
+        settings: Settings,
+        paths: Paths,
+        events: Events,
+        internal: mpsc::UnboundedSender<Internal>,
+    ) -> Actor {
         let (poll_mode, _) = watch::channel(PollMode::default());
-        let mut actor = Actor {
+        Actor {
             settings,
             paths,
             events,
@@ -1530,6 +1582,7 @@ impl Actor {
             own_ranks: Vec::new(),
             own_games: None,
             arena_god: None,
+            last_profile: watch::channel(None).0,
             awaited_game: None,
             history_retry: None,
             poll_mode,
@@ -1540,19 +1593,7 @@ impl Actor {
             camps: Vec::new(),
             roster_game: None,
             tasks: Vec::new(),
-        };
-        actor.start(connector_tx);
-        loop {
-            tokio::select! {
-                command = commands.recv() => match command {
-                    Ok(Command::Shutdown) | Err(_) => break,
-                    Ok(command) => actor.handle_command(command),
-                },
-                Some(msg) = connector_rx.recv() => actor.handle_connector(msg),
-                Some(msg) = internal_rx.recv() => actor.handle_internal(msg),
-            }
         }
-        actor.stop();
     }
 
     fn start(&mut self, connector_tx: mpsc::UnboundedSender<ConnectorMsg>) {
@@ -1565,6 +1606,7 @@ impl Actor {
                 "Could not create Riftlight's folders: {e}"
             )));
         }
+        self.load_last_profile();
 
         // One scanner for the life of the engine, so each scan only reads
         // processes that started since the last one.
@@ -1611,6 +1653,30 @@ impl Actor {
         if self.settings.check_for_updates {
             self.check_for_update();
         }
+    }
+
+    /// Sends the saved profile of the last account and starts the task that
+    /// saves newer ones. Runs before the connector, so the saved profile
+    /// never replaces the client's own answer.
+    fn load_last_profile(&mut self) {
+        let path = self.paths.last_profile_file();
+        let account = self.settings.seen_accounts.first();
+        if let Some(profile) = crate::last_profile::load(&path, account).map(Box::new) {
+            self.last_profile.send_replace(Some(profile.clone()));
+            self.events.send(EngineEvent::Profile(profile));
+        }
+        let profiles = self.last_profile.subscribe();
+        self.tasks
+            .push(tokio::spawn(save_last_profile(profiles, path)));
+    }
+
+    /// The saved profile, if it is the account `puuid`'s.
+    fn saved_profile(&self, puuid: &str) -> Option<Box<ProfileView>> {
+        self.last_profile
+            .borrow()
+            .as_ref()
+            .filter(|p| p.puuid == puuid)
+            .cloned()
     }
 
     /// Asks GitHub for a newer release in the background and tells the UI
@@ -1757,6 +1823,14 @@ impl Actor {
         self.events
             .send(EngineEvent::Settings(Box::new(self.settings.clone())));
 
+        // Forgetting an account also forgets its saved profile.
+        let forgotten = self.last_profile.borrow().as_ref().is_some_and(|p| {
+            let accounts = &self.settings.seen_accounts;
+            accounts.iter().all(|a| a.puuid != p.puuid)
+        });
+        if forgotten {
+            self.last_profile.send_replace(None);
+        }
         if old.locale != self.settings.locale {
             self.load_static_data();
         }
@@ -2071,6 +2145,12 @@ impl Actor {
             return;
         }
         let changed = self.summoner.as_ref().map(|s| &s.puuid) != Some(&summoner.puuid);
+        if changed && self.summoner.is_some() {
+            // Another account logged in: nothing of the old one is its own.
+            self.own_games = None;
+            self.own_ranks.clear();
+            self.arena_god = None;
+        }
         self.remember_account(&summoner);
         self.summoner = Some(summoner.clone());
         self.events.send(EngineEvent::Summoner(summoner));
@@ -2101,20 +2181,24 @@ impl Actor {
     }
 
     fn refresh_history(&self) {
-        let Some(client) = self.lcu.clone() else {
+        // Without a summoner there is nothing to load yet; `on_summoner`
+        // loads the history when it arrives.
+        let (Some(client), Some(summoner)) = (self.lcu.clone(), &self.summoner) else {
             return;
         };
+        let puuid = summoner.puuid.clone();
         let tx = self.internal.clone();
-        let challenges = (client.clone(), tx.clone());
+        let challenges = (client.clone(), tx.clone(), puuid.clone());
         self.spawn(async move {
             let games = load_own_games(client).await;
-            Self::send_internal(&tx, Internal::OwnGames(games));
+            Self::send_internal(&tx, Internal::OwnGames { puuid, games });
         });
         self.spawn(async move {
-            let (client, tx) = challenges;
+            let (client, tx, puuid) = challenges;
             match client.challenges().await {
                 Ok(all) => {
-                    Self::send_internal(&tx, Internal::ArenaGod(ArenaGod::from_lcu(&all)));
+                    let arena_god = ArenaGod::from_lcu(&all);
+                    Self::send_internal(&tx, Internal::ArenaGod { puuid, arena_god });
                 }
                 Err(e) => tracing::debug!(error = %e, "could not load the challenges"),
             }
@@ -2151,6 +2235,17 @@ impl Actor {
         let (Some(summoner), Some(games)) = (&self.summoner, &self.own_games) else {
             return;
         };
+        // Ranks or a challenge that did not load must not replace good ones.
+        // The client lists every queue, so no ranks means not loaded.
+        let saved = self.saved_profile(&summoner.puuid);
+        let ranks = match &saved {
+            Some(saved) if self.own_ranks.is_empty() => saved.ranks.clone(),
+            _ => self.own_ranks.clone(),
+        };
+        let arena_god = self
+            .arena_god
+            .clone()
+            .or_else(|| saved.and_then(|p| p.arena_god));
         let lp_history = self.lp_history.of(&summoner.puuid);
         let mut matches = games.clone();
         assign_lp_changes(&mut matches, &lp_history);
@@ -2163,20 +2258,25 @@ impl Actor {
         } else {
             summoner.game_name.clone()
         };
-        self.events.send(EngineEvent::Profile(Box::new(ProfileView {
+        let profile = Box::new(ProfileView {
             puuid: summoner.puuid.clone(),
             game_name,
             tag_line: summoner.tag_line.clone(),
             profile_icon_id: summoner.profile_icon_id,
             level: i64::try_from(summoner.summoner_level).unwrap_or(0),
             platform,
-            ranks: self.own_ranks.clone(),
+            ranks,
             matches,
             lp_history,
-            arena_god: self.arena_god.clone(),
+            arena_god,
             lookup_errors: LookupErrors::default(),
             source: ProfileSource::Client,
-        })));
+        });
+        // No games can mean that they failed to load, so do not save that.
+        if !profile.matches.is_empty() {
+            self.last_profile.send_replace(Some(profile.clone()));
+        }
+        self.events.send(EngineEvent::Profile(profile));
     }
 
     fn load_match(&mut self, platform: String, game_id: u64, puuid: String) {
@@ -3254,23 +3354,33 @@ impl Actor {
                     self.maybe_auto_import();
                 }
             }
-            Internal::OwnGames(Ok(games)) => {
+            // An answer for an account that has logged out since.
+            Internal::OwnGames { puuid, .. } | Internal::ArenaGod { puuid, .. }
+                if self.summoner.as_ref().map(|s| &s.puuid) != Some(&puuid) => {}
+            Internal::OwnGames {
+                games: Ok(games), ..
+            } => {
                 self.own_games = Some(games);
                 self.emit_profile();
                 self.await_listed_game();
             }
-            Internal::ArenaGod(arena_god) => {
+            Internal::ArenaGod { arena_god, .. } => {
                 if self.arena_god != arena_god {
                     self.arena_god = arena_god;
                     self.emit_profile();
                 }
             }
-            Internal::OwnGames(Err(e)) => {
+            Internal::OwnGames {
+                puuid,
+                games: Err(e),
+            } => {
                 self.events.send(EngineEvent::warning(e));
-                // Show the profile without games rather than a page that
-                // loads forever; keep the games of an earlier load.
+                // Show the profile with the saved games, or without games
+                // rather than a page that loads forever; keep the games of
+                // an earlier load.
                 if self.own_games.is_none() {
-                    self.own_games = Some(Vec::new());
+                    let saved = self.saved_profile(&puuid);
+                    self.own_games = Some(saved.map(|p| p.matches).unwrap_or_default());
                     self.emit_profile();
                 }
                 // Retrying would repeat the warning.
@@ -3797,6 +3907,112 @@ mod tests {
         assert_eq!(tags(with_chosen(&resolved, Some(&other))), ["Default"]);
         let other_role = ((103, Some(Role::Top)), build(&["Pro"]));
         assert_eq!(tags(with_chosen(&resolved, Some(&other_role))), ["Default"]);
+    }
+
+    #[tokio::test]
+    async fn the_last_profile_survives_failed_loads_and_a_restart() {
+        fn games(puuid: &str, games: std::result::Result<&[u64], &str>) -> Internal {
+            Internal::OwnGames {
+                puuid: puuid.to_owned(),
+                games: games
+                    .map(|ids| {
+                        ids.iter()
+                            .map(|&game_id| MatchView {
+                                game_id,
+                                ..MatchView::default()
+                            })
+                            .collect()
+                    })
+                    .map_err(str::to_owned),
+            }
+        }
+        fn summoner(puuid: &str) -> Summoner {
+            Summoner {
+                puuid: puuid.to_owned(),
+                game_name: puuid.to_owned(),
+                ..Summoner::default()
+            }
+        }
+        /// Account, ranks and game ids of the last profile sent.
+        fn sent(
+            events: &async_channel::Receiver<EngineEvent>,
+        ) -> Option<(String, usize, Vec<u64>)> {
+            let mut last = None;
+            while let Ok(event) = events.try_recv() {
+                if let EngineEvent::Profile(p) = event {
+                    let ids = p.matches.iter().map(|m| m.game_id).collect();
+                    last = Some((p.puuid.clone(), p.ranks.len(), ids));
+                }
+            }
+            last
+        }
+        async fn wait_for(what: &str, done: impl Fn() -> bool) {
+            for _ in 0..500 {
+                if done() {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            panic!("timed out: {what}");
+        }
+
+        let root = std::env::temp_dir().join(format!("rl-last-actor-{}", std::process::id()));
+        let paths = Paths::under(&root);
+        let file = paths.last_profile_file();
+        let start = |settings: Settings| {
+            let (tx, events) = async_channel::unbounded();
+            let (internal, _) = mpsc::unbounded_channel();
+            let mut actor = Actor::new(settings, paths.clone(), Events(tx), internal);
+            actor.load_last_profile();
+            (actor, events)
+        };
+        let ranked: RankedStats = serde_json::from_value(serde_json::json!({
+            "queues": [{ "queueType": "RANKED_SOLO_5x5", "tier": "GOLD", "division": "II" }]
+        }))
+        .unwrap();
+
+        // The first login saves the profile.
+        let (mut actor, events) = start(Settings::default());
+        assert_eq!(sent(&events), None);
+        actor.on_summoner(summoner("a"));
+        actor.on_ranked(ranked);
+        actor.handle_internal(games("a", Ok(&[1, 2])));
+        assert_eq!(sent(&events), Some(("a".into(), 1, vec![1, 2])));
+        wait_for("the profile is saved", || file.exists()).await;
+        let settings = actor.settings.clone();
+        actor.stop();
+
+        // The next start shows it before the client runs, and keeps it when
+        // the client's history and ranks do not load.
+        let (mut actor, events) = start(settings);
+        assert_eq!(sent(&events), Some(("a".into(), 1, vec![1, 2])));
+        actor.on_summoner(summoner("a"));
+        actor.handle_internal(games("a", Err("not ready")));
+        assert_eq!(sent(&events), Some(("a".into(), 1, vec![1, 2])));
+
+        // Another account gets nothing of the first one, also when an
+        // answer for the first one arrives late.
+        actor.on_summoner(summoner("b"));
+        actor.handle_internal(games("a", Ok(&[1, 2])));
+        assert_eq!(sent(&events), None);
+        actor.handle_internal(games("b", Ok(&[3])));
+        assert_eq!(sent(&events), Some(("b".into(), 0, vec![3])));
+        let account = |name: &str| crate::settings::SeenAccount {
+            puuid: name.to_owned(),
+            ..Default::default()
+        };
+        wait_for("the other profile is saved", || {
+            crate::last_profile::load(&file, Some(&account("b"))).is_some()
+        })
+        .await;
+
+        // Forgetting the account deletes its file.
+        let mut settings = actor.settings.clone();
+        settings.seen_accounts.retain(|a| a.puuid != "b");
+        actor.update_settings(settings);
+        wait_for("the file is deleted", || !file.exists()).await;
+        actor.stop();
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

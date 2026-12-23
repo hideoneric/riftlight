@@ -172,6 +172,8 @@ window shows, since nothing can be clicked in a scripted run:
   area reads it in its own demo file. `in-game` puts the client in a game
   on any start page, which shows the "Live Game" banner; without it only
   the live game and overlay pages (or no `RIFTLIGHT_PAGE`) are in game.
+  `offline` closes the client, so `home` shows the last account's saved
+  profile.
   `setup-champ-select`, `setup-in-game` and `setup-search` open the setup
   dialog on a later step, `update` shows the title bar's update
   button, and `update-downloading` shows it mid-download.

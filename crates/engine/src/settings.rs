@@ -644,7 +644,7 @@ pub fn resolve_api_key(env: Option<&str>, file: Option<&ApiKey>) -> Option<Strin
 
 /// Writes `bytes` to a temporary file next to `path` (mode `0600` on Unix),
 /// syncs it and renames it over `path`.
-fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let io_err = |p: &Path| {
         let p = p.to_owned();
         move |source| Error::Io { path: p, source }

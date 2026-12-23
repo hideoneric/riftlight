@@ -502,7 +502,9 @@ pub enum EngineEvent {
     ImportResult(ImportReport),
     /// The logged-in summoner's profile: ranks, recent games with every
     /// player, and the recorded LP history. Sent after the match history
-    /// loads and whenever the ranked standing changes.
+    /// loads and whenever the ranked standing changes. At startup, before
+    /// the client connects, it is the saved profile of the account that
+    /// logged in last (see `last_profile`), if there is one.
     Profile(Box<ProfileView>),
     /// End of game stats of the last game.
     EndOfGame(Box<EogStatsBlock>),

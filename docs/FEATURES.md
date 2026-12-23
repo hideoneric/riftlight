@@ -76,7 +76,7 @@ the Windows demo checks and remaining live tests.
 
 | Feature | Status | Data source | Notes |
 | --- | --- | --- | --- |
-| Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. |
+| Your profile, ranks, recent matches | Built | LCU summoner, ranked stats and up to 20 recent games | Overview, Champion Pool and LP History tabs. If a full game request fails, the profile keeps the history entry. While the client is closed, the page shows the last account's saved profile (`last_profile.json`). |
 | Match cards grouped by session | Built | Same games | Clicking a card opens Match Details |
 | Post-game summary | Built | LCU end-of-game stats | Live Game shows the result and the match details scoreboard from the end-of-game stats, then the full match details (summary card, scoreboard and tabs) once the game appears in history. The engine reloads the history every 10 seconds, up to 12 times, until the game is listed. Try `RIFTLIGHT_PAGE=post_game` in demo mode. |
 | Arena God Challenge card | Built | LCU challenges (challenge 602002) | Only for the logged-in player |

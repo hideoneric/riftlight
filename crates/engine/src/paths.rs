@@ -18,7 +18,7 @@ use directories::ProjectDirs;
 pub struct Paths {
     /// `settings.toml` and `builds/`.
     pub config_dir: PathBuf,
-    /// `stats.sqlite`.
+    /// `stats.sqlite` and `last_profile.json`.
     pub data_dir: PathBuf,
     /// `ddragon/`, `images/` and `updates/`.
     pub cache_dir: PathBuf,
@@ -66,6 +66,11 @@ impl Paths {
         self.data_dir.join("stats.sqlite")
     }
 
+    /// `<data>/last_profile.json`, the logged-in player's last profile.
+    pub fn last_profile_file(&self) -> PathBuf {
+        self.data_dir.join("last_profile.json")
+    }
+
     /// `<cache>/ddragon`.
     pub fn ddragon_dir(&self) -> PathBuf {
         self.cache_dir.join("ddragon")
@@ -100,6 +105,10 @@ mod tests {
         assert_eq!(p.settings_file(), Path::new("/tmp/rl/config/settings.toml"));
         assert_eq!(p.builds_dir(), Path::new("/tmp/rl/config/builds"));
         assert_eq!(p.stats_db(), Path::new("/tmp/rl/data/stats.sqlite"));
+        assert_eq!(
+            p.last_profile_file(),
+            Path::new("/tmp/rl/data/last_profile.json")
+        );
         assert_eq!(p.ddragon_dir(), Path::new("/tmp/rl/cache/ddragon"));
         assert_eq!(p.images_dir(), Path::new("/tmp/rl/cache/images"));
         assert_eq!(p.updates_dir(), Path::new("/tmp/rl/cache/updates"));

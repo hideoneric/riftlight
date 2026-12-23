@@ -876,7 +876,8 @@ const SEARCHED: usize = 6;
 ///
 /// `RIFTLIGHT_DEMO_STATE=update` adds a newer release, which shows the
 /// title bar's "Update" button; `update-downloading` shows it while the
-/// release downloads.
+/// release downloads. `offline` closes the client, so the profile page
+/// shows the last account's saved profile.
 pub fn initial_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEvent> {
     use rl_engine::update::{Download, RELEASES_PAGE, Release, UpdateProgress};
 
@@ -908,6 +909,14 @@ fn startup_events(settings: &Settings, start: Option<StartPage>) -> Vec<EngineEv
     } else {
         GameflowPhase::None
     };
+    // The client is closed; the profile is the saved one.
+    if std::env::var("RIFTLIGHT_DEMO_STATE").is_ok_and(|s| s.trim() == "offline") {
+        return vec![
+            EngineEvent::Settings(Box::new(settings.clone())),
+            EngineEvent::Connection(ConnectionState::Disconnected),
+            EngineEvent::Profile(Box::new(profile::own_profile())),
+        ];
+    }
     if live_game::post_game() {
         return vec![
             EngineEvent::Settings(Box::new(settings.clone())),

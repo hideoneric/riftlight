@@ -1,5 +1,6 @@
-//! The player profile: the logged-in player (from the League client) or the
-//! last looked-up player (Riot API), with one layout for both.
+//! The player profile: the logged-in player (from the League client, or the
+//! saved profile of the last one while it is closed) or the last looked-up
+//! player (Riot API), with one layout for all.
 //!
 //! - Header: 64px round profile icon with the level under it, `Name #TAG`,
 //!   a copy button on the right. Tabs Overview, Champion Pool, LP History
@@ -11,8 +12,9 @@
 //! - Champion Pool ([`pool`]): champions grouped by role.
 //! - LP History ([`lp`]): the recorded LP over time.
 //!
-//! States: waiting for the League client, loading skeletons, a failed
-//! lookup or partial result with Retry, and an empty match list.
+//! States: waiting for the League client (no saved profile yet), loading
+//! skeletons, a failed lookup or partial result with Retry, and an empty
+//! match list.
 
 pub mod cards;
 pub mod lp;
@@ -106,10 +108,10 @@ impl Render for ProfilePage {
                     "Search for a player by Riot ID (Name#TAG) with the search box above.",
                 )));
             }
-            (false, _) if !state.connected() => return waiting_view(&entity),
             (false, _) => match state.profile.as_deref() {
                 Some(profile) => profile,
-                None => return loading_view(None),
+                None if state.connected() => return loading_view(None),
+                None => return waiting_view(&entity),
             },
         };
 

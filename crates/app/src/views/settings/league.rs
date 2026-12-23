@@ -302,10 +302,7 @@ fn account_tile(
 ) -> AnyElement {
     let icon_path = state.profile_icon_image(account.profile_icon_id);
     let riot_id = account.riot_id();
-    let own = state
-        .summoner
-        .as_ref()
-        .is_some_and(|s| s.puuid == account.puuid);
+    let own = state.own_puuid() == Some(account.puuid.as_str());
     let backdrop: Option<AnyElement> = icon_path.clone().map(|path| {
         // Round corners of its own: gpui clips children to a square.
         sized_img(path)

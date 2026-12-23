@@ -550,6 +550,13 @@ every caller and this document.
   standing differs from the last one (at most `MAX_SNAPSHOTS` per player
   and queue). `assign_lp_changes` gives a game its LP change when two
   snapshots are one game apart.
+- `last_profile` module: the logged-in player's last `ProfileView` in
+  `<data>/last_profile.json` (`Paths::last_profile_file`). The engine saves
+  it whenever it sends a profile with games. At startup it sends the saved
+  one as `Profile`, if it belongs to the newest entry of `seen_accounts`,
+  so the app shows the last account while the client is closed. The saved
+  games, ranks and challenge also stand in when the client fails to load
+  its own. Forgetting the account deletes the file.
 - `match_analysis` module, pure and unit tested: performance score and
   ranks (MVP), badges, win probability, team gold lead, farming and combat
   analysis against a Blitz.gg benchmark, play sessions, per-champion totals
@@ -676,7 +683,8 @@ every caller and this document.
   - `ImportResult(ImportReport)`: which parts were written and the problems.
   - `Profile(Box<ProfileView>)`: the logged-in player's ranks, last 20
     games with every player, and LP history. Sent after the match history
-    loads and when the ranked standing changes.
+    loads and when the ranked standing changes. At startup it is the saved
+    profile of the last account, if there is one (see `last_profile`).
   - `EndOfGame(Box<EogStatsBlock>)`.
   - `LiveGame(Option<LiveGameSnapshot>)`: game data, objective timers and
     camp timers; `None` when the game ends. A poll that returns the same
@@ -898,7 +906,8 @@ Rune tree colors: Precision `#D9B66F`, Domination `#D94444`, Sorcery
 
 - config, `%APPDATA%\riftlight\Riftlight\config`: `settings.toml`,
   `lp_history.json`, `builds/`
-- data, `%APPDATA%\riftlight\Riftlight\data`: `stats.sqlite`
+- data, `%APPDATA%\riftlight\Riftlight\data`: `stats.sqlite`,
+  `last_profile.json`
 - cache, `%LOCALAPPDATA%\riftlight\Riftlight\cache`: `ddragon/`, `images/`
 
 On Linux (development only) they are `~/.config/riftlight`,

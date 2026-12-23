@@ -286,6 +286,7 @@ runes before it writes a page.
 | LP history | `%APPDATA%\riftlight\Riftlight\config\lp_history.json` |
 | Build overrides | `%APPDATA%\riftlight\Riftlight\config\builds\` |
 | Local statistics | `%APPDATA%\riftlight\Riftlight\data\stats.sqlite` |
+| Your last profile | `%APPDATA%\riftlight\Riftlight\data\last_profile.json` |
 | Game data and images | `%LOCALAPPDATA%\riftlight\Riftlight\cache\` |
 
 On macOS, look in `~/Library/Application Support/gg.riftlight.Riftlight/`
