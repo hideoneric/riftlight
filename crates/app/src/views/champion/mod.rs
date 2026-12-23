@@ -39,8 +39,8 @@ use rl_engine::{BuildSource, ChampionPart, PartKey, PartRequest};
 use crate::assets::icons;
 use crate::components::{
     TextInput, TextInputEvent, card, champion_icon, dashed_bar, delayed, dropdown_button,
-    empty_state, error_state, icon, rank_filter_emblem, role_name, role_segmented, skeleton,
-    stat_cell, stat_strip, stat_value, tabular,
+    empty_state, error_state, icon, item_icon, rank_filter_emblem, role_name, role_segmented,
+    skeleton, stat_cell, stat_strip, stat_value, tabular,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::{AppState, PartState};
@@ -622,7 +622,7 @@ impl ChampionPage {
                             .h(px(32.))
                             .px(theme::SPACE_2)
                             .rounded(px(4.))
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .cursor_pointer()
                             .text_color(if selected {
                                 theme::TEXT
@@ -775,7 +775,7 @@ fn header_portrait(path: Option<std::path::PathBuf>, name: &str, grade: Option<T
         .child(
             div()
                 .size_full()
-                .rounded(theme::RADIUS_CARD)
+                .rounded(theme::RADIUS_INNER)
                 .border_2()
                 .border_color(frame)
                 .overflow_hidden()
@@ -795,10 +795,54 @@ fn header_portrait(path: Option<std::path::PathBuf>, name: &str, grade: Option<T
         })
 }
 
-/// The tier shield (the shared one from `stats_common`), `size` wide.
+/// An ability icon with its key letter in a 20px tab in the top left
+/// corner. The selected one has a blue tab and frame.
+fn ability_icon(
+    path: Option<std::path::PathBuf>,
+    key: &'static str,
+    size: gpui::Pixels,
+    selected: bool,
+) -> Div {
+    div()
+        .relative()
+        .size(size)
+        .child(item_icon(path, size))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(20.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_tl(px(4.))
+                .rounded_br(px(4.))
+                .bg(if selected {
+                    theme::AP
+                } else {
+                    theme::alpha(theme::SHADE10, 0.8)
+                })
+                .text_size(theme::BODY)
+                .font_weight(theme::BOLD)
+                .text_color(theme::TEXT)
+                .child(key),
+        )
+        .when(selected, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(4.))
+                    .border_2()
+                    .border_color(theme::AP),
+            )
+        })
+}
+
 /// A player picture for one-trick and pro rows: a `size` rounded square
-/// with a 2px `frame` and the region tag ("KR", "EUW") over its bottom
-/// edge.
+/// with a 2px `frame` and the region tag ("KR", "EUW") in its bottom right
+/// corner, on the frame's color.
 fn player_avatar(
     path: Option<std::path::PathBuf>,
     name: &str,
@@ -826,26 +870,22 @@ fn player_avatar(
             d.child(
                 div()
                     .absolute()
-                    .bottom(px(-4.))
-                    .left_0()
+                    .bottom_0()
                     .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .px(px(3.))
-                            .rounded(px(3.))
-                            .bg(theme::SHADE10)
-                            .text_size(px(9.))
-                            .line_height(px(11.))
-                            .font_weight(theme::BOLD)
-                            .text_color(theme::TEXT)
-                            .child(tag),
-                    ),
+                    .px(px(6.))
+                    .rounded_tl(px(6.))
+                    .rounded_br(px(6.))
+                    .bg(frame)
+                    .text_size(px(9.))
+                    .line_height(px(12.))
+                    .font_weight(theme::BOLD)
+                    .text_color(theme::SHADE10)
+                    .child(tag),
             )
         })
 }
 
+/// The tier shield (the shared one from `stats_common`), `size` wide.
 fn tier_shield(grade: TierGrade, size: gpui::Pixels) -> Div {
     crate::views::stats_common::tier_shield(grade, size / px(1.))
 }
@@ -863,6 +903,7 @@ fn patch_label(patch: &str) -> Div {
     div()
         .px(theme::SPACE_1)
         .text_size(theme::BODY)
+        .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT_SECONDARY)
         .child(format!("Patch: {}", display_patch(patch)))
 }
@@ -880,21 +921,41 @@ fn filter_row() -> Div {
     div().flex().flex_wrap().items_center().gap(theme::SPACE_2)
 }
 
-/// A table value in `color` over the six-dash micro bar.
-fn value_with_bar(text: String, color: Rgba, fraction: f32) -> AnyElement {
+/// A centered table value in `color`, with a six-dash micro bar in `bar`
+/// near the bottom of the row. Each column has its own bar color.
+fn value_with_bar(text: String, color: Rgba, fraction: f32, bar: Rgba) -> AnyElement {
+    over_bar(
+        tabular(div())
+            .text_size(theme::BODY)
+            .font_weight(theme::SEMIBOLD)
+            .text_color(color)
+            .child(text),
+        fraction,
+        bar,
+    )
+}
+
+/// `value` in the middle of a table row, over a micro bar 5px above the
+/// row's divider.
+fn over_bar(value: impl IntoElement, fraction: f32, bar: Rgba) -> AnyElement {
     div()
+        .relative()
+        .h(theme::TABLE_ROW_HEIGHT - px(1.))
+        .w_full()
         .flex()
-        .flex_col()
         .items_center()
-        .gap(px(6.))
+        .justify_center()
+        .child(value)
         .child(
-            tabular(div())
-                .text_size(theme::BODY)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(color)
-                .child(text),
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(5.))
+                .flex()
+                .justify_center()
+                .child(dashed_bar(fraction, bar)),
         )
-        .child(dashed_bar(fraction, color))
         .into_any_element()
 }
 
@@ -902,7 +963,8 @@ fn value_with_bar(text: String, color: Rgba, fraction: f32) -> AnyElement {
 fn number(text: String) -> AnyElement {
     tabular(div())
         .text_size(theme::BODY)
-        .text_color(theme::TEXT)
+        .font_weight(theme::SEMIBOLD)
+        .text_color(theme::STATS_LABEL)
         .child(text)
         .into_any_element()
 }

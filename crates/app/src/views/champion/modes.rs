@@ -4,29 +4,36 @@
 //! runes and the skill table, then the abilities).
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, Div, IntoElement, Rgba, div, linear_color_stop, linear_gradient,
-    prelude::*, px,
+    AnyElement, Context, Div, IntoElement, ObjectFit, Rgba, div, linear_color_stop,
+    linear_gradient, prelude::*, px,
 };
 use rl_engine::arena::{ItemGroup, item_group};
 use rl_engine::blitz::{
-    ArenaPick, Augment, AugmentMode, ClassicBuild, ClassicRune, MasteryTree, Queue,
+    ArenaPick, Augment, AugmentMode, ClassicBuild, ClassicRune, Mastery, MasteryTree, Queue,
 };
 use rl_engine::builds::blitz_grade;
+use rl_engine::content::ContentRequest;
+use rl_engine::content::parse::mastery_icon;
 use rl_engine::ddragon::ImageKind;
 use rl_engine::stats::Skill;
 use rl_engine::{ChampionPart, PartKey};
 
 use super::build::skills;
-use super::{ChampionPage, Ctx, block_skeleton, strip_skeleton, tier_cell};
+use super::{ChampionPage, Ctx, ability_icon, block_skeleton, strip_skeleton, tier_cell};
 use crate::components::{
     ButtonStyle, button, card, empty_state, item_icon, stat_cell, stat_strip, stat_value, tabular,
     tooltip,
 };
+use crate::content::Slot;
 use crate::format::{format_count, format_percent};
+use crate::game_art;
+use crate::sized_image::sized_img;
 use crate::theme;
 use crate::views::build_widget::{self, ability_key, key_color, rich_tooltip, strip_html};
+use crate::views::stats_common::tier_shield_on_icon;
 
 /// Augments shown per rarity before "Show All Augments".
 const AUGMENTS_SHOWN: usize = 6;
@@ -189,7 +196,7 @@ impl ChampionPage {
                                 .unwrap_or_default();
                             pick_cell(
                                 ("champion-arena-item", p.id as usize * 8 + i % 8),
-                                item_icon(ctx.state.item_image(p.id), px(52.)),
+                                item_icon(ctx.state.item_image(p.id), px(48.)),
                                 name,
                                 p,
                             )
@@ -210,7 +217,7 @@ impl ChampionPage {
                     let name = augment.map(|a| a.name.clone()).unwrap_or_default();
                     pick_cell(
                         ("champion-arena-augment", p.id as usize),
-                        item_icon(image, px(52.)),
+                        item_icon(image, px(48.)),
                         name,
                         p,
                     )
@@ -329,8 +336,8 @@ impl ChampionPage {
                         div()
                             .flex()
                             .gap(theme::SPACE_3)
-                            .child(classic_runes(build, runes))
-                            .child(mastery_trees(build, masteries)),
+                            .child(classic_runes(ctx, build, runes))
+                            .child(mastery_trees(ctx, build, masteries)),
                     )
                     .child(classic_title(format!("{} Classic Skill Order", ctx.name)))
                     .child(classic_skill_table(ctx, &build.skill_order))
@@ -411,8 +418,8 @@ fn augment_tile(ctx: &Ctx, augment: &Augment, tier: u8, mode: AugmentMode) -> An
 
 // ---------------------------------------------------------------- arena
 
-/// A grid cell: a 48px icon framed in its tier color with the tier
-/// shield over the bottom edge, and the pick rate under it.
+/// A grid cell: a 48px icon in a 1px frame of its tier color with a 3px
+/// gap, the tier shield over the bottom edge, and the pick rate under it.
 fn pick_cell(
     id: (&'static str, usize),
     image: AnyElement,
@@ -427,7 +434,7 @@ fn pick_cell(
         .flex()
         .flex_col()
         .items_center()
-        .w(px(54.))
+        .w(px(56.))
         .tooltip(tooltip(format!(
             "{name}: {} games, average place {:.1}",
             format_count(pick.games),
@@ -438,33 +445,40 @@ fn pick_cell(
                 .relative()
                 .child(
                     div()
-                        .rounded(px(4.))
+                        .p(px(3.))
+                        .rounded(theme::RADIUS_SMALL)
                         .border_1()
                         .border_color(frame)
+                        .bg(theme::SHADE9)
                         .child(image),
                 )
                 .child(
                     div()
                         .absolute()
-                        .bottom(px(-11.))
+                        .bottom(px(-6.))
                         .left_0()
                         .right_0()
                         .flex()
                         .justify_center()
-                        .child(tier_cell(pick.tier, px(20.))),
+                        .children(
+                            pick.tier
+                                .map(|t| tier_shield_on_icon(blitz_grade(Some(t)), 17.)),
+                        ),
                 ),
         )
         .child(
             tabular(div())
                 .mt(px(12.))
-                .text_size(theme::BODY)
+                .text_size(theme::META)
+                .line_height(px(16.))
                 .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT_SECONDARY)
+                .text_color(theme::TEXT_LABEL)
                 .child(format_percent(pick.pick_rate)),
         )
         .child(
             div()
                 .text_size(theme::META)
+                .line_height(px(16.))
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::TEXT_LABEL)
                 .child("PR"),
@@ -483,7 +497,7 @@ fn section(title: &'static str, cells: Vec<AnyElement>) -> Div {
             div()
                 .flex()
                 .flex_wrap()
-                .gap_x(px(21.))
+                .gap_x(px(19.))
                 .gap_y(theme::SPACE_4)
                 .children(cells),
         )
@@ -603,7 +617,16 @@ fn rune_kind_color(kind: &str) -> Rgba {
 }
 
 /// The rune list (count, type badge, stat) and the stat totals.
-fn classic_runes(build: &ClassicBuild, runes: &[ClassicRune]) -> Div {
+fn classic_runes(ctx: &Ctx, build: &ClassicBuild, runes: &[ClassicRune]) -> Div {
+    let content = &ctx.state.content;
+    content.ensure(&ctx.state.commands, ContentRequest::ClassicRunes);
+    let icon_of = |id: i64| {
+        let Slot::Ready(icons) = &content.runes else {
+            return None;
+        };
+        let url = &icons.iter().find(|r| r.id == id)?.icon_url;
+        content.image(&ctx.state.commands, url)
+    };
     let by_id: HashMap<i64, &ClassicRune> = runes.iter().map(|r| (r.id, r)).collect();
     let mut totals: Vec<(String, f64)> = Vec::new();
     let mut rows = div().flex().flex_col().gap(px(4.));
@@ -619,53 +642,83 @@ fn classic_runes(build: &ClassicBuild, runes: &[ClassicRune]) -> Div {
             }
         }
         let color = rune_kind_color(rune.map_or(slot.as_str(), |r| r.kind.as_str()));
+        let badge = match icon_of(first) {
+            Some(path) => sized_img(path).size(px(36.)).into_any_element(),
+            None => div()
+                .size(px(30.))
+                .rounded(px(15.))
+                .border_2()
+                .border_color(color)
+                .bg(theme::mix(theme::CLASSIC_NAVY, color, 0.3))
+                .into_any_element(),
+        };
         rows = rows.child(
-            div()
+            rune_box()
                 .flex()
                 .items_center()
-                .gap(theme::SPACE_2)
-                .h(px(40.))
-                .px(px(6.))
-                .rounded(px(4.))
-                .bg(theme::mix(theme::CLASSIC_PARCHMENT, hex_white(), 0.4))
+                .gap(px(6.))
+                .h(px(46.))
                 .child(
                     div()
-                        .text_size(theme::META)
+                        .text_size(theme::LABEL)
+                        .font_weight(theme::SEMIBOLD)
                         .text_color(theme::CLASSIC_INK)
                         .child(format!("x{}", ids.len())),
                 )
                 .child(
                     div()
-                        .size(px(30.))
-                        .rounded(px(15.))
-                        .border_2()
-                        .border_color(color)
-                        .bg(theme::mix(theme::CLASSIC_NAVY, color, 0.3)),
+                        .size(px(36.))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(18.))
+                        // The icon's glow.
+                        .shadow(vec![gpui::BoxShadow {
+                            color: theme::alpha(color, 0.45).into(),
+                            offset: gpui::point(px(0.), px(0.)),
+                            blur_radius: px(8.),
+                            spread_radius: px(0.),
+                        }])
+                        .child(badge),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
+                        .min_w_0()
                         .child(
                             div()
-                                .text_size(theme::META)
-                                .font_weight(theme::BOLD)
+                                .text_size(theme::LABEL)
+                                .line_height(px(17.))
+                                .font_weight(theme::SEMIBOLD)
                                 .child(stat),
                         )
-                        .child(div().text_size(px(9.)).child(slot.to_ascii_uppercase())),
+                        .child(
+                            div()
+                                .text_size(theme::CAPTION)
+                                .line_height(px(14.))
+                                .font_weight(theme::MEDIUM)
+                                .opacity(0.65)
+                                .child(slot.to_ascii_uppercase()),
+                        ),
                 ),
         );
     }
     for (name, total) in totals {
         rows = rows.child(
-            div()
-                .p(px(6.))
-                .rounded(px(4.))
-                .bg(theme::mix(theme::CLASSIC_PARCHMENT, hex_white(), 0.4))
-                .child(div().text_size(theme::META).child(name))
+            rune_box()
+                .py(px(4.))
+                .child(
+                    div()
+                        .text_size(theme::LABEL)
+                        .line_height(px(17.))
+                        .child(name),
+                )
                 .child(
                     div()
                         .text_size(theme::BODY)
+                        .line_height(px(18.))
                         .font_weight(theme::BOLD)
                         .child(format!("{total:.2}")),
                 ),
@@ -674,18 +727,45 @@ fn classic_runes(build: &ClassicBuild, runes: &[ClassicRune]) -> Div {
     rows.w(px(196.)).flex_none()
 }
 
-/// The three mastery trees; chosen masteries are lit with "rank/max".
-fn mastery_trees(build: &ClassicBuild, trees: &[MasteryTree]) -> Div {
+/// A light bordered box of the rune list.
+fn rune_box() -> Div {
+    div()
+        .px(px(8.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(theme::alpha(theme::CLASSIC_FRAME, 0.4))
+        .bg(theme::mix(theme::CLASSIC_PARCHMENT, hex_white(), 0.3))
+}
+
+/// Size of a mastery icon with its frame.
+const MASTERY: f32 = 48.;
+/// Space between two mastery rows.
+const MASTERY_GAP: f32 = 20.;
+
+/// The three mastery trees over the client's painted panel. Chosen
+/// masteries are lit, with "rank / max".
+fn mastery_trees(ctx: &Ctx, build: &ClassicBuild, trees: &[MasteryTree]) -> Div {
     let chosen: HashMap<i64, u8> = build.masteries.iter().copied().collect();
     let colors = [
         theme::MASTERY_OFFENSE,
         theme::MASTERY_DEFENSE,
         theme::MASTERY_UTILITY,
     ];
+    let art = |name| ctx.state.image(ImageKind::ClientAsset, name);
+    let painted = art(game_art::MASTERY_TREES);
+    let flat = painted.is_none();
     div()
+        .relative()
         .flex()
         .flex_1()
-        .gap(px(4.))
+        .h(px(470.))
+        .children(painted.map(|path| {
+            sized_img(path)
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Fill)
+        }))
         .children(trees.iter().zip(colors).map(|(tree, color)| {
             let spent: u32 = tree
                 .rows
@@ -696,84 +776,162 @@ fn mastery_trees(build: &ClassicBuild, trees: &[MasteryTree]) -> Div {
                 .map(|&r| u32::from(r))
                 .sum();
             div()
+                .relative()
                 .flex_1()
                 .flex()
                 .flex_col()
-                .gap(px(12.))
-                .p(px(10.))
-                .rounded(px(6.))
-                .border_2()
-                .border_color(theme::mix(color, theme::CLASSIC_NAVY, 0.4))
-                .bg(linear_gradient(
-                    180.,
-                    linear_color_stop(color, 0.),
-                    linear_color_stop(theme::mix(color, theme::CLASSIC_NAVY, 0.55), 1.),
+                .justify_between()
+                .pt(px(19.))
+                .pb(px(16.))
+                .px(px(18.))
+                // The fill until the painted panel is on disk.
+                .when(flat, |d| {
+                    d.rounded(px(6.)).bg(linear_gradient(
+                        180.,
+                        linear_color_stop(color, 0.),
+                        linear_color_stop(theme::mix(color, theme::CLASSIC_NAVY, 0.55), 1.),
+                    ))
+                })
+                .child(div().flex().flex_col().gap(px(MASTERY_GAP)).children(
+                    tree.rows.iter().enumerate().map(|(r, row)| {
+                        div()
+                            .flex()
+                            .justify_between()
+                            .children(row.iter().map(|m| match m {
+                                Some(m) => {
+                                    let link = m
+                                        .requires
+                                        .and_then(|id| mastery_link(tree, r, id, &chosen, &art));
+                                    mastery_cell(ctx, m, &chosen).children(link)
+                                }
+                                None => div().size(px(MASTERY)),
+                            }))
+                    }),
                 ))
-                .children(tree.rows.iter().map(|row| {
-                    div()
-                        .flex()
-                        .justify_center()
-                        .gap(px(12.))
-                        .children(row.iter().map(|m| match m {
-                            Some(m) => {
-                                let rank = chosen.get(&m.id).copied();
-                                div()
-                                    .id(("champion-mastery", m.id as usize))
-                                    .relative()
-                                    .size(px(46.))
-                                    .rounded(px(4.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .border_1()
-                                    .border_color(if rank.is_some() {
-                                        theme::ACCENT
-                                    } else {
-                                        theme::alpha(theme::SHADE10, 0.6)
-                                    })
-                                    .bg(if rank.is_some() {
-                                        theme::mix(color, theme::ACCENT, 0.35)
-                                    } else {
-                                        theme::alpha(theme::SHADE10, 0.55)
-                                    })
-                                    .text_size(theme::BODY)
-                                    .font_weight(theme::BOLD)
-                                    .text_color(if rank.is_some() {
-                                        theme::TEXT
-                                    } else {
-                                        theme::SHADE3
-                                    })
-                                    .tooltip(rich_tooltip(m.name.clone(), m.description.clone()))
-                                    .child(crate::components::initials(&m.name))
-                                    .when_some(rank, |d, rank| {
-                                        d.child(
-                                            div()
-                                                .absolute()
-                                                .bottom(px(-2.))
-                                                .right(px(-2.))
-                                                .px(px(3.))
-                                                .rounded(px(2.))
-                                                .bg(theme::SHADE10)
-                                                .text_size(theme::CAPTION)
-                                                .font_weight(theme::BOLD)
-                                                .text_color(theme::ACCENT)
-                                                .child(format!("{rank}/{}", m.max_rank)),
-                                        )
-                                    })
-                                    .into_any_element()
-                            }
-                            None => div().size(px(46.)).into_any_element(),
-                        }))
-                }))
                 .child(
                     div()
-                        .mt_auto()
                         .text_size(theme::BODY)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .child(format!("{} ({spent})", tree.name)),
                 )
         }))
+}
+
+/// The bar from the mastery in row `row` up to the one it needs.
+fn mastery_link(
+    tree: &MasteryTree,
+    row: usize,
+    requires: i64,
+    chosen: &HashMap<i64, u8>,
+    art: &dyn Fn(&'static str) -> Option<PathBuf>,
+) -> Option<Div> {
+    let (above, needed) = tree
+        .rows
+        .iter()
+        .enumerate()
+        .take(row)
+        .find_map(|(r, row)| Some((r, row.iter().flatten().find(|m| m.id == requires)?)))?;
+    let reached = chosen.get(&requires) == Some(&needed.max_rank);
+    let path = art(if reached {
+        game_art::MASTERY_LINK
+    } else {
+        game_art::MASTERY_LINK_OFF
+    })?;
+    let height = (row - above) as f32 * (MASTERY + MASTERY_GAP) - MASTERY;
+    Some(
+        div()
+            .absolute()
+            .top(px(-height))
+            .left(px((MASTERY - 12.) / 2.))
+            .child(
+                sized_img(path)
+                    .w(px(12.))
+                    .h(px(height))
+                    .object_fit(ObjectFit::Cover),
+            ),
+    )
+}
+
+/// One mastery: its icon in a frame with metal corners, gray unless it is
+/// chosen.
+fn mastery_cell(ctx: &Ctx, m: &Mastery, chosen: &HashMap<i64, u8>) -> Div {
+    let rank = chosen.get(&m.id).copied();
+    let frame = match rank {
+        Some(rank) if rank >= m.max_rank => theme::YELLOW,
+        Some(_) => theme::ONLINE,
+        None => theme::SHADE3,
+    };
+    let mut url = mastery_icon(m.id);
+    if rank.is_none() {
+        url = url.replace("_on.png", "_off.png");
+    }
+    let size = px(MASTERY - 4.);
+    let icon = match ctx.state.content.image(&ctx.state.commands, &url) {
+        Some(path) => sized_img(path)
+            .size(size)
+            .when(rank.is_none(), |i| i.opacity(0.6))
+            .into_any_element(),
+        None => div()
+            .size(size)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(theme::BODY)
+            .font_weight(theme::BOLD)
+            .text_color(if rank.is_some() {
+                theme::TEXT
+            } else {
+                theme::SHADE3
+            })
+            .child(crate::components::initials(&m.name))
+            .into_any_element(),
+    };
+    let corner = || {
+        div()
+            .absolute()
+            .size(px(6.))
+            .bg(theme::mix(frame, theme::SHADE10, 0.25))
+            .border_1()
+            .border_color(theme::alpha(theme::SHADE10, 0.6))
+    };
+    div().relative().size(px(MASTERY)).flex_none().child(
+        div()
+            .id(("champion-mastery", m.id as usize))
+            .size_full()
+            .tooltip(rich_tooltip(m.name.clone(), m.description.clone()))
+            .child(
+                div()
+                    .size_full()
+                    .bg(theme::SHADE10)
+                    .border_2()
+                    .border_color(theme::mix(frame, theme::SHADE10, 0.35))
+                    .child(icon),
+            )
+            .child(corner().top_0().left_0())
+            .child(corner().top_0().right_0())
+            .child(corner().bottom_0().left_0())
+            .child(corner().bottom_0().right_0())
+            .when_some(rank, |d, rank| {
+                d.child(
+                    div()
+                        .absolute()
+                        .bottom(px(-4.))
+                        .right(px(-3.))
+                        .h(px(17.))
+                        .px(px(5.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(frame)
+                        .bg(theme::SHADE10)
+                        .text_size(theme::CAPTION)
+                        .line_height(px(15.))
+                        .font_weight(theme::BOLD)
+                        .text_color(frame)
+                        .child(format!("{rank} / {}", m.max_rank)),
+                )
+            }),
+    )
 }
 
 /// The skill table: LEVEL 1 to 18; each ability row numbers the points put
@@ -918,20 +1076,7 @@ fn classic_abilities(ctx: &Ctx) -> Div {
                     .flex_row()
                     .items_start()
                     .gap(theme::SPACE_4)
-                    .child(
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(theme::META)
-                                    .font_weight(theme::BOLD)
-                                    .text_color(theme::TEXT)
-                                    .child(key),
-                            )
-                            .child(item_icon(image, px(40.))),
-                    )
+                    .child(ability_icon(image, key, px(56.), false).flex_none())
                     .child(
                         div()
                             .flex_1()
