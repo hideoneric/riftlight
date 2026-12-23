@@ -218,6 +218,36 @@ pub const BADGE_GOLD: Rgba = hex(0xF5CA7A);
 pub const BADGE_SILVER: Rgba = hex(0xBFBFBF);
 /// Bronze match badges (3rd and lower, Double Kill).
 pub const BADGE_BRONZE: Rgba = hex(0xC79460);
+/// MVP games: tint, portrait border and the word "Victory".
+pub const MVP: Rgba = hex(0xFFC562);
+/// Empty item slots: a light overlay, so they stay lighter than any card.
+pub const EMPTY_SLOT: Rgba = alpha(hex(0xFFFFFF), 0.04);
+/// Circle behind the helmet of a player without a champion.
+pub const HELMET_WELL: Rgba = hex(0x020912);
+/// Left end of the primary button's gradient.
+pub const PRIMARY_FROM: Rgba = hex(0xFF005C);
+/// Right end of the primary button's gradient.
+pub const PRIMARY_TO: Rgba = hex(0xFF0027);
+/// Rank pill of the MVP, with [`MVP`] text.
+pub const PLACE_MVP: Rgba = hex(0x463B2C);
+/// Rank pill of the second best player, with [`BADGE_SILVER`] text.
+pub const PLACE_SECOND: Rgba = hex(0x37393E);
+/// Rank pill of the third best player, with [`BADGE_BRONZE`] text.
+pub const PLACE_THIRD: Rgba = hex(0x39312B);
+/// Rank pill of everyone else.
+pub const PLACE_REST: Rgba = hex(0x2C2F36);
+/// Second place in Arena.
+pub const ARENA_SECOND: Rgba = hex(0xBA65C6);
+/// Track of the small progress bars on the profile.
+pub const BAR_TRACK: Rgba = hex(0x282B31);
+/// Left end of the ARAM Mayhem win rate bar.
+pub const RATE_BAR_FROM: Rgba = hex(0x2C8484);
+/// Right end of the ARAM Mayhem win rate bar.
+pub const RATE_BAR_TO: Rgba = hex(0x2FCCC7);
+/// Left end of the Arena challenge bar.
+pub const CHALLENGE_BAR_FROM: Rgba = hex(0x1176A5);
+/// Right end of the Arena challenge bar.
+pub const CHALLENGE_BAR_TO: Rgba = hex(0x05A0E6);
 
 /// Colors of one tier block of a tier list grid.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -276,6 +306,19 @@ pub fn win_rate_color(rate: f64) -> Rgba {
         mix(TIER_4, WIN, ((rate - 0.5) / 0.06).clamp(0., 1.))
     } else {
         mix(TIER_4, LOSS, ((0.5 - rate) / 0.05).clamp(0., 1.))
+    }
+}
+
+/// Text color of a KDA, warmer the higher it is; `None` is a deathless
+/// game. The steps are read from values visible in the references.
+pub fn kda_color(kda: Option<f64>) -> Rgba {
+    match kda {
+        Some(k) if k < 2.0 => hex(0x828790),
+        Some(k) if k < 3.5 => hex(0x978D87),
+        Some(k) if k < 5.0 => hex(0xC4A889),
+        Some(k) if k < 7.0 => hex(0xDEAF78),
+        Some(k) if k < 10.0 => hex(0xE6A850),
+        _ => hex(0xFF9417),
     }
 }
 
@@ -505,6 +548,10 @@ mod tests {
             "loss" => LOSS,
             "turq" => TURQ,
             "yellow" => YELLOW,
+            "mvp" => MVP,
+            "arena_second" => ARENA_SECOND,
+            "primary_from" => PRIMARY_FROM,
+            "primary_to" => PRIMARY_TO,
             "blue" => BLUE,
             "red" => RED,
             "ap" => AP,
@@ -589,6 +636,14 @@ mod tests {
         assert_eq!(gold.text, hex(0xF1A64E));
         assert_eq!(rank_colors("Challenger").fill, hex(0xF4C874));
         assert_eq!(rank_colors("").text, SHADE3);
+    }
+
+    #[test]
+    fn kda_colors_warm_up() {
+        assert_eq!(kda_color(Some(0.0)), hex(0x828790));
+        assert_eq!(kda_color(Some(3.5)), hex(0xC4A889));
+        assert_eq!(kda_color(Some(9.9)), hex(0xE6A850));
+        assert_eq!(kda_color(Some(10.0)), kda_color(None));
     }
 
     #[test]

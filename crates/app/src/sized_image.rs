@@ -18,6 +18,10 @@
 //! flicker.
 //! Other files (SVG, WebP, GIF) go to `img(path)` unchanged.
 //!
+//! [`SizedImg::crop_edges`] cuts the soft black border off champion
+//! portraits, and [`SizedImg::blurred`] turns art into a page backdrop.
+//! Both happen once, in the decode.
+//!
 //! Lifetime: images drawn inside a [`scope`] are freed when the scope is no
 //! longer drawn. The overlay window has one, next to its `retain_all` cache
 //! for plain `img()` calls. Pages use [`scope_with`] and a [`ScopeHandle`]
@@ -51,11 +55,13 @@ type Loader = Rc<dyn Fn(&mut Window, &mut App) -> Option<Loaded>>;
 pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
     let path: PathBuf = path.into();
     let fit = Rc::new(Cell::new(Fit::Contain));
+    let effect = Rc::new(Cell::new(Effect::None));
     let size = Rc::new(Cell::new(None));
     if !scalable(&path) {
         return SizedImg {
             img: img(path),
             fit,
+            effect,
             size,
             preload: None,
         };
@@ -67,13 +73,14 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
     let scope = OnceCell::new();
     let laid_out_without_image = Cell::new(false);
     let load: Loader = Rc::new({
-        let (fit, size) = (fit.clone(), size.clone());
+        let (fit, effect, size) = (fit.clone(), effect.clone(), size.clone());
         move |window: &mut Window, cx: &mut App| {
             let scope: &Option<Rc<ScopeImages>> =
                 scope.get_or_init(|| SCOPE.with_borrow(Clone::clone));
             let scope = scope.as_deref();
             // Layout runs before the size is known. Any decoded size of the
             // file gives the element its aspect ratio, as `img()` does.
+            let effect = effect.get();
             let Some((width, height)) = size.get() else {
                 let latest = scope.and_then(|s| s.latest(&path, window, cx));
                 let missing = scope.is_some() && latest.is_none();
@@ -84,11 +91,17 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
                 }
                 return latest.map(Ok);
             };
+            // A blurred image is stretched, so one size serves every box.
+            let (width, height) = match effect {
+                Effect::Blur => BLUR_SIZE,
+                _ => (width, height),
+            };
             let key = Key {
                 path: path.clone(),
                 width,
                 height,
                 fit: fit.get(),
+                effect,
                 scope: scope.map(|s| s.id),
             };
             let Some(scope) = scope else {
@@ -109,6 +122,7 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
             move |window: &mut Window, cx: &mut App| load(window, cx)
         }),
         fit,
+        effect,
         size,
         preload: Some(load),
     }
@@ -118,6 +132,7 @@ pub fn sized_img(path: impl Into<PathBuf>) -> SizedImg {
 pub struct SizedImg {
     img: Img,
     fit: Rc<Cell<Fit>>,
+    effect: Rc<Cell<Effect>>,
     /// Device pixel size of the laid out element, set in prepaint.
     size: Rc<Cell<Option<(u32, u32)>>>,
     /// The image loader, called once more in prepaint (see
@@ -131,6 +146,20 @@ impl SizedImg {
         self.fit.set(Fit::from(&object_fit));
         self.img = self.img.object_fit(object_fit);
         self
+    }
+
+    /// Cuts [`EDGE`] off each side. Riot's champion squares end in a soft
+    /// black border.
+    pub fn crop_edges(self) -> Self {
+        self.effect.set(Effect::CropEdges);
+        self
+    }
+
+    /// Draws a small, heavily blurred copy of the image stretched over the
+    /// element, for page backdrops.
+    pub fn blurred(self) -> Self {
+        self.effect.set(Effect::Blur);
+        self.object_fit(ObjectFit::Fill)
     }
 
     /// As `StyledImage::grayscale`.
@@ -334,6 +363,22 @@ impl From<&ObjectFit> for Fit {
     }
 }
 
+/// What the decode does to the image besides scaling it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Effect {
+    None,
+    /// See [`SizedImg::crop_edges`].
+    CropEdges,
+    /// See [`SizedImg::blurred`].
+    Blur,
+}
+
+/// Share of a champion square that is border, on each side.
+const EDGE: f32 = 0.055;
+
+/// Pixel size of a blurred image. The GPU smooths it when it stretches it.
+const BLUR_SIZE: (u32, u32) = (64, 36);
+
 /// One decoded size of a file. `scope` keeps the images of different
 /// scopes apart, so freeing one scope never takes an image another uses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -343,6 +388,7 @@ struct Key {
     width: u32,
     height: u32,
     fit: Fit,
+    effect: Effect,
     scope: Option<EntityId>,
 }
 
@@ -603,7 +649,7 @@ impl Asset for Scaled {
         _cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
         async move {
-            let result = decode(&key.path, (key.width, key.height), key.fit);
+            let result = decode(&key.path, (key.width, key.height), key.fit, key.effect);
             if let Err(e) = &result {
                 tracing::debug!(path = %key.path.display(), error = %e, "could not decode an image");
             }
@@ -614,11 +660,17 @@ impl Asset for Scaled {
 
 /// Decodes the file at `path`, scaled down (never up) to fill a box of
 /// `size` device pixels the way `fit` does, as BGRA.
-fn decode(path: &Path, size: (u32, u32), fit: Fit) -> Loaded {
+fn decode(path: &Path, size: (u32, u32), fit: Fit, effect: Effect) -> Loaded {
     let bytes = std::fs::read(path).map_err(|e| ImageCacheError::Io(Arc::new(e)))?;
     let mut pixels = image::load_from_memory(&bytes)
         .map_err(|e| ImageCacheError::Image(Arc::new(e)))?
         .into_rgba8();
+    if effect == Effect::CropEdges {
+        let (w, h) = pixels.dimensions();
+        let cut = |side: u32| (side as f32 * EDGE).round() as u32;
+        let (x, y) = (cut(w), cut(h));
+        pixels = image::imageops::crop_imm(&pixels, x, y, w - 2 * x, h - 2 * y).to_image();
+    }
     if let Some((w, h)) = target_size(pixels.dimensions(), size, fit) {
         // Resampling mixes neighbors, so colors must be weighted by alpha
         // first, or transparent pixels darken the edges.
@@ -630,6 +682,9 @@ fn decode(path: &Path, size: (u32, u32), fit: Fit) -> Loaded {
         if translucent {
             unpremultiply(&mut pixels);
         }
+    }
+    if effect == Effect::Blur {
+        pixels = image::imageops::blur(&pixels, 5.);
     }
     // gpui draws BGRA.
     for pixel in pixels.as_chunks_mut::<4>().0 {
@@ -758,7 +813,7 @@ mod tests {
             }
         });
         source.save(&path).unwrap();
-        let image = decode(&path, (16, 16), Fit::Contain).unwrap();
+        let image = decode(&path, (16, 16), Fit::Contain, Effect::None).unwrap();
         let size = image.size(0);
         assert_eq!((size.width.0, size.height.0), (16, 16));
         // Every pixel with any coverage is still pure red (BGRA order), not
@@ -769,6 +824,11 @@ mod tests {
                 assert!(pixel[2] >= 250, "{pixel:?}");
             }
         }
+        // Without its edges: 64 - 2 * 4 pixels wide.
+        let cropped = decode(&path, (64, 64), Fit::Contain, Effect::CropEdges).unwrap();
+        assert_eq!(cropped.size(0).width.0, 56);
+        let blurred = decode(&path, BLUR_SIZE, Fit::Fill, Effect::Blur).unwrap();
+        assert_eq!(blurred.size(0).height.0, 36);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

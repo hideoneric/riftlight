@@ -35,7 +35,7 @@ use gpui::{
     Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
     Context, Deferred, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render,
     RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, deferred, div,
-    prelude::*, px, radians, relative, svg,
+    linear_color_stop, linear_gradient, prelude::*, px, radians, relative, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
@@ -438,8 +438,8 @@ impl RenderOnce for PageHeader {
 }
 
 /// A row of text tabs on a 1px bottom divider. The selected tab is primary
-/// text with a 22x3 gold accent bar centered under it; the others are secondary
-/// and brighten on hover. `on_select` gets the clicked index.
+/// text with a 24x3 gold accent bar centered under it; the others are in the
+/// label color and brighten on hover. `on_select` gets the clicked index.
 pub fn tab_bar(
     id: impl Into<SharedString>,
     labels: impl IntoIterator<Item = impl Into<SharedString>>,
@@ -473,7 +473,7 @@ pub fn tab_bar(
                 .text_color(if active {
                     theme::TEXT
                 } else {
-                    theme::TEXT_SECONDARY
+                    theme::TEXT_LABEL
                 })
                 .cursor_pointer()
                 .hover(|s| s.text_color(theme::TEXT))
@@ -485,10 +485,16 @@ pub fn tab_bar(
                             .absolute()
                             .left_0()
                             .right_0()
-                            .bottom(px(-1.))
+                            .bottom_0()
                             .flex()
                             .justify_center()
-                            .child(div().w(px(22.)).h(px(3.)).rounded(px(2.)).bg(theme::ACCENT)),
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .h(px(3.))
+                                    .rounded_t(px(2.))
+                                    .bg(theme::ACCENT),
+                            ),
                     )
                 })
         }))
@@ -929,7 +935,26 @@ pub fn avatar(path: Option<PathBuf>, name: &str, size: Pixels) -> AnyElement {
     image_or_placeholder(path, name, size, size / 2.)
 }
 
-/// Item icon. `None` draws an empty slot in the deepest well color.
+/// `text` in primary color with a dark outline, for labels over images.
+/// gpui has no text shadow, so dark copies stand in.
+pub fn outlined_text(text: impl Into<SharedString>) -> Div {
+    let text = text.into();
+    let copy = |(x, y): (f32, f32)| {
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .text_color(theme::alpha(theme::SHADE10, 0.7))
+            .child(text.clone())
+    };
+    div()
+        .relative()
+        .whitespace_nowrap()
+        .children([(-1., 0.), (1., 0.), (0., -1.), (0., 1.), (0., 2.)].map(copy))
+        .child(div().relative().text_color(theme::TEXT).child(text.clone()))
+}
+
+/// Item icon. `None` draws an empty slot, a bit lighter than the card.
 pub fn item_icon(path: Option<PathBuf>, size: Pixels) -> AnyElement {
     match path {
         Some(path) => sized_img(path)
@@ -947,7 +972,7 @@ fn empty_slot(size: Pixels) -> Div {
         .size(size)
         .flex_none()
         .rounded(px(4.))
-        .bg(theme::SHADE10)
+        .bg(theme::EMPTY_SLOT)
 }
 
 /// Round rune or summoner spell icon.
@@ -1023,6 +1048,15 @@ pub enum ButtonStyle {
     Ghost,
 }
 
+/// Fill of primary buttons: a gradient from pink to red.
+pub fn primary_fill() -> gpui::Background {
+    linear_gradient(
+        105.,
+        linear_color_stop(theme::PRIMARY_FROM, 0.),
+        linear_color_stop(theme::PRIMARY_TO, 1.),
+    )
+}
+
 /// A 36px text button. Attach the action with `.on_click(..)`.
 pub fn button(
     id: impl Into<ElementId>,
@@ -1044,7 +1078,9 @@ pub fn button(
         .child(label.into());
     match style {
         ButtonStyle::Primary => base
-            .bg(theme::PRIMARY)
+            .bg(primary_fill())
+            .rounded(px(8.))
+            .text_size(px(14.))
             .text_color(theme::SHADE0)
             .hover(|s| s.bg(theme::PRIMARY_HOVER)),
         ButtonStyle::Secondary => base
