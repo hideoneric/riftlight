@@ -136,7 +136,12 @@ pub fn render(
         .justify_center()
         .when(top_aligned, |d| d.items_start().pt(px(16.)))
         .when(!top_aligned, |d| d.items_center())
-        .bg(theme::alpha(theme::SHADE10, 0.72))
+        // blitz.gg blurs the page behind the release notes, gpui cannot. A
+        // darker backdrop keeps its text from showing through.
+        .bg(theme::alpha(
+            theme::SHADE10,
+            if modal == Modal::Changelog { 0.88 } else { 0.8 },
+        ))
         .occlude()
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             // The setup dialog closes only through its own buttons.
@@ -175,11 +180,9 @@ pub fn dialog_header(title: impl Into<SharedString>, state: &Entity<AppState>) -
         .flex()
         .flex_none()
         .items_center()
-        .h(px(72.))
-        // The title sits 33px from the top, above the bar's middle.
-        .pb(px(6.))
+        .h(px(76.))
         .pl(px(20.))
-        .pr(px(18.))
+        .pr(px(23.))
         .child(
             div()
                 .flex_1()
@@ -288,7 +291,7 @@ fn settings_dialog(
                         } else {
                             theme::MEDIUM
                         })
-                        .text_color(if selected { theme::TEXT } else { theme::SHADE1 })
+                        .text_color(if selected { theme::TEXT } else { theme::SHADE2 })
                         .child(label),
                 )
         };
@@ -352,7 +355,7 @@ fn settings_dialog(
         .child(
             div()
                 .pt(px(13.))
-                .pb(px(6.))
+                .pb(px(2.))
                 .px(px(10.))
                 .text_size(theme::CAPTION)
                 .font_weight(theme::SEMIBOLD)
@@ -442,7 +445,8 @@ fn search_dialog(
         .items_center()
         .gap(px(12.))
         .h(px(56.))
-        .px(px(20.))
+        .pl(px(20.))
+        .pr(px(40.))
         .bg(theme::MENU_SURFACE)
         .border_b_1()
         .border_color(theme::SHADE6)
@@ -459,35 +463,35 @@ fn search_dialog(
         )
         .child(
             div()
-                .text_size(theme::TAB)
+                .text_size(theme::BODY)
                 .font_weight(theme::BOLD)
-                .text_color(theme::SHADE1)
+                .text_color(theme::TEXT)
                 .child(format!(
                     "{} / {PROFILE_MIN_CHARS}",
                     typed.min(PROFILE_MIN_CHARS)
                 )),
         );
 
-    let game_row = div().flex().gap(px(6.)).child(
+    let game_row = div().flex().ml(px(-3.5)).child(
         div()
-            .size(px(26.))
+            .size(px(31.))
             .flex()
             .items_center()
             .justify_center()
-            .rounded(px(6.))
+            .rounded(px(8.))
             .border_2()
-            .border_color(theme::ACCENT)
+            .border_color(theme::alpha(theme::ACCENT, 0.4))
             .child(
                 div()
-                    .size(px(20.))
+                    .size(px(24.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(4.))
+                    .rounded(px(5.))
                     .bg(theme::ACCENT)
                     .child(icon(
                         crate::components::league_icon(),
-                        px(15.),
+                        px(18.),
                         theme::SHADE10,
                     )),
             ),
@@ -498,7 +502,7 @@ fn search_dialog(
         .flex_col()
         .gap(px(12.))
         .px(px(24.))
-        .pt(px(15.))
+        .pt(px(11.5))
         .pb(px(16.))
         .child(game_row);
 
@@ -568,7 +572,7 @@ fn search_dialog(
         ("CHAMPIONS", champion_matches(s, &query), false)
     };
     if !champions.is_empty() {
-        body = body.child(div().mt(px(10.)).mb(px(-6.)).child(label(title)));
+        body = body.child(div().mt(px(5.)).mb(px(-9.)).child(label(title)));
     }
     let mut rows = div().flex().flex_col();
     for (i, (id, name)) in champions.into_iter().enumerate() {
@@ -592,7 +596,9 @@ fn search_dialog(
 }
 
 fn label(text: &'static str) -> impl IntoElement {
-    micro_text(text).text_color(theme::SHADE2)
+    micro_text(text)
+        .text_size(theme::CAPTION)
+        .text_color(theme::SHADE2)
 }
 
 fn result_row(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
@@ -601,9 +607,10 @@ fn result_row(id: impl Into<gpui::ElementId>) -> gpui::Stateful<gpui::Div> {
         .h(px(40.))
         .flex()
         .items_center()
-        .gap(px(10.))
+        .gap(px(8.))
         .px(px(4.))
-        .mx(px(-4.))
+        .ml(px(-8.))
+        .mr(px(-4.))
         .rounded(px(5.))
         .cursor_pointer()
         .hover(|r| r.bg(theme::SHADE6))
@@ -621,13 +628,13 @@ fn champion_result(
     let s = state.read(cx);
     let portrait = div()
         .relative()
-        .child(champion_icon(s.champion_image(champion_id), &name, px(30.)))
+        .child(champion_icon(s.champion_image(champion_id), &name, px(32.)))
         .child(
             div()
                 .absolute()
                 .bottom(px(-3.))
                 .right(px(-4.))
-                .size(px(13.))
+                .size(px(15.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -635,7 +642,7 @@ fn champion_result(
                 .bg(theme::ACCENT)
                 .child(icon(
                     crate::components::league_icon(),
-                    px(10.),
+                    px(12.),
                     theme::SHADE10,
                 )),
         );
@@ -669,13 +676,14 @@ fn champion_result(
             div()
                 .id(("search-champion-link", index * 8 + i))
                 .h(px(20.))
-                .px(px(3.))
+                .px(px(4.5))
                 .flex()
                 .items_center()
-                .rounded(px(3.))
+                .rounded(px(5.))
                 .bg(theme::SHADE5)
-                .text_size(theme::BODY)
-                .text_color(theme::SHADE1)
+                .text_size(theme::META)
+                .font_weight(theme::SEMIBOLD)
+                .text_color(theme::SHADE2)
                 .hover(|c| c.bg(theme::SHADE4).text_color(theme::TEXT))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
@@ -693,6 +701,7 @@ fn champion_result(
         row = row.child(
             div()
                 .id(("search-champion-remove", index))
+                .ml(px(-5.))
                 .size(px(18.))
                 .flex()
                 .items_center()

@@ -35,7 +35,7 @@ use rl_engine::profile::{BenchmarkTier, MatchView, PlayerStats, queue};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, button, card, champion_icon, empty_state, error_state, icon_button, skeleton,
+    ButtonStyle, button, card, empty_state, error_state, icon_button, rounded_image, skeleton,
     tab_bar, tooltip,
 };
 use crate::state::AppState;
@@ -436,14 +436,14 @@ fn header(
     let match_id = game.match_id();
     let meta = |text: String| {
         div()
-            .text_size(theme::BODY)
+            .text_size(theme::TAB)
+            .line_height(px(20.))
             .text_color(theme::TEXT_LABEL)
             .child(text)
     };
     let copy = icon_button("match-copy-id", icons::LINK, px(32.))
-        .border_1()
-        .border_color(theme::SHADE5)
-        .bg(theme::alpha(theme::SHADE6, 0.6))
+        .rounded(px(8.))
+        .bg(theme::TITLE_FIELD)
         .tooltip(tooltip("Copy match id"))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(match_id.clone()));
@@ -453,21 +453,21 @@ fn header(
             });
         });
     let portrait = div()
-        .size(px(64.))
+        .size(px(68.))
         .flex_none()
-        .rounded(px(8.))
+        .rounded(px(16.))
         .border_2()
         .border_color(color)
-        .overflow_hidden()
-        .child(champion_icon(
+        .child(rounded_image(
             state.champion_image(p.champion_id),
             state.champion_name(p.champion_id).unwrap_or(""),
-            px(60.),
+            px(64.),
+            px(14.),
         ));
     div()
         .flex()
         .items_center()
-        .gap(px(14.))
+        .gap(px(12.))
         .child(portrait)
         .child(
             div()
@@ -478,6 +478,7 @@ fn header(
                 .child(
                     div()
                         .text_size(px(22.))
+                        .line_height(px(28.))
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(result_title(game, p)),
@@ -490,7 +491,8 @@ fn header(
                         .when_some(game.lp_change, |d, lp| {
                             d.child(
                                 div()
-                                    .text_size(theme::BODY)
+                                    .text_size(theme::TAB)
+                                    .line_height(px(20.))
                                     .font_weight(theme::SEMIBOLD)
                                     .text_color(if lp >= 0 { theme::WIN } else { theme::LOSS })
                                     .child(lp_text(lp)),
