@@ -244,6 +244,12 @@ fn keep_on_top(window: &gpui::Window) {
     unsafe {
         let panel: *mut Object = msg_send![view, window];
         let level = CGShieldingWindowLevel() as isize + 1;
+        let current: isize = msg_send![panel, level];
+        if current == level {
+            // The game cannot go above this level, and raising the widgets
+            // again would change which one is in front where two overlap.
+            return;
+        }
         let _: () = msg_send![panel, setLevel: level];
         // AppKit can hide a panel while its application is not active.
         let _: () = msg_send![panel, setHidesOnDeactivate: NO];
