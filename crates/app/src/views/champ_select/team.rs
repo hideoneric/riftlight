@@ -310,7 +310,7 @@ fn player_card(
                     .h(px(260.))
                     .rounded_t(CARD_RADIUS - px(2.))
                     .object_fit(ObjectFit::Cover)
-                    .opacity(if m.locked { 0.45 } else { 0.25 }),
+                    .opacity(if m.locked { 0.22 } else { 0.14 }),
             )
             .child(
                 div()
@@ -781,7 +781,7 @@ fn enemy_menu(
         .flex_col()
         .gap(theme::SPACE_2)
         .p(px(7.))
-        .rounded(theme::RADIUS_CARD)
+        .rounded(theme::RADIUS_INNER)
         .bg(theme::alpha(theme::SHADE10, 0.95))
         .on_mouse_down_out(cx.listener(move |page, _, _, cx| {
             if page.enemy_menu == Some(index) {

@@ -681,6 +681,15 @@ fn trim_line(mut line: Line) -> Line {
     line
 }
 
+/// The thumbnail (JPEG, 1280x720) of a YouTube watch URL as [`Block::Video`]
+/// has them. `None` for other videos.
+pub fn video_thumbnail(url: &str) -> Option<String> {
+    let id = url.strip_prefix("https://www.youtube.com/watch?v=")?;
+    let valid = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    (!id.is_empty() && id.chars().all(valid))
+        .then(|| format!("https://i.ytimg.com/vi/{id}/maxresdefault.jpg"))
+}
+
 /// Turns an embed URL into a link a browser can open
 /// (`youtube.com/embed/ID` becomes `youtube.com/watch?v=ID`).
 fn video_link(src: &str) -> String {
@@ -806,6 +815,21 @@ mod tests {
         );
         let toc = table_of_contents(&blocks);
         assert_eq!(toc, vec![(1, "First".into()), (7, "Second".into())]);
+    }
+
+    #[test]
+    fn youtube_videos_have_a_thumbnail() {
+        assert_eq!(
+            video_thumbnail("https://www.youtube.com/watch?v=ab-c_12").as_deref(),
+            Some("https://i.ytimg.com/vi/ab-c_12/maxresdefault.jpg")
+        );
+        for other in [
+            "https://www.youtube.com/watch?v=",
+            "https://www.youtube.com/watch?v=../x",
+            "https://example.com/watch?v=abc",
+        ] {
+            assert_eq!(video_thumbnail(other), None);
+        }
     }
 
     #[test]

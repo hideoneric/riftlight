@@ -68,7 +68,7 @@ impl SettingsPage {
                             .border_1()
                             .border_dashed()
                             .border_color(theme::SHADE5)
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::SHADE2)
                             .text_center()
                             .child(div().w_full().child(

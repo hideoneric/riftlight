@@ -32,6 +32,7 @@ use gpui::{
     linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::{BuildFilter, DamageShare, Queue, RankFilter};
+use rl_engine::builds::blitz_grade;
 use rl_engine::content::AugmentMode;
 use rl_engine::profile::queue;
 use rl_engine::settings::BuildSource;
@@ -55,6 +56,7 @@ use crate::views::build_widget::{
 use crate::views::champ_select::{open_champion_on_click, player_name};
 use crate::views::match_detail::MatchDetailPage;
 use crate::views::match_detail::hero::{augment_icon, augments_of};
+use crate::views::stats_common::tier_shield_on_icon;
 
 /// Card size on Summoner's Rift and ARAM.
 const CARD_W: Pixels = px(208.);
@@ -374,9 +376,9 @@ const CARD_TRUE: BarColors = BarColors {
 };
 
 /// Damage bars: "57% AD" and "35% AP" sized by share and the true damage
-/// box. Team bars (`card == false`) put AD first, add the "AD"/"AP"
-/// suffix and size the true damage box by its share too. Card bars put AP first, like the reference, and leave out a
-/// share under 2%.
+/// box. Team bars (`card == false`) put AD first and add the "AD"/"AP"
+/// suffix. Card bars put AP first, like the reference, and leave out an
+/// AD or AP share under 2%.
 fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: bool) -> Div {
     let Some(split) = split else {
         return div()
@@ -393,15 +395,12 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
     let pct = |v: f64| format!("{:.0}%", (v * 100.0).round());
     let shown = |v: f64| !card || v >= 0.02;
     // Flex grow factors that sum to 1 split all the free space.
-    let total = [
-        split.physical,
-        split.magic,
-        if card { 0. } else { split.true_damage },
-    ]
-    .into_iter()
-    .filter(|&v| shown(v))
-    .sum::<f64>()
-    .max(f64::EPSILON);
+    let total = ([split.physical, split.magic]
+        .into_iter()
+        .filter(|&v| shown(v))
+        .sum::<f64>()
+        + split.true_damage)
+        .max(f64::EPSILON);
     let fill = |d: Div, colors: BarColors| {
         d.bg(linear_gradient(
             90.,
@@ -416,7 +415,9 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
             div()
                 .flex_grow()
                 .flex_basis(px(0.))
-                .min_w(if card { px(26.) } else { TEAM_BOX_MIN })
+                // Card boxes have no fixed minimum: they never get narrower
+                // than their text, so the percent is always complete.
+                .when(!card, |d| d.min_w(TEAM_BOX_MIN))
                 .h_full()
                 .flex()
                 .items_center()
@@ -450,30 +451,12 @@ fn damage_bars(split: Option<DamageShare>, height: Pixels, text: Pixels, card: b
         )
     });
     let (first, second) = if card { (ap, ad) } else { (ad, ap) };
-    let true_box = if card {
-        fill(
-            div()
-                .flex_none()
-                .w(px(26.))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .text_size(text)
-                .font_weight(theme::BOLD)
-                .text_color(theme::TRUE_DMG)
-                .child(pct(split.true_damage)),
-            CARD_TRUE,
-        )
-    } else {
-        bar(
-            split.true_damage,
-            TEAM_TRUE,
-            theme::TRUE_DMG,
-            pct(split.true_damage),
-        )
-    };
+    let true_box = bar(
+        split.true_damage,
+        if card { CARD_TRUE } else { TEAM_TRUE },
+        theme::TRUE_DMG,
+        pct(split.true_damage),
+    );
     div()
         .flex()
         .h(height)
@@ -967,7 +950,7 @@ impl LiveGamePage {
                             .rounded(px(4.))
                             .cursor_pointer()
                             .hover(|s| s.bg(theme::SHADE5))
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::TEXT)
                             .children(lead)
                             .child(text)
@@ -1117,7 +1100,7 @@ impl LiveGamePage {
             row = row
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child("vs"),
@@ -1399,7 +1382,7 @@ impl LiveGamePage {
         panel()
             .relative()
             .overflow_hidden()
-            .children(art.map(splash_art))
+            .children(art.map(|path| splash_art(path, 0.14)))
             .child(header)
             .child(body)
     }
@@ -1441,10 +1424,13 @@ fn panel() -> Div {
         .border_color(theme::STATS_BORDER)
 }
 
-/// The champion's splash art in the panel's top right corner, faded into
-/// the panel to the left and bottom, like the reference.
-fn splash_art(path: std::path::PathBuf) -> Div {
+/// A champion's splash art in the top right corner of a [`theme::SURFACE`]
+/// card, faded into the card to the left and bottom, like the reference.
+pub(crate) fn splash_art(path: std::path::PathBuf, opacity: f32) -> Div {
     let clear = theme::alpha(theme::SHADE8, 0.);
+    // Clipping is square, so every layer follows the card's corners itself.
+    let radius = theme::RADIUS_CARD - px(1.);
+    let layer = || div().absolute().inset_0().rounded(radius);
     div()
         .absolute()
         .top_0()
@@ -1456,15 +1442,16 @@ fn splash_art(path: std::path::PathBuf) -> Div {
                 .absolute()
                 .inset_0()
                 .size_full()
+                .rounded(radius)
                 .object_fit(ObjectFit::Cover)
-                .opacity(0.14),
+                .opacity(opacity),
         )
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             90.,
             linear_color_stop(theme::SHADE8, 0.),
             linear_color_stop(clear, 0.45),
         )))
-        .child(div().absolute().inset_0().bg(linear_gradient(
+        .child(layer().bg(linear_gradient(
             180.,
             linear_color_stop(clear, 0.5),
             linear_color_stop(theme::SHADE8, 1.),
@@ -1502,22 +1489,22 @@ fn tier_fill(tier: u8) -> Rgba {
 }
 
 /// Arena item tile and the column pitch of the item grid.
-const ARENA_ITEM: Pixels = px(52.);
-const ARENA_ITEM_GAP: Pixels = px(21.);
+const ARENA_ITEM: Pixels = px(54.);
+const ARENA_ITEM_GAP: Pixels = px(19.);
 
-/// A 52px framed item with its tier badge on the bottom edge and the pick
+/// A 54px framed item with its tier badge on the bottom edge and the pick
 /// rate under it.
 fn tiered_item(id: usize, item: &TieredItem, state: &AppState) -> Stateful<Div> {
     tier_tile(
         id,
-        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(8.)).into_any_element(),
+        item_icon(state.item_image(item.item_id), ARENA_ITEM - px(10.)).into_any_element(),
         item.tier,
         item.pick_rate,
     )
 }
 
 /// An item or augment `image` framed in its tier color, with the tier
-/// badge on the bottom edge and the pick rate under it.
+/// shield over the bottom edge and the pick rate under it.
 fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful<Div> {
     let fill = tier_fill(tier);
     let label = |text: String| {
@@ -1538,33 +1525,26 @@ fn tier_tile(id: usize, image: AnyElement, tier: u8, pick_rate: f64) -> Stateful
             div()
                 .relative()
                 .size(ARENA_ITEM)
-                .p(px(2.))
-                .rounded(px(5.))
-                .border_2()
-                .border_color(theme::mix(theme::SHADE8, fill, 0.45))
-                .child(image)
+                // gpui paints a border after the children, so the frame is
+                // its own element and the shield comes after it.
+                .child(
+                    div()
+                        .size_full()
+                        .p(px(3.))
+                        .rounded(px(5.))
+                        .border_2()
+                        .border_color(theme::mix(theme::SHADE8, fill, 0.6))
+                        .child(image),
+                )
                 .child(
                     div()
                         .absolute()
-                        .bottom(px(-9.))
+                        .bottom(px(-6.))
                         .left_0()
                         .right_0()
                         .flex()
                         .justify_center()
-                        .child(
-                            div()
-                                .size(px(16.))
-                                .line_height(px(16.))
-                                .rounded(px(3.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .bg(fill)
-                                .text_size(theme::CAPTION)
-                                .font_weight(theme::BOLD)
-                                .text_color(theme::SHADE10)
-                                .child(tier_letter(tier)),
-                        ),
+                        .child(tier_shield_on_icon(blitz_grade(Some(tier)), 15.)),
                 ),
         )
         .child(label(format!("{:.1}%", pick_rate * 100.0)).mt(px(12.)))
@@ -1664,7 +1644,7 @@ fn augment_grid(augments: &[AugmentTier], state: &AppState) -> Div {
                 .map(|(i, (a, info))| {
                     tier_tile(
                         300 + i,
-                        augment_icon(&info, ARENA_ITEM - px(8.)).into_any_element(),
+                        augment_icon(&info, ARENA_ITEM - px(10.)).into_any_element(),
                         a.tier,
                         a.pick_rate,
                     )

@@ -147,7 +147,6 @@ icons! {
     CS_CHECK => "cs-check.svg",
     CS_BADGE => "cs-badge.svg",
     CS_PLUS => "cs-plus.svg",
-    CS_SWAP => "cs-swap.svg",
     CS_WINGS => "cs-wings.svg",
     /// Rank crest above live game player cards, tinted by tier.
     RANK_CREST => "rank-crest.svg",

@@ -14,12 +14,13 @@ use rl_engine::{ChampionPart, PartKey};
 
 use super::build::{max_order, skills};
 use super::{
-    ChampionPage, Ctx, ROLES, block_skeleton, filter_row, patch_label, tier_cell, time_ago,
-    value_with_bar,
+    ChampionPage, Ctx, ROLES, ability_icon, block_skeleton, filter_row, patch_label, tier_cell,
+    time_ago, value_with_bar,
 };
 use crate::components::{
-    TableColumn, card, champion_icon, empty_state, item_icon, rank_emblem, role_icon,
-    role_segmented, rune_icon, table_header, table_row, tabular, toggle, truncate_chars,
+    TableColumn, avatar, card, champion_icon, empty_state, item_icon, rank_emblem, role_icon,
+    role_segmented, rune_icon, table_card, table_header, table_row, tabular, toggle,
+    truncate_chars,
 };
 use crate::format::{format_count, format_percent};
 use crate::sized_image::sized_img;
@@ -118,10 +119,7 @@ impl ChampionPage {
                 });
                 let max_score = players.iter().map(|p| p.otp_score).fold(1.0, f64::max);
                 let max_games = players.iter().map(|p| p.games).max().unwrap_or(1).max(1);
-                card()
-                    .p_0()
-                    .overflow_hidden()
-                    .gap_0()
+                table_card()
                     .child(table_header(
                         "champion-otp-header",
                         &columns,
@@ -147,6 +145,8 @@ impl ChampionPage {
                         };
                         table_row(
                             ("champion-otp-row", i),
+                            i,
+                            i + 1 == players.len(),
                             &columns,
                             [
                                 div()
@@ -203,21 +203,25 @@ impl ChampionPage {
                                     format!("{:.0}", p.otp_score),
                                     theme::STATS_LABEL,
                                     (p.otp_score / max_score) as f32,
+                                    theme::STAT_LIME,
                                 ),
                                 value_with_bar(
                                     format_count(p.games),
                                     theme::STATS_LABEL,
                                     p.games as f32 / max_games as f32,
+                                    theme::STAT_PURPLE,
                                 ),
                                 value_with_bar(
                                     format!("{:.0}%", p.champion_share * 100.),
                                     theme::STATS_LABEL,
                                     p.champion_share as f32,
+                                    theme::BLUE,
                                 ),
                                 value_with_bar(
                                     format!("{:.0}%", p.win_rate * 100.),
                                     wr_color,
                                     p.win_rate as f32,
+                                    theme::TURQ,
                                 ),
                             ],
                         )
@@ -251,6 +255,7 @@ impl ChampionPage {
                     .gap(theme::SPACE_2)
                     .px(theme::SPACE_2)
                     .text_size(theme::BODY)
+                    .font_weight(theme::MEDIUM)
                     .text_color(theme::TEXT_SECONDARY)
                     .child("Laning Only")
                     .child(toggle("champion-laning-only", laning, {
@@ -325,10 +330,7 @@ impl ChampionPage {
                                 .child(title),
                         )
                         .child(
-                            card()
-                                .p_0()
-                                .overflow_hidden()
-                                .gap_0()
+                            table_card()
                                 .child(table_header(id, &columns, Some((2, desc)), None))
                                 .children(rows.iter().take(COUNTER_ROWS).enumerate().map(
                                     |(i, m)| {
@@ -347,6 +349,8 @@ impl ChampionPage {
                                         let role = ctx.role;
                                         table_row(
                                             gpui::ElementId::named_usize(id, i),
+                                            i,
+                                            i + 1 == rows.len().min(COUNTER_ROWS),
                                             &columns,
                                             [
                                                 div()
@@ -381,11 +385,13 @@ impl ChampionPage {
                                                     ),
                                                     color,
                                                     (value.abs() / max_pp) as f32,
+                                                    color,
                                                 ),
                                                 value_with_bar(
                                                     format!("{:.0}%", win * 100.),
                                                     wr_color,
                                                     win as f32,
+                                                    wr_color,
                                                 ),
                                                 tabular(div())
                                                     .text_size(theme::TAB)
@@ -451,7 +457,8 @@ impl ChampionPage {
             .child(
                 div()
                     .px(theme::SPACE_1)
-                    .text_size(theme::BODY)
+                    .text_size(theme::META)
+                    .font_weight(theme::MEDIUM)
                     .text_color(theme::TEXT_SECONDARY)
                     .child("with"),
             )
@@ -506,10 +513,7 @@ impl ChampionPage {
                     .iter()
                     .map(|s| s.win_rate_delta.abs())
                     .fold(0.001, f64::max);
-                card()
-                    .p_0()
-                    .overflow_hidden()
-                    .gap_0()
+                table_card()
                     .child(table_header(
                         "champion-syn-header",
                         &columns,
@@ -521,6 +525,8 @@ impl ChampionPage {
                         let ally_role = s.ally_role.map(stats_role);
                         table_row(
                             ("champion-syn-row", i),
+                            i,
+                            i + 1 == rows.len(),
                             &columns,
                             [
                                 tabular(div())
@@ -556,6 +562,7 @@ impl ChampionPage {
                                     format_percent(s.win_rate),
                                     theme::WIN,
                                     s.win_rate as f32,
+                                    theme::STAT_LIME,
                                 ),
                                 value_with_bar(
                                     format!(
@@ -565,11 +572,13 @@ impl ChampionPage {
                                     ),
                                     theme::STATS_LABEL,
                                     (s.win_rate_delta.abs() / max_delta) as f32,
+                                    theme::STAT_PURPLE,
                                 ),
                                 value_with_bar(
                                     format_count(s.games),
                                     theme::STATS_LABEL,
                                     s.games as f32 / max_games as f32,
+                                    theme::BLUE,
                                 ),
                             ],
                         )
@@ -610,7 +619,6 @@ impl ChampionPage {
                 .zip(["Q", "W", "E", "R"])
                 .map(|(s, k)| (k, ctx.state.image(ImageKind::Spell, &s.image.full))),
         );
-        // Each key letter sits left of its 32px icon, as in the reference.
         let icons = div()
             .flex()
             .gap(px(8.))
@@ -618,30 +626,10 @@ impl ChampionPage {
                 let active = i == selected;
                 div()
                     .id(("champion-ability", i))
-                    .flex()
-                    .items_start()
-                    .gap(px(2.))
                     .cursor_pointer()
+                    .when(!active, |d| d.opacity(0.8).hover(|s| s.opacity(1.)))
                     .on_click(Self::on(cx, move |ui| ui.ability = i))
-                    .child(
-                        div()
-                            .text_size(theme::META)
-                            .font_weight(theme::BOLD)
-                            .text_color(theme::TEXT)
-                            .child(key),
-                    )
-                    .child(
-                        div()
-                            .rounded(px(4.))
-                            .border_2()
-                            .border_color(if active {
-                                theme::AP
-                            } else {
-                                gpui::transparent_black().into()
-                            })
-                            .when(!active, |d| d.opacity(0.8).hover(|s| s.opacity(1.)))
-                            .child(item_icon(image, px(32.))),
-                    )
+                    .child(ability_icon(image, key, px(40.), active))
             }));
         let (title, rows, description) = if selected == 0 {
             (
@@ -723,6 +711,7 @@ fn own_portrait(ctx: &Ctx) -> Div {
         .opacity(0.35)
         .children(ctx.champion_image(ctx.id).map(|path| {
             sized_img(path)
+                .crop_edges()
                 .size(px(28.))
                 .rounded(px(4.))
                 .grayscale(true)
@@ -1018,18 +1007,19 @@ fn pro_match_row(ctx: &Ctx, i: usize, m: &ProMatch) -> AnyElement {
                 .items_center()
                 .gap(px(8.))
                 .ml(px(37.))
-                .child(champion_icon(
+                .child(avatar(
                     ctx.champion_image(m.champion_id),
                     &ctx.name,
                     px(32.),
                 ))
                 .child(
                     div()
-                        .text_size(theme::MICRO)
+                        .text_size(theme::META)
+                        .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_HINT)
                         .child("vs"),
                 )
-                .child(champion_icon(
+                .child(avatar(
                     ctx.champion_image(m.opponent_id),
                     &ctx.champion_name(m.opponent_id),
                     px(32.),

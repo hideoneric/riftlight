@@ -4,8 +4,8 @@
 //! [`RELEASES`], newest first.
 
 use gpui::{
-    Bounds, Context, Entity, IntoElement, Render, ScrollHandle, SharedString, Subscription, Window,
-    canvas, div, fill, point, prelude::*, px, size,
+    Context, Entity, IntoElement, Render, ScrollHandle, SharedString, Subscription, Window, div,
+    prelude::*, px,
 };
 
 use crate::assets::icons;
@@ -550,63 +550,30 @@ impl Render for ChangelogDialog {
                     .pl(px(20.))
                     .pb(px(20.))
                     .child(
-                        div()
-                            .w(px(182.))
-                            .flex_none()
-                            .h_full()
-                            .relative()
-                            .child(
-                                scroll_container("changelog-list")
-                                    .track_scroll(&self.list_scroll)
-                                    .child(div().flex().flex_col().children(list)),
+                        div().w(px(182.)).flex_none().h_full().child(
+                            scroll_container(
+                                "changelog-list",
+                                div().flex().flex_col().children(list),
                             )
-                            .child(scroll_thumb(self.list_scroll.clone())),
+                            .track_scroll(&self.list_scroll),
+                        ),
                     )
                     .child(
-                        div().flex_1().min_w_0().h_full().child(
-                            scroll_container("changelog-notes").child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(60.))
-                                    .pl(px(58.))
-                                    .pr(px(60.))
-                                    .pt(px(7.))
-                                    .pb(px(24.))
-                                    .children(sections),
-                            ),
-                        ),
+                        div().flex_1().min_w_0().h_full().child(scroll_container(
+                            "changelog-notes",
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(60.))
+                                .pl(px(58.))
+                                .pr(px(60.))
+                                .pt(px(7.))
+                                .pb(px(24.))
+                                .children(sections),
+                        )),
                     ),
             )
     }
-}
-
-/// The position mark of the version list: a 7px bar on its right edge, as
-/// long as the part of the list in view. It draws nothing while the whole
-/// list fits.
-fn scroll_thumb(scroll: ScrollHandle) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let hidden = scroll.max_offset().height;
-            if hidden <= px(0.) {
-                return;
-            }
-            let height = bounds.size.height;
-            let shown = height / (height + hidden);
-            let top = -scroll.offset().y / (height + hidden);
-            let thumb = Bounds::new(
-                point(bounds.left(), bounds.top() + height * top),
-                size(bounds.size.width, height * shown),
-            );
-            window.paint_quad(fill(thumb, theme::MENU_HOVER));
-        },
-    )
-    .absolute()
-    .top_0()
-    .bottom_0()
-    .right(px(-4.))
-    .w(px(7.))
 }
 
 /// Days since 1970-01-01 now, in UTC.

@@ -27,7 +27,7 @@ use crate::components::{
 use crate::format::{format_count, format_percent};
 use crate::state::{AppState, TierList};
 use crate::theme;
-use crate::views::stats_common::tier_shield_thick;
+use crate::views::stats_common::tier_shield_on_icon;
 
 /// Height of a tier list row.
 const ROW_HEIGHT: gpui::Pixels = px(48.);
@@ -446,7 +446,7 @@ fn champion_row(
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .line_height(px(16.))
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
@@ -512,7 +512,7 @@ fn click_overlay(state: &AppState, id: i64, name: &str, ban: bool, one_click: bo
         )
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::BOLD)
                 .text_color(color)
                 .child(format!("{} {name}", click_label(ban, one_click))),
@@ -559,7 +559,7 @@ fn champion_popup(
             .h(px(22.))
             .child(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)
                     .child(label),
@@ -569,7 +569,7 @@ fn champion_popup(
     };
     let value = |text: String, color: Rgba| {
         tabular(div())
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .font_weight(theme::SEMIBOLD)
             .text_color(color)
             .child(text)
@@ -650,7 +650,7 @@ fn champion_popup(
                 .child(
                     div()
                         .flex_1()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .child(name.clone()),
@@ -900,7 +900,7 @@ fn favorites(
                                 .py(px(14.))
                                 .bg(theme::SHADE10)
                                 .border_color(theme::SHADE10)
-                                .rounded(theme::RADIUS_CARD)
+                                .rounded(theme::RADIUS_INNER)
                                 .child(mouse_hint(icons::CS_MOUSE_LEFT, "[Left Click]", hint))
                                 .child(mouse_hint(
                                     icons::CS_MOUSE_RIGHT,
@@ -1014,7 +1014,7 @@ fn suggestion_header(page: &ChampSelectPage, ban: bool, cx: &Context<ChampSelect
                         .rounded(px(14.))
                         .bg(theme::mix(theme::SHADE8, theme::BLUE, 0.2))
                         .cursor_pointer()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::BLUE)
                         .on_click(cx.listener(|page, _, _, cx| page.toggle_menu(Menu::Weights, cx)))
@@ -1172,7 +1172,7 @@ fn suggestion_card(
                         .absolute()
                         .left(px(19.))
                         .top(px(41.))
-                        .child(tier_shield_thick(entry.tier, 18.)),
+                        .child(tier_shield_on_icon(entry.tier, 18.)),
                 ),
         )
         .child(
@@ -1210,6 +1210,7 @@ fn card_portrait(
     let inner = px(54.);
     let image = match state.champion_image(id) {
         Some(path) => crate::sized_image::sized_img(path)
+            .crop_edges()
             .size(inner)
             .rounded(px(9.))
             .into_any_element(),
@@ -1295,7 +1296,7 @@ fn weights_popover(page: &ChampSelectPage, cx: &Context<ChampSelectPage>) -> Sta
                     .child(
                         div()
                             .flex_1()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .font_weight(theme::MEDIUM)
                             .text_color(theme::TEXT_LABEL)
                             .child(label),
@@ -1357,7 +1358,7 @@ fn weights_popover(page: &ChampSelectPage, cx: &Context<ChampSelectPage>) -> Sta
                         )
                         .child(
                             div()
-                                .text_size(theme::BODY)
+                                .text_size(theme::LABEL)
                                 .text_color(theme::TEXT_SECONDARY)
                                 .child("Categories always total 100%."),
                         ),
@@ -1372,7 +1373,7 @@ fn weights_popover(page: &ChampSelectPage, cx: &Context<ChampSelectPage>) -> Sta
                         .rounded(theme::RADIUS_SMALL)
                         .bg(theme::SHADE6)
                         .cursor_pointer()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_SECONDARY)
                         .hover(|s| s.text_color(theme::TEXT))
@@ -1431,7 +1432,7 @@ fn weights_popover(page: &ChampSelectPage, cx: &Context<ChampSelectPage>) -> Sta
         ))
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .text_color(theme::TEXT_SECONDARY)
                 .child("Mastery vs. your top champion"),
         )
@@ -1450,7 +1451,7 @@ fn weights_popover(page: &ChampSelectPage, cx: &Context<ChampSelectPage>) -> Sta
                         .h(px(26.))
                         .rounded(theme::RADIUS_SMALL)
                         .cursor_pointer()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(if active {
                             theme::BLUE
@@ -1474,7 +1475,7 @@ fn percent_text(value: u32) -> Div {
         .w(px(36.))
         .flex()
         .justify_end()
-        .text_size(theme::BODY)
+        .text_size(theme::LABEL)
         .font_weight(theme::BOLD)
         .text_color(theme::TEXT)
         .child(format!("{value}%"))
@@ -1498,7 +1499,7 @@ fn labelled_slider(
                 .child(
                     div()
                         .flex_1()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::MEDIUM)
                         .text_color(theme::TEXT_LABEL)
                         .child(label),
@@ -1620,7 +1621,7 @@ fn checkbox_row(
         )
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .text_color(theme::TEXT)
                 .child(label),
         )

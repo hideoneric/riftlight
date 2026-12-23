@@ -443,6 +443,7 @@ pub fn patch_label(patch: &str) -> Div {
     div()
         .px(theme::SPACE_1)
         .text_size(theme::BODY)
+        .font_weight(theme::MEDIUM)
         .text_color(theme::TEXT_SECONDARY)
         .child(format!("Patch: {}", crate::format::display_patch(patch)))
 }
@@ -503,7 +504,7 @@ fn dropdown<V: HasFilters>(
                         .h(px(32.))
                         .px(theme::SPACE_2)
                         .rounded(px(4.))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .cursor_pointer()
                         .text_color(if selected {
                             theme::TEXT
@@ -554,16 +555,16 @@ pub fn tier_shield(grade: TierGrade, width: f32) -> Div {
     shield(grade, width, width >= 28.)
 }
 
-/// A [`tier_shield`] with the thick outline and rounder corners of large
-/// shields at any `width`, for shields drawn over a portrait.
-pub fn tier_shield_thick(grade: TierGrade, width: f32) -> Div {
+/// A small [`tier_shield`] with the thick outline of the large ones, for a
+/// shield drawn over an icon.
+pub fn tier_shield_on_icon(grade: TierGrade, width: f32) -> Div {
     shield(grade, width, true)
 }
 
-fn shield(grade: TierGrade, width: f32, thick: bool) -> Div {
+fn shield(grade: TierGrade, width: f32, thick_outline: bool) -> Div {
     // Measured in viewBox units, where the colored shield is 36.5 wide:
     // outline width, viewBox size, and the height of the colored part.
-    let (fill, outline_path, outline, view_w, view_h, inner_h) = if thick {
+    let (fill, outline_path, outline, view_w, view_h, inner_h) = if thick_outline {
         (
             icons::TIER_SHIELD,
             icons::TIER_SHIELD_OUTLINE,

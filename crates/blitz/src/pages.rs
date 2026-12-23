@@ -300,6 +300,9 @@ pub struct Mastery {
     pub name: String,
     pub description: String,
     pub max_rank: u8,
+    /// The mastery that must have its highest rank first. It is higher up
+    /// in the same column.
+    pub requires: Option<i64>,
 }
 
 /// A League Classic rune.
@@ -834,6 +837,8 @@ struct RawMastery {
     description: String,
     #[serde(rename = "maxRank", deserialize_with = "flex::num")]
     max_rank: f64,
+    #[serde(rename = "requiresMastery", deserialize_with = "flex::id")]
+    requires: i64,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1495,6 +1500,7 @@ impl BlitzClient {
                                     name: m.name,
                                     description: m.description,
                                     max_rank: m.max_rank.clamp(0.0, 255.0) as u8,
+                                    requires: (m.requires > 0).then_some(m.requires),
                                 })
                             })
                             .collect()

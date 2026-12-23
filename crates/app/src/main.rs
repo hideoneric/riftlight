@@ -35,8 +35,6 @@ mod game_focus;
 mod keychain;
 mod offer_reader;
 mod overlay;
-// Portraits will use `crop_edges`; until then it has no caller.
-#[allow(dead_code)]
 mod sized_image;
 mod state;
 mod theme;

@@ -1334,6 +1334,16 @@ impl AppState {
         self.image(ImageKind::ChampionLoading, &format!("{id}_0.jpg"))
     }
 
+    /// Splash art of the base skin with the champion in the middle, from the
+    /// client's files.
+    pub fn champion_centered_splash(&self, champion_id: i64) -> Option<PathBuf> {
+        let id = &self.static_data.as_ref()?.champion(champion_id)?.id;
+        self.image(
+            ImageKind::ClientAsset,
+            &crate::game_art::centered_splash(id),
+        )
+    }
+
     /// Splash art of a champion's base skin, by key.
     pub fn champion_splash_image(&self, champion_id: i64) -> Option<PathBuf> {
         let id = self.static_data.as_ref()?.champion(champion_id)?.id.clone();

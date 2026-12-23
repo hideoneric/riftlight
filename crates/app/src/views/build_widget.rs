@@ -624,6 +624,18 @@ pub fn rune_page(
     marks: bool,
     state: &AppState,
 ) -> Div {
+    rune_page_scaled(id_prefix, page, stats, marks, state, 1.)
+}
+
+/// [`rune_page`] with every size multiplied by `scale`.
+pub fn rune_page_scaled(
+    id_prefix: &str,
+    page: &RunePage,
+    stats: Option<&RuneStats>,
+    marks: bool,
+    state: &AppState,
+    scale: f32,
+) -> Div {
     if page.perks.iter().all(|&perk| perk == 0) {
         return missing("This build has no rune page.");
     }
@@ -642,13 +654,13 @@ pub fn rune_page(
         .flex()
         .flex_wrap()
         .justify_center()
-        .gap(px(28.))
+        .gap(px(28.) * scale)
         .child(
             div()
                 .flex()
                 .flex_col()
                 .items_center()
-                .w(PRIMARY_WIDTH)
+                .w(PRIMARY_WIDTH * scale)
                 .child(tree_icons(&tree_ids, primary.id, None, state))
                 .child(
                     keystone_row(
@@ -658,14 +670,15 @@ pub fn rune_page(
                         stats.map(|s| (&s.primary, total)),
                         marks,
                         state,
+                        scale,
                     )
-                    .my(KEYSTONE_ROW_GAP),
+                    .my(KEYSTONE_ROW_GAP * scale),
                 )
                 .child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap(RUNE_ROW_GAP)
+                        .gap(RUNE_ROW_GAP * scale)
                         .children(minor_rows(
                             id_prefix,
                             primary,
@@ -673,6 +686,7 @@ pub fn rune_page(
                             stats.map(|s| (&s.primary, total)),
                             marks,
                             state,
+                            scale,
                         )),
                 ),
         )
@@ -681,8 +695,10 @@ pub fn rune_page(
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap(RUNE_ROW_GAP)
-                .child(tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.)))
+                .gap(RUNE_ROW_GAP * scale)
+                .child(
+                    tree_icons(&tree_ids, secondary.id, Some(primary.id), state).mb(px(9.) * scale),
+                )
                 .children(minor_rows(
                     id_prefix,
                     secondary,
@@ -690,6 +706,7 @@ pub fn rune_page(
                     stats.map(|s| (&s.secondary, total)),
                     marks,
                     state,
+                    scale,
                 ))
                 .child(
                     shard_rows(
@@ -698,6 +715,7 @@ pub fn rune_page(
                         stats.map(|s| (&s.shards, total)),
                         marks,
                         state,
+                        scale,
                     )
                     .mt(px(2.)),
                 ),
@@ -705,7 +723,8 @@ pub fn rune_page(
 }
 
 /// The row of tree icons over a tree column, gray except the `active`
-/// tree; `skip` leaves out the primary tree over the secondary column.
+/// tree; `skip` leaves out the primary tree over the secondary column. The icons have the same
+/// size at every scale.
 fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState) -> Div {
     div()
         .flex()
@@ -733,6 +752,7 @@ fn keystone_row(
     stats: Option<(&HashMap<i64, Sample>, u64)>,
     marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Div {
     let Some(slot) = tree.slots.first() else {
         return div();
@@ -740,7 +760,7 @@ fn keystone_row(
     div()
         .flex()
         .justify_center()
-        .gap(KEYSTONE_GAP)
+        .gap(KEYSTONE_GAP * scale)
         .children(slot.runes.iter().map(|rune| {
             let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
             let option = rune_option(
@@ -748,7 +768,7 @@ fn keystone_row(
                 state.rune_image(rune.id),
                 rune.id == chosen,
                 RuneLook::Keystone,
-                KEYSTONE_SIZE,
+                KEYSTONE_SIZE * scale,
                 rune_tooltip(
                     rune.name.clone(),
                     state.rune_image(rune.id),
@@ -795,6 +815,7 @@ fn minor_rows(
     stats: Option<(&HashMap<i64, Sample>, u64)>,
     marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Vec<Div> {
     let color = theme::rune_tree_color(tree.id);
     tree.slots
@@ -805,7 +826,7 @@ fn minor_rows(
             div()
                 .flex()
                 .justify_center()
-                .gap(RUNE_ROW_GAP)
+                .gap(RUNE_ROW_GAP * scale)
                 .children(slot.runes.iter().map(|rune| {
                     let sample = stats.and_then(|(s, _)| s.get(&rune.id).copied());
                     let marked =
@@ -815,7 +836,7 @@ fn minor_rows(
                         state.rune_image(rune.id),
                         chosen.contains(&rune.id),
                         RuneLook::Circle(color),
-                        RUNE_SIZE,
+                        RUNE_SIZE * scale,
                         rune_tooltip(
                             rune.name.clone(),
                             state.rune_image(rune.id),
@@ -840,18 +861,19 @@ fn shard_rows(
     stats: Option<(&ShardSamples, u64)>,
     marks: bool,
     state: &AppState,
+    scale: f32,
 ) -> Div {
     let data = state.static_data.as_deref();
     div()
         .flex()
         .flex_col()
         .items_center()
-        .gap(SHARD_ROW_GAP)
+        .gap(SHARD_ROW_GAP * scale)
         .children(STAT_SHARD_ROWS.iter().enumerate().map(|(row, options)| {
             let pick = chosen.get(row).copied().unwrap_or(0);
             div()
                 .flex()
-                .gap(SHARD_GAP)
+                .gap(SHARD_GAP * scale)
                 .children(options.iter().enumerate().map(|(col, &shard)| {
                     let name = data
                         .and_then(|d| d.rune(shard))
@@ -864,7 +886,7 @@ fn shard_rows(
                         state.rune_image(shard),
                         shard == pick,
                         RuneLook::Circle(theme::SHARD_RING),
-                        SHARD_SIZE,
+                        SHARD_SIZE * scale,
                         rune_tooltip(
                             name.0,
                             state.rune_image(shard),
@@ -1179,7 +1201,7 @@ pub fn item_groups(
     if groups.iter().all(|(_, _, ids)| ids.is_empty()) {
         return missing("This build has no items.");
     }
-    div().flex().flex_col().gap(px(10.)).children(
+    div().flex().flex_col().gap(px(8.)).children(
         groups
             .into_iter()
             .filter(|(_, _, ids)| !ids.is_empty())
@@ -1215,7 +1237,8 @@ fn item_group(id_prefix: &str, label: &'static str, ids: &[i64], state: &AppStat
         .gap(theme::SPACE_1)
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
+                .line_height(px(16.))
                 .font_weight(theme::SEMIBOLD)
                 .text_color(theme::SHADE4)
                 .child(label),

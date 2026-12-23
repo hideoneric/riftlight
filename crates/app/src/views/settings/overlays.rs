@@ -279,7 +279,8 @@ impl SettingsPage {
                             )
                             .child(
                                 div()
-                                    .text_size(theme::BODY)
+                                    .text_size(theme::LABEL)
+                                    .font_weight(theme::MEDIUM)
                                     .line_height(px(16.))
                                     .text_color(theme::SHADE2)
                                     .child(card.description()),
@@ -850,6 +851,7 @@ fn preview(card: Card, state: &AppState) -> Div {
         .w_full()
         .h(px(PREVIEW_HEIGHT))
         .flex_none()
+        .rounded_t(theme::RADIUS_CARD)
         .overflow_hidden()
         .bg(gpui::linear_gradient(
             160.,
@@ -971,7 +973,7 @@ fn preview(card: Card, state: &AppState) -> Div {
                         .bg(theme::alpha(theme::RED, 0.85))
                         .border_2()
                         .border_color(theme::alpha(theme::SHADE0, 0.5))
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
                         .font_weight(theme::BOLD)
                         .child(SharedString::from((i + 1).to_string())),
                 );
@@ -1155,7 +1157,7 @@ fn bench_line(label: &'static str, value: &'static str, delta: &'static str) -> 
         )
         .child(
             div()
-                .text_size(theme::BODY)
+                .text_size(theme::LABEL)
                 .font_weight(theme::BOLD)
                 .child(value),
         )

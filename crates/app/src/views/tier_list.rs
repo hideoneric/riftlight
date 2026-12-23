@@ -200,7 +200,7 @@ fn open(state: &Entity<AppState>, mode: GameMode, id: i64, role: Option<Role>, c
     });
 }
 
-fn table_of(mode: GameMode) -> MetaTable {
+pub(crate) fn table_of(mode: GameMode) -> MetaTable {
     match mode {
         GameMode::Ranked => MetaTable::Ranked,
         GameMode::AramMayhem => MetaTable::AramMayhem,
@@ -648,7 +648,7 @@ fn blocks_skeleton(trios: bool) -> Div {
                         .rounded(BLOCK_RADIUS)
                         .bg(theme::SURFACE)
                         .border_1()
-                        .border_color(theme::BORDER)
+                        .border_color(theme::CARD_BORDER)
                         .children((0..if trios { 3 } else { 18 }).map(|_| {
                             div()
                                 .w(px(TILE_WIDTH))

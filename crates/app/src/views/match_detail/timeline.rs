@@ -150,7 +150,7 @@ pub fn timeline_tab(
             .flex()
             .items_center()
             .justify_center()
-            .text_size(theme::BODY)
+            .text_size(theme::LABEL)
             .text_color(theme::TEXT_SECONDARY)
             .child("No kills, deaths, wards or objectives for this player.");
     }
@@ -276,6 +276,38 @@ pub fn graphs_tab(
     div().child(picker).child(body)
 }
 
+/// Height of the plot of [`player_lines`].
+const GRAPH_HEIGHT: f32 = 352.;
+/// Size of a portrait at the end of a line.
+const FACE: f32 = 22.;
+/// Space between the plot and the portraits.
+const FACE_LEFT: f32 = 30.;
+
+/// Moves `wanted` centers apart so boxes of `size` do not overlap, within 0
+/// to `height`. Keeps their order; without enough room they overlap evenly.
+fn spread(wanted: &[f32], size: f32, height: f32) -> Vec<f32> {
+    let count = wanted.len();
+    let pitch = if count > 1 {
+        size.min((height - size) / (count - 1) as f32)
+    } else {
+        size
+    };
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_by(|&a, &b| wanted[a].total_cmp(&wanted[b]));
+    let mut centers = wanted.to_vec();
+    let mut lowest = size / 2.;
+    for &i in &order {
+        centers[i] = centers[i].max(lowest);
+        lowest = centers[i] + pitch;
+    }
+    let mut highest = height - size / 2.;
+    for &i in order.iter().rev() {
+        centers[i] = centers[i].min(highest);
+        highest = centers[i] - pitch;
+    }
+    centers
+}
+
 fn player_lines(
     kind: GraphKind,
     game: &MatchView,
@@ -336,25 +368,82 @@ fn player_lines(
     if let Some(mine) = series.get(index) {
         lines.push(Line::stroke(mine.clone(), theme::YELLOW, 2.0));
     }
-    // A small portrait at the end of each line, as in the reference.
-    let ends = series.iter().enumerate().filter_map(|(i, pts)| {
-        let &(x, y) = pts.last()?;
-        let p = game.players.get(i)?;
-        let size = 14.;
-        Some(
-            div()
-                .absolute()
-                .left(gpui::relative((x / last) as f32))
-                .top(gpui::relative((1.0 - y / top) as f32))
-                .ml(px(-size / 2.))
-                .mt(px(-size / 2.))
-                .child(avatar(
-                    state.champion_image(p.champion_id),
-                    state.champion_name(p.champion_id).unwrap_or(""),
-                    px(size),
-                )),
-        )
-    });
+    // A column of portraits right of the plot, each joined to the end of
+    // its line.
+    let ends: Vec<(usize, f32, f32)> = series
+        .iter()
+        .enumerate()
+        .filter_map(|(i, pts)| {
+            let &(x, y) = pts.last()?;
+            Some((i, (x / last) as f32, (1.0 - y / top) as f32 * GRAPH_HEIGHT))
+        })
+        .collect();
+    let wanted: Vec<f32> = ends.iter().map(|e| e.2).collect();
+    let centers = spread(&wanted, FACE, GRAPH_HEIGHT);
+    let color = |i: usize| {
+        let team = game.players.get(i).map_or(100, |p| p.team(arena));
+        if i == index {
+            theme::YELLOW
+        } else if team == my_team {
+            theme::BLUE
+        } else {
+            theme::RED
+        }
+    };
+    let faces: Vec<Div> = ends
+        .iter()
+        .zip(&centers)
+        .filter_map(|(&(i, ..), &center)| {
+            let p = game.players.get(i)?;
+            let me = i == index;
+            Some(
+                div()
+                    .absolute()
+                    .left(gpui::relative(1.))
+                    .ml(px(FACE_LEFT))
+                    .top(px(center - FACE / 2.))
+                    .size(px(FACE))
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(theme::alpha(color(i), if me { 1. } else { 0.6 }))
+                    .child(div().when(!me, |d| d.opacity(0.7)).child(champion_icon(
+                        state.champion_image(p.champion_id),
+                        state.champion_name(p.champion_id).unwrap_or(""),
+                        px(FACE - 2.),
+                    ))),
+            )
+        })
+        .collect();
+    let links: Vec<(f32, f32, f32, Rgba)> = ends
+        .iter()
+        .zip(&centers)
+        .map(|(&(i, x, y), &center)| {
+            let alpha = if i == index { 1. } else { 0.5 };
+            (x, y, center, theme::alpha(color(i), alpha))
+        })
+        .collect();
+    let links = gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            for &(x, y, center, color) in &links {
+                let at = |x: gpui::Pixels, y: f32| {
+                    gpui::point(bounds.origin.x + x, bounds.origin.y + px(y))
+                };
+                let knee = at(bounds.size.width + px(FACE_LEFT - 9.), center);
+                let mut path = gpui::PathBuilder::stroke(px(1.));
+                path.move_to(at(bounds.size.width * x, y));
+                path.line_to(knee);
+                path.line_to(at(bounds.size.width + px(FACE_LEFT), center));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+                let dot = gpui::Bounds::centered_at(knee, gpui::size(px(4.), px(4.)));
+                window.paint_quad(gpui::fill(dot, color).corner_radii(px(2.)));
+            }
+        },
+    )
+    .absolute()
+    .inset_0();
     let chart = div()
         .relative()
         .size_full()
@@ -368,7 +457,8 @@ fn player_lines(
             ticks: Vec::new(),
             markers: Vec::new(),
         }))
-        .children(ends)
+        .child(links)
+        .children(faces)
         .into_any_element();
     let fmt = |v: f64| {
         if kind == GraphKind::Level {
@@ -448,21 +538,27 @@ fn player_lines(
     };
     div()
         .flex()
-        .gap(px(24.))
+        .gap(px(16.))
         .p(px(20.))
-        .child(div().flex_1().pt(px(12.)).child(framed(
-            chart,
-            y_labels,
-            x_labels,
-            px(352.),
-            px(36.),
-            |label| {
-                label
-                    .text_size(theme::META)
-                    .font_weight(theme::SEMIBOLD)
-                    .text_color(theme::TEXT_LABEL)
-            },
-        )))
+        .child(
+            div()
+                .flex_1()
+                .pt(px(12.))
+                .pr(px(FACE_LEFT + FACE))
+                .child(framed(
+                    chart,
+                    y_labels,
+                    x_labels,
+                    px(GRAPH_HEIGHT),
+                    px(36.),
+                    |label| {
+                        label
+                            .text_size(theme::META)
+                            .font_weight(theme::SEMIBOLD)
+                            .text_color(theme::TEXT_LABEL)
+                    },
+                )),
+        )
         .child(
             div()
                 .id("graph-legend")
@@ -515,7 +611,7 @@ fn gold_lead(game: &MatchView, index: usize, timeline: &MatchTimeline) -> Div {
     ))
 }
 
-/// A bar chart over a grid, 180px per half.
+/// A bar chart over a grid with a line every 22px, 190px per half.
 fn lead_chart(
     bars: &[Bar],
     up: Rgba,
@@ -523,10 +619,10 @@ fn lead_chart(
     top: Option<String>,
     bottom: Option<String>,
 ) -> Div {
-    let half = px(180.);
+    let half = px(190.);
     div()
         .relative()
-        .child(grid(13, half * 2. + px(16.)))
+        .child(grid(19, half * 2. + px(16.)))
         .child(bar_chart(bars, up, down, half, top, bottom))
 }
 
@@ -577,9 +673,24 @@ pub fn win_probability_tab(
         )
         .child(lead_chart(
             &bars,
-            theme::WIN,
-            theme::LOSS,
+            theme::TURQ,
+            theme::RED,
             (best > 0.5).then(|| format!("+{:.0}%", best * 100.0)),
             (worst < 0.5).then(|| format!("{:.0}%", worst * 100.0)),
         ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_portraits_move_apart_and_stay_inside() {
+        assert_eq!(spread(&[50., 100.], 20., 200.), [50., 100.]);
+        assert_eq!(spread(&[105., 100.], 20., 200.), [120., 100.]);
+        assert_eq!(spread(&[198., 199., 0.], 20., 200.), [170., 190., 10.]);
+        // Too many for the height: an even overlap.
+        assert_eq!(spread(&[0., 0., 0.], 20., 40.), [10., 20., 30.]);
+        assert!(spread(&[], 20., 40.).is_empty());
+    }
 }

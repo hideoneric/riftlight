@@ -504,7 +504,7 @@ fn picture(path: Option<PathBuf>, size: f32, round: bool) -> AnyElement {
     match path {
         Some(path) => frame
             .child(
-                sized_img(path)
+                crate::components::portrait_img(path)
                     .size_full()
                     .object_fit(ObjectFit::Cover)
                     .map(|i| {

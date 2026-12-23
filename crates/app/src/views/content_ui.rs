@@ -17,7 +17,7 @@ use rl_engine::content::{ContentRequest, Line, Span, Tone, markup};
 use crate::assets::icons;
 use crate::components::{error_state, icon, skeleton};
 use crate::content::Slot;
-use crate::sized_image::sized_img;
+use crate::sized_image::{SizedImg, sized_img};
 use crate::state::AppState;
 use crate::theme;
 
@@ -67,6 +67,7 @@ pub fn header(
                 .child(
                     div()
                         .text_size(theme::BODY)
+                        .font_weight(theme::MEDIUM)
                         .line_height(px(20.))
                         .text_color(theme::TEXT_LABEL)
                         .child(description.into()),
@@ -227,6 +228,7 @@ pub fn linked_line(
         .map(|(index, champion)| {
             let portrait = match state.champion_image(champion) {
                 Some(path) => sized_img(path)
+                    .crop_edges()
                     .size(MENTION_SIZE)
                     .rounded(px(3.))
                     .into_any_element(),
@@ -435,7 +437,7 @@ impl RichTooltip {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(gold_frame(self.icon.clone(), px(46.)))
+                    .child(gold_frame(self.icon.clone().map(sized_img), px(46.)))
                     .child(
                         div()
                             .flex()
@@ -487,7 +489,7 @@ impl RichTooltip {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .child(gold_frame(path.clone(), px(22.)))
+                                    .child(gold_frame(path.clone().map(sized_img), px(22.)))
                                     .child(
                                         div()
                                             .text_size(theme::META)
@@ -503,7 +505,7 @@ impl RichTooltip {
 
 /// An image in the League Classic gold frame: 1px gold around a dark gap,
 /// 2px wide or none around small icons.
-pub fn gold_frame(path: Option<PathBuf>, size: Pixels) -> gpui::Div {
+pub fn gold_frame(image: Option<SizedImg>, size: Pixels) -> gpui::Div {
     let gap = if size > px(30.) { px(2.) } else { px(0.) };
     let inner = size - px(2.) - gap * 2.;
     div()
@@ -513,8 +515,8 @@ pub fn gold_frame(path: Option<PathBuf>, size: Pixels) -> gpui::Div {
         .border_1()
         .border_color(theme::CLASSIC_GOLD)
         .bg(theme::SHADE10)
-        .child(match path {
-            Some(path) => sized_img(path).size(inner).into_any_element(),
+        .child(match image {
+            Some(image) => image.size(inner).into_any_element(),
             None => div().size(inner).bg(theme::SHADE8).into_any_element(),
         })
 }

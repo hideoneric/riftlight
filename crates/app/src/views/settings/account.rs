@@ -66,7 +66,7 @@ impl SettingsPage {
             .flex_col()
             .rounded(theme::RADIUS_CARD)
             .border_1()
-            .border_color(theme::SHADE6)
+            .border_color(theme::CARD_BORDER)
             .bg(theme::SHADE8)
             .overflow_hidden()
             .child(banner);
@@ -86,7 +86,7 @@ impl SettingsPage {
                     )
                     .child(
                         div()
-                            .text_size(theme::BODY)
+                            .text_size(theme::LABEL)
                             .text_color(theme::SHADE2)
                             .child(
                                 "Riftlight has no account of its own. It reads the account you \
@@ -283,7 +283,7 @@ impl SettingsPage {
         if accounts.is_empty() {
             card = card.child(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::LABEL)
                     .text_color(theme::SHADE3)
                     .child("No account has logged in yet."),
             );
@@ -395,7 +395,7 @@ fn section_card(title: &'static str, subtitle: &'static str) -> Div {
         .pb(px(20.))
         .rounded(theme::RADIUS_CARD)
         .border_1()
-        .border_color(theme::SHADE6)
+        .border_color(theme::CARD_BORDER)
         .bg(theme::SHADE8)
         .child(
             div()
@@ -409,7 +409,8 @@ fn section_card(title: &'static str, subtitle: &'static str) -> Div {
                 )
                 .child(
                     div()
-                        .text_size(theme::BODY)
+                        .text_size(theme::LABEL)
+                        .font_weight(theme::MEDIUM)
                         .text_color(theme::SHADE2)
                         .child(subtitle),
                 ),

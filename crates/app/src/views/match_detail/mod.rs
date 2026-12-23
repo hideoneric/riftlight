@@ -369,7 +369,7 @@ impl Render for MatchDetailPage {
                     .flex_col()
                     .bg(theme::SURFACE)
                     .border_1()
-                    .border_color(theme::SHADE6)
+                    .border_color(theme::CARD_BORDER)
                     .rounded(theme::RADIUS_CARD)
                     .child(tab_row)
                     .child(content),

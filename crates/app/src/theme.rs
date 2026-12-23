@@ -109,12 +109,14 @@ pub const TEXT_SECONDARY: Rgba = SHADE1;
 pub const TEXT_LABEL: Rgba = SHADE2;
 /// Hints and disabled text (same as [`SHADE3`]).
 pub const TEXT_HINT: Rgba = SHADE3;
-/// Card and divider border (same as [`SHADE5`]).
+/// Border of inputs, segments and dividers (same as [`SHADE5`]).
 pub const BORDER: Rgba = SHADE5;
+/// Faint border around cards.
+pub const CARD_BORDER: Rgba = hex(0x1C1F25);
 /// Hover fill (same as [`SHADE5`]).
 pub const HOVER: Rgba = SHADE5;
-/// Card surface (same as [`SHADE7`]).
-pub const SURFACE: Rgba = SHADE7;
+/// Card surface (same as [`SHADE8`]).
+pub const SURFACE: Rgba = SHADE8;
 /// Raised surface (same as [`SHADE6`]).
 pub const RAISED: Rgba = SHADE6;
 
@@ -519,8 +521,11 @@ pub const SECTION: Pixels = px(15.);
 pub const TAB: Pixels = px(14.);
 /// 14px medium: nav row entries.
 pub const NAV: Pixels = px(14.);
-/// 13px regular or semibold: names, cell values. The default text size.
-pub const BODY: Pixels = px(13.);
+/// 14px regular to semibold: names, cell values, descriptions. The default
+/// text size.
+pub const BODY: Pixels = px(14.);
+/// 13px semibold: dropdown labels. 13px medium: settings descriptions.
+pub const LABEL: Pixels = px(13.);
 /// 12px regular: queue, duration, secondary lines.
 pub const META: Pixels = px(12.);
 /// 11px regular: stat labels, small names.
@@ -551,7 +556,9 @@ pub const SPACE_4: Pixels = px(16.);
 pub const SPACE_6: Pixels = px(24.);
 
 /// Card radius.
-pub const RADIUS_CARD: Pixels = px(10.);
+pub const RADIUS_CARD: Pixels = px(16.);
+/// Radius of a list panel inside a card, and of large portraits.
+pub const RADIUS_INNER: Pixels = px(10.);
 /// Chips, pills, buttons, list portraits.
 pub const RADIUS_SMALL: Pixels = px(6.);
 /// Filter controls: inputs, dropdowns and segmented groups.
@@ -597,6 +604,7 @@ mod tests {
             "shade8" => SHADE8,
             "shade9" => SHADE9,
             "shade10" => SHADE10,
+            "card_border" => CARD_BORDER,
             "nav_bar" => NAV_BAR,
             "primary" => PRIMARY,
             "primary_hover" => PRIMARY_HOVER,

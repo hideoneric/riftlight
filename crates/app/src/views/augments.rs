@@ -150,6 +150,7 @@ fn section_title(
         .child(
             div()
                 .text_size(theme::BODY)
+                .font_weight(theme::MEDIUM)
                 .line_height(px(18.))
                 .text_color(theme::TEXT_LABEL)
                 .child(text.into()),

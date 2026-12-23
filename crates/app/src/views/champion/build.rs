@@ -17,8 +17,8 @@ use super::{
 };
 use crate::assets::icons;
 use crate::components::{
-    TableColumn, card, champion_icon, dashed_bar, empty_state, icon, item_icon, rank_emblem,
-    skeleton, small_toggle, table_header, table_row, tabular, truncate_chars,
+    TableColumn, card, champion_icon, empty_state, icon, item_icon, rank_emblem, skeleton,
+    small_toggle, table_card, table_header, table_row, tabular, truncate_chars,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::PartState;
@@ -347,7 +347,7 @@ impl ChampionPage {
             .pt(theme::SPACE_2)
             .pb(theme::SPACE_2)
             .bg(theme::BUILD_LIST_BG)
-            .rounded(theme::RADIUS_CARD)
+            .rounded(theme::RADIUS_INNER)
             .child(
                 div()
                     .flex()
@@ -811,22 +811,13 @@ fn item_table(
     ];
     let data = ctx.state.static_data.as_deref();
     let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
-    let mut header = table_header(id, &columns, sorted, on_sort);
+    let header = table_header(id, &columns, sorted, on_sort);
     let (title, on_pick) = match builder {
         Some((title, pick)) => (Some(title), Some(pick)),
         None => (None, None),
     };
     let in_builder = on_pick.is_some();
-    if in_builder {
-        header = header
-            .bg(theme::SURFACE)
-            .border_b_1()
-            .border_color(theme::BORDER);
-    }
-    card()
-        .p_0()
-        .overflow_hidden()
-        .gap_0()
+    table_card()
         .children(title)
         .when(!rows.is_empty(), |d| d.child(header))
         .children(rows.iter().enumerate().map(|(i, r)| {
@@ -865,6 +856,8 @@ fn item_table(
             let item_id = r.item_id;
             let row = table_row(
                 gpui::ElementId::named_usize(id, i),
+                i,
+                i + 1 == rows.len(),
                 &columns,
                 [
                     div()
@@ -893,16 +886,15 @@ fn item_table(
                         .into_any_element(),
                     item_number(format_percent(r.pre_buy)),
                     item_number(format_percent(r.win_rate)),
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(item_number(format_percent(r.pick_rate)))
-                        .when(!in_builder, |d| {
-                            d.child(dashed_bar(pick_fraction, theme::STAT_LIME))
-                        })
-                        .into_any_element(),
+                    if in_builder {
+                        item_number(format_percent(r.pick_rate))
+                    } else {
+                        super::over_bar(
+                            item_number(format_percent(r.pick_rate)),
+                            pick_fraction,
+                            theme::STAT_LIME,
+                        )
+                    },
                     item_number(format_count(r.games)),
                 ],
             );
@@ -1169,7 +1161,7 @@ fn insights_card(ctx: &Ctx) -> Div {
                     .gap(px(4.))
                     .child(
                         div()
-                            .text_size(theme::SECTION)
+                            .text_size(theme::HEADING)
                             .font_weight(theme::MEDIUM)
                             .text_color(color)
                             .child(title),
@@ -1178,21 +1170,23 @@ fn insights_card(ctx: &Ctx) -> Div {
                         div()
                             .flex()
                             .items_start()
-                            .gap(theme::SPACE_2)
-                            .pl(theme::SPACE_3)
+                            .gap(px(11.))
+                            .pl(px(14.))
                             .child(
                                 div()
-                                    .mt(px(8.))
-                                    .size(px(5.))
+                                    .mt(px(10.))
+                                    .size(px(7.))
                                     .flex_none()
-                                    .rounded(px(3.))
-                                    .bg(theme::TEXT),
+                                    .rounded(px(4.))
+                                    .border_1()
+                                    .border_color(theme::TEXT),
                             )
                             .child(insight_line(ctx, line))
                     }))
             };
             card()
-                .gap(theme::SPACE_3)
+                .p(theme::SPACE_6)
+                .gap(theme::SPACE_2)
                 .when(!insights.insights.is_empty(), |d| {
                     d.child(section("Key Insights", theme::TURQ, &insights.insights))
                 })
@@ -1206,7 +1200,7 @@ fn insights_card(ctx: &Ctx) -> Div {
     )
 }
 
-/// One insight: words and inline 18px ability icons in a wrapping row.
+/// One insight: words and inline 24px ability icons in a wrapping row.
 fn insight_line(ctx: &Ctx, line: &str) -> Div {
     let mut row = div()
         .flex()
@@ -1215,13 +1209,19 @@ fn insight_line(ctx: &Ctx, line: &str) -> Div {
         .gap_x(px(4.))
         .flex_1()
         .min_w(px(0.))
-        .text_size(theme::TAB)
+        .text_size(theme::HEADING)
         .text_color(theme::TEXT);
     for (i, part) in line.split('@').enumerate() {
         // Odd parts sit between two '@': "spell_Q" and friends.
         if i % 2 == 1
             && let Some(key) = part.strip_prefix("spell_")
         {
+            let color = match key {
+                "Q" => theme::KEY_Q,
+                "W" => theme::KEY_W,
+                "R" => theme::KEY_R,
+                _ => theme::TEXT,
+            };
             let (image, letter) = match key {
                 "P" => (
                     ctx.detail
@@ -1240,17 +1240,20 @@ fn insight_line(ctx: &Ctx, line: &str) -> Div {
                 _ => (None, ""),
             };
             row = row.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(item_icon(image, px(20.)))
-                    .child(
-                        div()
-                            .text_size(px(8.))
-                            .font_weight(theme::BOLD)
-                            .text_color(theme::TEXT)
-                            .child(letter.to_owned()),
-                    ),
+                div().relative().child(item_icon(image, px(24.))).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .px(px(1.))
+                        .rounded(px(3.))
+                        .bg(theme::alpha(theme::SHADE10, 0.55))
+                        .text_size(theme::MICRO)
+                        .line_height(px(11.))
+                        .font_weight(theme::BOLD)
+                        .text_color(color)
+                        .child(letter.to_owned()),
+                ),
             );
             continue;
         }
@@ -1294,26 +1297,38 @@ pub(super) fn similar_champions(ctx: &Ctx) -> Div {
         return div();
     }
     card()
-        .gap(theme::SPACE_1)
+        .p_0()
+        .gap_0()
         .child(
             div()
-                .text_size(theme::SECTION)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT)
-                .child("Similar Champions"),
+                .flex()
+                .flex_col()
+                .px(px(20.))
+                .pt(theme::SPACE_4)
+                .pb(theme::SPACE_2)
+                .border_b_1()
+                .border_color(theme::CARD_BORDER)
+                .child(
+                    div()
+                        .text_size(theme::HEADING)
+                        .font_weight(theme::SEMIBOLD)
+                        .text_color(theme::TEXT)
+                        .child("Similar Champions"),
+                )
+                .child(
+                    div()
+                        .text_size(theme::META)
+                        .font_weight(theme::MEDIUM)
+                        .text_color(theme::TEXT_SECONDARY)
+                        .child(format!(
+                            "A few champions with a playstyle similar to {}.",
+                            ctx.name
+                        )),
+                ),
         )
         .child(
             div()
-                .text_size(theme::CAPTION)
-                .text_color(theme::TEXT_SECONDARY)
-                .child(format!(
-                    "A few champions with a playstyle similar to {}.",
-                    ctx.name
-                )),
-        )
-        .child(
-            div()
-                .mt(theme::SPACE_3)
+                .p(theme::SPACE_6)
                 .flex()
                 .gap(theme::SPACE_2)
                 .children(same.into_iter().map(|c| {
@@ -1326,8 +1341,8 @@ pub(super) fn similar_champions(ctx: &Ctx) -> Div {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .gap(theme::SPACE_2)
-                        .py(theme::SPACE_3)
+                        .gap(px(6.))
+                        .py(px(21.))
                         .bg(theme::RAISED)
                         .rounded(theme::RADIUS_SMALL)
                         .cursor_pointer()
@@ -1335,10 +1350,10 @@ pub(super) fn similar_champions(ctx: &Ctx) -> Div {
                         .on_click(move |_, _, cx| {
                             entity.update(cx, |state, cx| state.open_champion(key, role, cx));
                         })
-                        .child(champion_icon(ctx.champion_image(key), &c.name, px(48.)))
+                        .child(champion_icon(ctx.champion_image(key), &c.name, px(62.)))
                         .child(
                             div()
-                                .text_size(theme::META)
+                                .text_size(theme::BODY)
                                 .font_weight(theme::SEMIBOLD)
                                 .text_color(theme::TEXT)
                                 .child(c.name.clone()),

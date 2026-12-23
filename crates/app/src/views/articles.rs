@@ -6,22 +6,27 @@
 //! The real engine reads Riot's League news; the demo shows invented
 //! articles. Every article names its source and links to the original.
 
+use std::collections::HashMap;
+
 use gpui::{
-    AnyElement, Context, Entity, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
-    prelude::FluentBuilder, px,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, LineFragment,
+    ObjectFit, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, font, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     Article, ArticleKind, ArticleSummary, Block, ContentRequest, EmbeddedBuild, markup,
 };
+use rl_engine::stats::RunePage;
 
 use crate::assets::icons;
-use crate::components::{empty_state, icon, item_icon, rune_icon, skeleton};
+use crate::components::{empty_state, icon, item_icon, skeleton};
 use crate::content::Slot;
 use crate::sized_image::sized_img;
 use crate::state::AppState;
 use crate::theme;
+use crate::views::build_widget::{build_order, rune_page_scaled};
 use crate::views::content_ui::{age, date, header, linked_line, skeleton_grid, slot_state};
+use crate::views::live_game::splash_art;
 use crate::views::{ArticleFilter, ChampionTab, GameMode, Page};
 
 const CARD_GAP: f32 = 16.;
@@ -75,7 +80,13 @@ impl Render for ArticlesPage {
             Some(Page::Articles(filter)) => self.list(filter, cx),
             _ => self.list(ArticleFilter::All, cx),
         };
-        div().flex().flex_col().gap(px(20.)).pb(px(48.)).child(body)
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .mt(crate::demo::profile::scroll_margin())
+            .pb(px(48.))
+            .child(body)
     }
 }
 
@@ -195,8 +206,10 @@ impl ArticlesPage {
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .child(match image {
+                        // The parent's radius does not clip the image.
                         Some(p) => sized_img(p)
                             .size_full()
+                            .rounded(px(8.))
                             .object_fit(ObjectFit::Cover)
                             .into_any_element(),
                         None => div().into_any_element(),
@@ -235,9 +248,8 @@ impl ArticlesPage {
                     .text_color(theme::TEXT)
                     .line_height(px(23.))
                     .line_clamp(2)
-                    .text_ellipsis()
                     .group_hover("article-card", |s| s.text_color(theme::ACCENT))
-                    .child(article.title.clone()),
+                    .child(two_lines(&article.title, theme::SEMIBOLD, px(18.), cx)),
             )
             .child(
                 div()
@@ -246,8 +258,12 @@ impl ArticlesPage {
                     .text_color(theme::TEXT_LABEL)
                     .line_height(px(19.))
                     .line_clamp(2)
-                    .text_ellipsis()
-                    .child(article.description.clone()),
+                    .child(two_lines(
+                        &article.description,
+                        FontWeight::NORMAL,
+                        theme::TAB,
+                        cx,
+                    )),
             )
             .into_any_element()
     }
@@ -489,45 +505,50 @@ impl ArticlesPage {
                 }
             }
             Block::Video(url) => {
+                let state = self.state.read(cx);
+                let thumbnail = markup::video_thumbnail(url)
+                    .and_then(|image| state.content.image(&state.commands, &image));
                 let url = url.clone();
                 let openable = url.starts_with("https://");
                 div()
                     .id(("article-video", index))
+                    .relative()
                     .ml(px(-WIDE_OUTSET))
                     .w(px(WIDE_WIDTH))
                     .h(px(429.))
                     .flex()
-                    .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(10.))
                     .rounded(px(10.))
                     .bg(theme::SHADE8)
                     .border_1()
                     .border_color(theme::SHADE6)
                     .when(openable, |d| {
                         d.cursor_pointer()
+                            .tooltip(crate::components::tooltip(
+                                "Watch the video in your browser",
+                            ))
                             .on_click(move |_, _, cx| cx.open_url(&url))
                     })
+                    .children(thumbnail.map(|path| {
+                        sized_img(path)
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .rounded(px(9.))
+                            .object_fit(ObjectFit::Cover)
+                    }))
                     .child(
                         div()
-                            .size(px(64.))
+                            .relative()
+                            .w(px(67.))
+                            .h(px(47.))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .rounded(px(14.))
+                            .rounded(px(12.))
                             .bg(theme::PRIMARY)
-                            .child(icon(icons::PLAY, px(30.), theme::SHADE0)),
-                    )
-                    .child(
-                        div()
-                            .text_size(theme::BODY)
-                            .text_color(theme::TEXT_SECONDARY)
-                            .child(if openable {
-                                "Watch the video in your browser"
-                            } else {
-                                "Video"
-                            }),
+                            .child(icon(icons::PLAY, px(28.), theme::SHADE0)),
                     )
                     .into_any_element()
             }
@@ -538,8 +559,7 @@ impl ArticlesPage {
 
     fn build_block(&self, build: &EmbeddedBuild, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
-        let keystone = build.runes.first().copied();
-        let column_title = |t: String| {
+        let title = |t: String| {
             div()
                 .text_size(theme::TAB)
                 .font_weight(theme::SEMIBOLD)
@@ -553,14 +573,30 @@ impl ArticlesPage {
             .to_owned();
         let page_state = self.state.clone();
         let id = build.champion_id;
-        let rule = || div().flex_1().h(px(1.)).bg(theme::SHADE5);
+        let rule = || div().flex_1().h(px(1.)).bg(theme::SHADE6);
+        let heading = |t: String| {
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(title(t))
+                .child(rule())
+        };
+        let patch = state.patch().map(|p| {
+            div()
+                .text_size(theme::LABEL)
+                .font_weight(theme::MEDIUM)
+                .line_height(px(18.))
+                .text_color(theme::TEXT_SECONDARY)
+                .child(format!("Build Patch: {}", crate::format::display_patch(&p)))
+        });
         let runes = div()
             .w(px(340.))
             .flex_none()
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(14.))
             .child(
                 div()
                     .w_full()
@@ -568,56 +604,44 @@ impl ArticlesPage {
                     .items_center()
                     .gap(px(12.))
                     .child(rule())
-                    .child(column_title(format!("{champion} Runes")))
+                    .child(title(format!("{champion} Runes")))
                     .child(rule()),
             )
-            .child(div().flex().items_center().gap(px(10.)).children(
-                build.runes.iter().take(4).enumerate().map(|(i, r)| {
-                    rune_icon(state.rune_image(*r), if i == 0 { px(48.) } else { px(36.) })
-                }),
-            ))
+            .children(patch)
             .child(
-                div().flex().gap(px(10.)).children(
-                    build
-                        .runes
-                        .iter()
-                        .skip(4)
-                        .take(2)
-                        .map(|r| rune_icon(state.rune_image(*r), px(36.))),
-                ),
-            )
-            .child(
-                div().flex().gap(px(8.)).children(
-                    build
-                        .runes
-                        .iter()
-                        .skip(6)
-                        .map(|r| rune_icon(state.rune_image(*r), px(22.))),
-                ),
+                rune_page_scaled(
+                    "article-build",
+                    &rune_page_of(&build.runes, state),
+                    None,
+                    false,
+                    state,
+                    0.75,
+                )
+                .mt(px(10.)),
             );
+        let row = |ids: &[i64], size: f32| {
+            div().flex().flex_wrap().gap(px(4.)).children(
+                ids.iter()
+                    .map(|i| item_icon(state.item_image(*i), px(size))),
+            )
+        };
+        // Every core item after the components bought for it.
+        let path = build_order(&build.core_items, &HashMap::new(), state);
         let items = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(6.))
-            .child(column_title(format!("{champion} Core Build Order")))
-            .child(
-                div().flex().flex_wrap().gap(px(4.)).children(
-                    build
-                        .core_items
-                        .iter()
-                        .map(|i| item_icon(state.item_image(*i), px(48.))),
-                ),
-            )
-            .child(column_title("Situational Items".to_owned()).mt(px(10.)))
-            .child(
-                div().flex().flex_wrap().gap(px(4.)).children(
-                    build
-                        .situational_items
-                        .iter()
-                        .map(|i| item_icon(state.item_image(*i), px(32.))),
-                ),
-            );
+            .gap(px(4.))
+            .child(heading(format!("{champion} Core Build Order")))
+            .child(row(&build.core_items, 48.))
+            .child(heading("Item Build Path".to_owned()).mt(px(14.)))
+            .child(row(&path, 28.))
+            .child(heading("Situational Items".to_owned()).mt(px(14.)))
+            .child(row(&build.situational_items, 28.));
+        let splash = state
+            .champion_splash_image(id)
+            .map(|path| splash_art(path, 0.22).size_full());
         let pill = div()
             .id("article-build-open")
             .flex()
@@ -640,10 +664,15 @@ impl ArticlesPage {
                     s.open_champion_on(id, None, ChampionTab::Build(GameMode::Ranked), cx)
                 })
             })
-            .child(rune_icon(
-                keystone.and_then(|k| state.rune_image(k)),
-                px(32.),
-            ))
+            .child(
+                div().flex().gap(px(3.)).children(
+                    build
+                        .core_items
+                        .iter()
+                        .take(2)
+                        .map(|&i| item_icon(state.item_image(i), px(32.))),
+                ),
+            )
             .child(
                 div()
                     .flex()
@@ -685,10 +714,12 @@ impl ArticlesPage {
                 div()
                     .flex()
                     .flex_col()
+                    .relative()
                     .rounded(theme::RADIUS_CARD)
                     .bg(theme::SHADE8)
                     .border_1()
-                    .border_color(theme::SHADE6)
+                    .border_color(theme::CARD_BORDER)
+                    .children(splash)
                     .child(
                         div()
                             .flex()
@@ -724,6 +755,22 @@ impl ArticlesPage {
     }
 }
 
+/// The rune page of a flat rune list: the keystone and its tree's runes,
+/// the secondary tree's, then the stat shards.
+fn rune_page_of(runes: &[i64], state: &AppState) -> RunePage {
+    let mut page = RunePage::default();
+    for (perk, &id) in page.perks.iter_mut().zip(runes) {
+        *perk = id;
+    }
+    let tree = |index: usize| {
+        let data = state.static_data.as_deref()?;
+        data.rune(*runes.get(index)?)?.tree_id
+    };
+    page.primary_style = tree(0).unwrap_or(0);
+    page.sub_style = tree(4).unwrap_or(0);
+    page
+}
+
 fn article_skeleton() -> AnyElement {
     div()
         .flex()
@@ -735,4 +782,27 @@ fn article_skeleton() -> AnyElement {
         .child(skeleton(px(200.), px(14.)))
         .child(skeleton(px(1056.), px(528.)))
         .into_any_element()
+}
+
+/// `text` cut to the two lines a card has room for, with "…" when it was
+/// longer. gpui's `text_ellipsis` compares the text with twice the line
+/// width and forgets the space that wrapping leaves at the end of the first
+/// line, so it cuts some texts without drawing the ellipsis.
+fn two_lines(text: &str, weight: FontWeight, size: Pixels, cx: &App) -> SharedString {
+    // Two pixels spare: the measured widths leave out kerning.
+    let width = px(CARD_WIDTH - 2. * CARD_TEXT_INSET - 2.);
+    let mut face = font(theme::FONT_FAMILY);
+    face.weight = weight;
+    let mut wrapper = cx.text_system().line_wrapper(face, size);
+    let wraps: Vec<usize> = wrapper
+        .wrap_line(&[LineFragment::text(text)], width)
+        .take(2)
+        .map(|boundary| boundary.ix)
+        .collect();
+    let [second_line, _] = wraps[..] else {
+        return text.to_owned().into();
+    };
+    let (first, rest) = text.split_at(second_line);
+    let rest = wrapper.truncate_line(rest.to_owned().into(), width, "\u{2026}", &mut Vec::new());
+    format!("{first}{rest}").into()
 }

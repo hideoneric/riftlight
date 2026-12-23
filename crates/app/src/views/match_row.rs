@@ -16,9 +16,7 @@ use rl_engine::match_analysis::{Badge, BadgeKind, badges};
 use rl_engine::profile::{MatchView, PlayerStats};
 
 use crate::assets::icons;
-use crate::components::{
-    champion_icon, icon, item_icon, rune_icon, tabular, tooltip, truncate_chars,
-};
+use crate::components::{champion_icon, icon, item_icon, rune_icon, tabular, tooltip};
 use crate::state::AppState;
 use crate::theme;
 
@@ -147,6 +145,12 @@ pub fn time_ago_title(epoch_ms: i64) -> String {
         86_400..=525_599 => format!("{} Months Ago", mins / 43_200),
         _ => format!("{} Years Ago", (mins / 525_600).max(1)),
     }
+}
+
+/// KDA value on a match card: a deathless game counts as one death ("6.0"
+/// for 4/0/2).
+fn card_kda(p: &PlayerStats) -> f64 {
+    p.kda().unwrap_or((p.kills + p.assists) as f64)
 }
 
 /// "3.3" (for "3.3 KDA"), "Perfect" for a deathless game.
@@ -318,9 +322,6 @@ pub fn more_pill(hidden: &[Badge], height: gpui::Pixels) -> Div {
 
 // ---------------------------------------------------------------- card
 
-/// Player names in the team columns are cut to this many characters.
-const PLAYER_NAME_CHARS: usize = 9;
-
 /// Card tint: MVP gold, else win turquoise, loss red, remake gray.
 pub fn card_tint(outcome: Outcome, mvp: bool) -> Rgba {
     match (outcome, mvp) {
@@ -449,18 +450,16 @@ pub fn match_card(
                     .child(detail),
             ))
     };
-    let kda = p.kda();
+    let kda = card_kda(p);
     let stats = div()
         .flex()
         .items_center()
         .child(stat(
-            format!("{} KDA", kda_text(kda)),
-            theme::kda_color(kda),
+            format!("{kda:.1} KDA"),
+            theme::kda_color(Some(kda)),
             format!("{} / {} / {}", p.kills, p.deaths, p.assists),
             71.,
         ))
-        // "Perfect KDA" is wider than its column.
-        .when(kda.is_none(), |d| d.child(div().w(px(8.))))
         .child(stat(
             format!("{:.1} CS/Min.", p.cs() as f64 / minutes),
             theme::TEXT,
@@ -588,21 +587,28 @@ fn teams(game: &MatchView, puuid: &str, state: &AppState) -> Div {
                 let me = p.puuid == puuid;
                 let champion = state.champion_name(p.champion_id).unwrap_or("");
                 div()
-                    .h(px(19.))
+                    .h(px(20.))
                     .flex()
                     .items_center()
-                    .gap(px(5.))
+                    .gap(px(4.))
                     .child(champion_icon(
                         state.champion_image(p.champion_id),
                         champion,
-                        px(16.),
+                        px(20.),
                     ))
                     .child(
                         div()
+                            .flex_none()
+                            .w(px(54.))
+                            // Not `truncate()`: gpui keeps its first,
+                            // unbounded measure and draws no ellipsis.
+                            .overflow_hidden()
+                            .line_clamp(1)
+                            .text_ellipsis()
                             .text_size(theme::META)
-                            .text_color(if me { theme::TEXT } else { theme::TEXT_LABEL })
+                            .text_color(if me { theme::TEXT } else { theme::TEXT_HINT })
                             .when(me, |d| d.font_weight(theme::SEMIBOLD))
-                            .child(truncate_chars(&p.game_name, PLAYER_NAME_CHARS)),
+                            .child(p.game_name.clone()),
                     )
             }),
         )

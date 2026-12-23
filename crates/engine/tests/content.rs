@@ -2,7 +2,7 @@
 
 use rl_engine::content::parse::{
     MayhemTexts, augment_list, augment_names, classic_champions, classic_masteries, classic_runes,
-    iso_to_unix, item_names, mayhem_update, patches, riot_article, riot_news,
+    iso_to_unix, item_names, mayhem_update, patches, riot_article, riot_news, rune_icons,
 };
 use rl_engine::content::{AugmentMode, AugmentRarity, Block, RuneSlot};
 
@@ -35,8 +35,17 @@ fn runes_sort_by_slot_and_skip_unknown_types() {
     let json = r#"[{"id":3,"type":"kGlyph","statName":"Armor","tooltip":"+1 Armor","amount":1},
         {"id":1,"type":"kMark","statName":"Attack Speed","tooltip":"+1.7% Attack Speed","amount":1.7},
         {"id":2,"type":"kOther","statName":"X"}]"#;
-    let runes = classic_runes(json).unwrap();
+    let icons = r#"[{"id":3,"iconPath":"/lol-game-data/assets/ASSETS/Loadouts/JadeRunes/b_3_3.png"},
+        {"id":1}]"#;
+    let runes = classic_runes(json, &rune_icons(icons).unwrap()).unwrap();
     assert_eq!(runes.len(), 2);
+    // Its own icon, or the slot's when the client's list has none.
+    assert!(
+        runes[1]
+            .icon_url
+            .ends_with("/default/assets/loadouts/jaderunes/b_3_3.png")
+    );
+    assert!(runes[0].icon_url.ends_with("/jaderunes/r_1_3.png"));
     assert_eq!(runes[0].slot, RuneSlot::Mark);
     assert_eq!(runes[1].slot, RuneSlot::Glyph);
 }

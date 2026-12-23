@@ -1,6 +1,6 @@
 //! The summary card of Arena and ARAM Mayhem games: mode, result and
 //! length, one big number, five smaller ones, then augments and items,
-//! over the champion's loading screen art.
+//! over the champion's splash art.
 //!
 //! Augment names, descriptions and icons come from the augment list of the
 //! mode (`ContentStore::augments`). Hovering the augments shows all of them
@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Bounds, Context, Div, IntoElement, ObjectFit, Pixels, Render, Rgba, Stateful,
-    Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px,
+    Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 use rl_engine::content::{AugmentList, AugmentMode};
 use rl_engine::profile::{MatchDetailView, MatchView};
@@ -392,50 +392,43 @@ pub fn hero(
                 .child(item_icon(state.item_image(id), px(40.)))
         }));
 
-    let art: Option<AnyElement> = state.champion_loading_image(p.champion_id).map(|path| {
+    let art = state.champion_centered_splash(p.champion_id).map(|path| {
+        // Each fade ends in the card's fill at one edge of the art.
+        let fade = |angle: f32, from: f32, to: f32| {
+            div().absolute().inset_0().bg(linear_gradient(
+                angle,
+                linear_color_stop(theme::SHADE9, from),
+                linear_color_stop(theme::alpha(theme::SHADE9, 0.), to),
+            ))
+        };
         div()
             .absolute()
             .top_0()
             .bottom_0()
+            .left(relative(0.28))
             .right_0()
-            .w(px(600.))
-            .child(
-                sized_img(path)
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(0.8),
-            )
-            // Fades the art into the card from its left edge.
-            .child(div().absolute().inset_0().left(px(-1.)).bg(linear_gradient(
-                90.,
-                linear_color_stop(theme::SHADE8, 0.),
-                linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.55),
-            )))
-            .into_any_element()
+            .child(sized_img(path).size_full().object_fit(ObjectFit::Cover))
+            .child(fade(90., 0., 0.4))
+            .child(fade(270., 0., 0.3))
+            .child(fade(180., 0., 0.15))
+            .child(fade(0., 0.05, 0.5))
     });
-    // Fades the art into the card at the bottom.
-    let fade_bottom = div().absolute().inset_0().bg(linear_gradient(
-        180.,
-        linear_color_stop(theme::alpha(theme::SHADE8, 0.), 0.45),
-        linear_color_stop(theme::SHADE8, 0.95),
-    ));
 
     let area = area.clone();
     div()
         .relative()
         .h(px(HEIGHT))
         .rounded(theme::RADIUS_CARD)
-        .border_1()
-        .border_color(theme::SHADE6)
+        .border_4()
+        .border_color(theme::STATS_CARD)
         .overflow_hidden()
-        .bg(theme::SHADE8)
+        .bg(theme::SHADE9)
         .child(
             canvas(move |bounds, _, _| area.set(bounds), |_, _, _, _| {})
                 .absolute()
                 .size_full(),
         )
         .children(art)
-        .child(fade_bottom)
         .child(
             div()
                 .absolute()

@@ -7,8 +7,8 @@
 //!   team gold lead), built from divs.
 
 use gpui::{
-    AnyElement, Background, Bounds, Div, PathBuilder, Pixels, Point, Rgba, div, fill, point,
-    prelude::*, px,
+    AnyElement, Background, Bounds, Div, PathBuilder, Pixels, Point, Rgba, div, fill,
+    linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 
 use crate::theme;
@@ -293,14 +293,26 @@ pub fn bar_chart(
     let min_i = (0..bars.len()).min_by(|&a, &b| bars[a].value.total_cmp(&bars[b].value));
     let note = |text: String, color: Rgba| {
         div()
-            .h(px(14.))
+            .h(px(16.))
             .flex()
             .justify_center()
-            .text_size(theme::MICRO)
+            .whitespace_nowrap()
+            .text_size(theme::META)
             .font_weight(theme::BOLD)
             .text_color(color)
             .child(text)
     };
+    let cap = |color: Rgba| div().flex_none().h(px(3.)).rounded(px(1.5)).bg(color);
+    // Stronger at the cap than at the middle line.
+    let body = |color: Rgba, cap_angle: f32| {
+        div().flex_1().bg(linear_gradient(
+            cap_angle,
+            linear_color_stop(theme::alpha(color, 0.25), 0.),
+            linear_color_stop(theme::alpha(color, 0.11), 1.),
+        ))
+    };
+    // A label needs about 28px; long games label every second minute.
+    let label_step = bars.len() / 36 + 1;
     div()
         .flex()
         .w_full()
@@ -321,9 +333,10 @@ pub fn bar_chart(
                     d.child(
                         div()
                             .h(up_h)
-                            .border_t_2()
-                            .border_color(up)
-                            .bg(theme::alpha(up, 0.35)),
+                            .flex()
+                            .flex_col()
+                            .child(cap(up))
+                            .child(body(up, 180.)),
                     )
                 });
             let bottom = div()
@@ -334,9 +347,10 @@ pub fn bar_chart(
                     d.child(
                         div()
                             .h(down_h)
-                            .border_b_2()
-                            .border_color(down)
-                            .bg(theme::alpha(down, 0.35)),
+                            .flex()
+                            .flex_col()
+                            .child(body(down, 0.))
+                            .child(cap(down)),
                     )
                 })
                 .when(Some(i) == min_i && v < 0.0, |d| {
@@ -354,9 +368,11 @@ pub fn bar_chart(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(8.))
+                        .whitespace_nowrap()
+                        .text_size(theme::MICRO)
+                        .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT_HINT)
-                        .child(bar.label.clone()),
+                        .when(i % label_step == 0, |d| d.child(bar.label.clone())),
                 )
                 .child(bottom)
         }))
