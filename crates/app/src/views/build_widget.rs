@@ -60,8 +60,10 @@ const RUNE_ROW_GAP: Pixels = px(10.);
 const PRIMARY_WIDTH: Pixels = px(253.);
 /// Circle size of stat shards.
 const SHARD_SIZE: Pixels = px(30.);
-/// Gap between stat shards, in a row and between rows (38px pitch).
-const SHARD_ROW_GAP: Pixels = px(8.);
+/// Gap between the stat shards of a row (38px pitch).
+const SHARD_GAP: Pixels = px(8.);
+/// Gap between stat shard rows (42px pitch).
+const SHARD_ROW_GAP: Pixels = px(12.);
 /// Size of the tree icons above each tree.
 const TREE_ICON_SIZE: Pixels = px(16.);
 /// Icon size of items.
@@ -279,15 +281,24 @@ pub fn build_card_full(
         .child(main)
 }
 
-/// One 50px row of the build list: the build name over "N GAMES", then
+/// Win rate change since the last patch from which a build list row shows
+/// the rising or falling chart. The threshold is ours: Blitz.gg sends the
+/// change but not when its website draws the chart.
+const TREND_CHANGE: f64 = 0.02;
+
+/// One 49px row of the build list: the build name over "N GAMES", then
 /// the keystone (when `keystone` is set) and the first two core items
-/// (26px) and a win rate chip. The selected row gets the accent bar and
+/// (24px) and a win rate chip. `change` is the win rate change since the
+/// last patch, when known; a build that moved by [`TREND_CHANGE`] gets a
+/// small chart after its name. The selected row gets the accent bar and
 /// tint.
+#[allow(clippy::too_many_arguments)]
 pub fn build_list_row(
     id: impl Into<ElementId>,
     lead: Option<AnyElement>,
     name: impl Into<SharedString>,
     build: &Build,
+    change: Option<f64>,
     keystone: bool,
     selected: bool,
     state: &AppState,
@@ -297,8 +308,8 @@ pub fn build_list_row(
         .flex()
         .items_center()
         .gap(theme::SPACE_2)
-        .h(theme::LIST_ROW_HEIGHT)
-        .px(theme::SPACE_3)
+        .h(px(49.))
+        .px(theme::SPACE_4)
         .rounded(theme::RADIUS_SMALL)
         .cursor_pointer()
         .when(!selected, |d| d.hover(|s| s.bg(theme::SHADE6)))
@@ -311,38 +322,57 @@ pub fn build_list_row(
                 .min_w(px(0.))
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
                         .text_size(theme::SECTION)
+                        .line_height(px(19.))
                         .font_weight(theme::SEMIBOLD)
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_color(if selected { theme::TURQ } else { theme::TEXT })
-                        .child(name.into()),
+                        .child(name.into())
+                        .children(change.filter(|c| c.abs() >= TREND_CHANGE).map(|c| {
+                            let (glyph, color) = if c > 0. {
+                                (icons::TREND_UP, theme::STAT_GAIN)
+                            } else {
+                                (icons::TREND_DOWN, theme::LOSS)
+                            };
+                            icon(glyph, px(14.), color)
+                        })),
                 )
                 .when(build.games > 0, |d| {
-                    d.child(count_label(u64::from(build.games)))
+                    d.child(count_label(u64::from(build.games)).line_height(px(15.)))
                 }),
         )
         .when(keystone, |d| {
             d.child(keystone_icon(
                 build.runes.perks[0],
                 build.runes.sub_style,
-                px(26.),
+                px(24.),
                 state,
             ))
         })
-        .children(
-            build
-                .core_items
-                .iter()
-                .take(2)
-                .map(|&item| item_icon(state.item_image(item), px(26.))),
-        )
-        .when(build.games > 0, |d| d.child(list_wr_chip(build.win_rate)));
+        .child(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.))
+                .children(
+                    build
+                        .core_items
+                        .iter()
+                        .take(2)
+                        .map(|&item| item_icon(state.item_image(item), px(24.))),
+                )
+                .when(build.games > 0, |d| d.child(list_wr_chip(build.win_rate))),
+        );
     selected_build_row(row, selected)
 }
 
-/// The selected build list row: a turquoise tint that fades to the right
-/// and a 3px turquoise bar on the left edge.
+/// The selected build list row: a turquoise tint that fades to nothing at
+/// the right and a 2px turquoise bar on the left edge.
 pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> E {
     if !selected {
         return row;
@@ -351,8 +381,8 @@ pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> 
         .rounded(px(0.))
         .bg(linear_gradient(
             90.,
-            linear_color_stop(theme::alpha(theme::TURQ, 0.18), 0.),
-            linear_color_stop(theme::alpha(theme::TURQ, 0.04), 1.),
+            linear_color_stop(theme::alpha(theme::TURQ, 0.2), 0.),
+            linear_color_stop(theme::alpha(theme::TURQ, 0.), 1.),
         ))
         .child(
             div()
@@ -360,7 +390,7 @@ pub fn selected_build_row<E: Styled + ParentElement>(row: E, selected: bool) -> 
                 .left_0()
                 .top_0()
                 .bottom_0()
-                .w(px(3.))
+                .w(px(2.))
                 .bg(theme::TURQ),
         )
 }
@@ -375,7 +405,8 @@ fn title(text: &'static str) -> Div {
 }
 
 /// Keystone option chips: the keystone with its secondary tree badge
-/// (28px), a win rate chip and the games under it. The selected chip has the raised fill and a border.
+/// (28px), a win rate chip and the games under it. The chips that are not
+/// selected are dimmed.
 pub fn keystone_chips(
     id_prefix: &str,
     options: &[(i64, i64, f64, u64)],
@@ -405,14 +436,12 @@ pub fn keystone_chips(
                         .flex()
                         .flex_col()
                         .gap(px(2.))
-                        .min_w(px(104.))
-                        .px(px(10.))
-                        .py(px(6.))
-                        .rounded(theme::RADIUS_SMALL)
+                        .min_w(px(106.))
+                        .px(px(9.))
+                        .py(px(7.))
+                        .rounded(px(8.))
                         .bg(theme::SHADE5)
-                        .border_1()
-                        .border_color(if active { theme::SHADE3 } else { theme::SHADE5 })
-                        .when(!active, |d| d.opacity(0.8))
+                        .when(!active, |d| d.opacity(0.6))
                         .when(on_select.is_some(), |d| {
                             d.cursor_pointer().hover(|s| s.opacity(1.))
                         })
@@ -420,11 +449,11 @@ pub fn keystone_chips(
                         .child(
                             div()
                                 .flex()
-                                .items_center()
+                                .items_start()
                                 .justify_between()
                                 .gap(theme::SPACE_2)
                                 .child(keystone_icon(keystone, sub_style, px(28.), state))
-                                .child(wr_chip(chip_percent(win_rate), wr_color(win_rate))),
+                                .child(list_wr_chip(win_rate)),
                         )
                         .child(count_label(games));
                     match on_select.clone() {
@@ -437,8 +466,8 @@ pub fn keystone_chips(
         )
 }
 
-/// A keystone `size` across with its secondary tree as a small round badge
-/// over the bottom right corner. Without a secondary tree (`sub_style` 0)
+/// A keystone `size` across with its secondary tree's icon over the bottom
+/// right corner. Without a secondary tree (`sub_style` 0)
 /// only the keystone shows.
 pub fn keystone_icon(keystone: i64, sub_style: i64, size: Pixels, state: &AppState) -> Div {
     let badge = size * 0.6;
@@ -457,8 +486,6 @@ pub fn keystone_icon(keystone: i64, sub_style: i64, size: Pixels, state: &AppSta
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded_full()
-                    .bg(theme::SHADE7)
                     .child(rune_icon(state.rune_image(sub_style), badge * 0.75)),
             )
         })
@@ -493,8 +520,8 @@ pub fn list_wr_chip(win_rate: f64) -> Div {
 }
 
 /// Summoner spell pairs with their win rate chip and games, one 36px
-/// raised row each. With `on_select`, rows are clickable and the
-/// `selected` one gets a border.
+/// row each. With `on_select`, rows are clickable and the ones that are
+/// not `selected` are dimmed.
 pub fn spell_rows(
     id_prefix: &str,
     rows: &[([i64; 2], f64, u64)],
@@ -513,42 +540,51 @@ pub fn spell_rows(
                 .take(2)
                 .enumerate()
                 .map(|(row, &(spells, win_rate, games))| {
-                    let active = selected == Some(row);
+                    let dimmed = selected.is_some_and(|s| s != row);
+                    let color = wr_color(win_rate);
                     let handler = on_select.clone();
                     div()
                         .id(element_id(id_prefix, "spell-pair", row))
                         .flex()
                         .items_center()
-                        .gap(theme::SPACE_2)
+                        .gap(px(4.))
                         .h(theme::CONTROL_HEIGHT)
-                        .px(px(5.))
-                        .bg(theme::RAISED)
-                        .rounded(theme::RADIUS_SMALL)
-                        .border_1()
-                        .border_color(if active { theme::SHADE3 } else { theme::RAISED })
+                        .pl(px(4.))
+                        .pr(px(14.))
+                        .bg(theme::SHADE5)
+                        .rounded(px(10.))
+                        .when(dimmed, |d| d.opacity(0.7))
                         .when_some(handler, |d, handler| {
                             d.cursor_pointer()
-                                .hover(|s| s.border_color(theme::SHADE4))
+                                .hover(|s| s.opacity(1.))
                                 .on_click(move |_, window, cx| handler(row, window, cx))
                         })
-                        .children(spells.iter().enumerate().map(|(i, &key)| {
-                            let spell = data.and_then(|d| d.summoner_spell(key));
-                            let name =
-                                spell.map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
-                            let desc = spell
-                                .map(|s| strip_html(&s.description))
-                                .unwrap_or_default();
-                            div()
-                                .id(element_id(id_prefix, "spell-row", row * 2 + i))
-                                .flex_none()
-                                .child(item_icon(state.spell_image(key), SPELL_SIZE))
-                                .tooltip(rich_tooltip(name, desc))
-                        }))
-                        .child(wr_chip(chip_percent(win_rate), wr_color(win_rate)))
                         .child(
                             div()
-                                .pr(theme::SPACE_2)
-                                .text_size(theme::CAPTION)
+                                .flex()
+                                .gap(px(2.))
+                                .children(spells.iter().enumerate().map(|(i, &key)| {
+                                    let spell = data.and_then(|d| d.summoner_spell(key));
+                                    let name = spell
+                                        .map_or_else(|| format!("Spell {key}"), |s| s.name.clone());
+                                    let desc = spell
+                                        .map(|s| strip_html(&s.description))
+                                        .unwrap_or_default();
+                                    div()
+                                        .id(element_id(id_prefix, "spell-row", row * 2 + i))
+                                        .flex_none()
+                                        .child(item_icon(state.spell_image(key), SPELL_SIZE))
+                                        .tooltip(rich_tooltip(name, desc))
+                                })),
+                        )
+                        .child(wr_chip(chip_percent(win_rate), color).bg(theme::mix(
+                            theme::SHADE5,
+                            color,
+                            0.14,
+                        )))
+                        .child(
+                            div()
+                                .text_size(theme::MICRO)
                                 .font_weight(theme::BOLD)
                                 .text_color(theme::TEXT)
                                 .child(format!("{} GAMES", format_count(games))),
@@ -668,16 +704,24 @@ pub fn rune_page(
         )
 }
 
-/// The row of tree icons over a tree column; `skip` leaves out the primary
-/// tree over the secondary column.
+/// The row of tree icons over a tree column, gray except the `active`
+/// tree; `skip` leaves out the primary tree over the secondary column.
 fn tree_icons(tree_ids: &[i64], active: i64, skip: Option<i64>, state: &AppState) -> Div {
     div()
         .flex()
         .gap(theme::SPACE_3)
         .children(tree_ids.iter().filter(|&&id| Some(id) != skip).map(|&id| {
+            let picked = id == active;
             div()
-                .when(id != active, |d| d.opacity(0.3))
-                .child(rune_icon(state.rune_image(id), TREE_ICON_SIZE))
+                .size(TREE_ICON_SIZE)
+                .flex_none()
+                .when(!picked, |d| d.opacity(0.35))
+                .children(state.rune_image(id).map(|path| {
+                    sized_img(path)
+                        .size(TREE_ICON_SIZE)
+                        .rounded_full()
+                        .grayscale(!picked)
+                }))
         }))
 }
 
@@ -807,7 +851,7 @@ fn shard_rows(
             let pick = chosen.get(row).copied().unwrap_or(0);
             div()
                 .flex()
-                .gap(SHARD_ROW_GAP)
+                .gap(SHARD_GAP)
                 .children(options.iter().enumerate().map(|(col, &shard)| {
                     let name = data
                         .and_then(|d| d.rune(shard))
@@ -819,7 +863,7 @@ fn shard_rows(
                         element_id(id_prefix, "shard", row * 3 + col),
                         state.rune_image(shard),
                         shard == pick,
-                        RuneLook::Circle(theme::YELLOW),
+                        RuneLook::Circle(theme::SHARD_RING),
                         SHARD_SIZE,
                         rune_tooltip(
                             name.0,
@@ -849,10 +893,26 @@ enum RuneLook {
     Circle(Rgba),
 }
 
+/// How much of its color a rune that was not picked keeps.
+const UNPICKED_COLOR: f32 = 0.25;
+
+/// `color` with its saturation cut to [`UNPICKED_COLOR`]: the ring of a
+/// rune that was not picked.
+fn unpicked_ring(color: Rgba) -> Rgba {
+    let gray = 0.299 * color.r + 0.587 * color.g + 0.114 * color.b;
+    let gray = Rgba {
+        r: gray,
+        g: gray,
+        b: gray,
+        a: 1.,
+    };
+    theme::alpha(theme::mix(gray, color, UNPICKED_COLOR), 0.76)
+}
+
 /// How long a rune takes to change between its normal and hovered look.
 const RUNE_FADE: Duration = Duration::from_millis(150);
 
-/// A rune option `size` across. One that was not picked is gray and
+/// A rune option `size` across. One that was not picked is nearly gray and
 /// dimmed. Under the pointer every option grows by 10%, and one that was
 /// not picked gets its color, full opacity and its ring, fading over
 /// [`RUNE_FADE`] like blitz.gg (UI_REFERENCE.md, "Rune hover, tooltip and
@@ -895,7 +955,7 @@ fn rune_option(
                 let border = if chosen {
                     ring
                 } else {
-                    theme::mix(theme::SHADE4, ring, amount)
+                    theme::mix(unpicked_ring(ring), ring, amount)
                 };
                 option
                     .flex()
@@ -974,8 +1034,9 @@ fn rune_fade(id: &ElementId) -> RuneFade {
 }
 
 /// A rune icon `fraction` of its parent's size. `gray` draws a rune that
-/// was not picked without color, under the colored icon at `amount`
-/// opacity (the hover fade).
+/// was not picked without color, under the colored icon at a quarter of
+/// its opacity, which `amount` (the hover fade) raises to all of it. gpui
+/// draws images in full color or fully gray, nothing in between.
 fn rune_art(path: Option<PathBuf>, gray: bool, fraction: f32, amount: f32) -> Div {
     let icon = |path: PathBuf, gray: bool| {
         sized_img(path)
@@ -993,17 +1054,15 @@ fn rune_art(path: Option<PathBuf>, gray: bool, fraction: f32, amount: f32) -> Di
     let art = div().relative().flex_none().size(relative(fraction));
     match path {
         None => art.rounded_full().bg(theme::SHADE6),
-        Some(path) if gray => art.child(icon(path.clone(), true)).when(amount > 0., |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .opacity(amount)
-                    .child(icon(path, false)),
-            )
-        }),
+        Some(path) if gray => art.child(icon(path.clone(), true)).child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .opacity(UNPICKED_COLOR + (1. - UNPICKED_COLOR) * amount)
+                .child(icon(path, false)),
+        ),
         Some(path) => art.child(icon(path, false)),
     }
 }
@@ -1030,8 +1089,8 @@ fn flat_runes(id_prefix: &str, page: &RunePage, state: &AppState) -> Div {
 
 // ---------------------------------------------------------------- spells and items
 
-/// The summoner spell pair: a 36px raised row with both 26px icons and
-/// their names.
+/// The summoner spell pair: a 36px row with both 28px icons and their
+/// names.
 pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> Div {
     if spells.iter().all(|&key| key <= 0) {
         return missing("This build has no summoner spells.");
@@ -1048,11 +1107,11 @@ pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> D
     div()
         .flex()
         .items_center()
-        .gap(theme::SPACE_2)
+        .gap(px(2.))
         .h(theme::CONTROL_HEIGHT)
-        .px(px(5.))
-        .bg(theme::RAISED)
-        .rounded(theme::RADIUS_SMALL)
+        .px(px(4.))
+        .bg(theme::SHADE5)
+        .rounded(px(10.))
         .children(
             spells
                 .iter()
@@ -1075,6 +1134,7 @@ pub fn summoner_spells(id_prefix: &str, spells: [i64; 2], state: &AppState) -> D
             div()
                 .flex_1()
                 .min_w(px(0.))
+                .pl(px(6.))
                 .text_size(theme::CAPTION)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(names.join(" + ")),
@@ -1287,34 +1347,6 @@ fn skill_index(skill: Skill) -> usize {
         Skill::E => 2,
         Skill::R => 3,
     }
-}
-
-/// An ability icon with its key letter in the bottom right corner.
-pub fn ability_key(skill: Skill, image: Option<PathBuf>, size: Pixels) -> AnyElement {
-    let color = key_color(skill);
-    div()
-        .relative()
-        .flex_none()
-        .size(size)
-        .child(item_icon(image, size))
-        .child(
-            div()
-                .absolute()
-                .bottom(px(-2.))
-                .right(px(-2.))
-                .px(px(2.))
-                .rounded(px(3.))
-                .bg(theme::SHADE10)
-                .text_size(if size >= px(30.) {
-                    theme::MICRO
-                } else {
-                    px(8.)
-                })
-                .font_weight(theme::BOLD)
-                .text_color(color)
-                .child(skill.as_char().to_string()),
-        )
-        .into_any_element()
 }
 
 /// A max order key: the ability icon in a 2px frame of its key color

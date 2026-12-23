@@ -1251,11 +1251,11 @@ impl LiveGamePage {
                             None,
                             name,
                             &v.build,
+                            v.options.as_ref().and_then(|o| o.win_rate_change),
                             false,
                             i == selected,
                             state,
                         )
-                        .pl(px(17.))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.variant = i;
                             cx.notify();
@@ -1274,9 +1274,10 @@ impl LiveGamePage {
                         label.trim_end_matches('+'),
                     )
                 });
-                // Three 84px pills in a dark tray, like the reference.
+                // Three equal pills across a dark tray, like the reference.
                 let sort = div()
                     .flex()
+                    .flex_1()
                     .p(px(4.))
                     .rounded(theme::RADIUS_SMALL)
                     .bg(theme::SHADE8)
@@ -1284,7 +1285,7 @@ impl LiveGamePage {
                         let active = i == self.sort;
                         div()
                             .id(("live-sort", i))
-                            .w(px(84.))
+                            .flex_1()
                             .h(px(32.))
                             .flex()
                             .items_center()

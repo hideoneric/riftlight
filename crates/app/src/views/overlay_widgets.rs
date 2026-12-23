@@ -57,10 +57,18 @@ const LABEL: Rgba = theme::hex(0xC5C7CC);
 const GRAY: Rgba = theme::hex(0x999CA3);
 /// Magic damage in the loading screen donut and legend.
 const DONUT_MAGIC: Rgba = theme::hex(0x41518B);
-/// Ally blue of the loading screen and the item difference.
-const ALLY: Rgba = theme::hex(0x1E9BFF);
-/// Enemy red of the loading screen and the item difference.
+/// Ally blue of the item difference.
+const ALLY: Rgba = theme::hex(0x52A8F0);
+/// Enemy red of the item difference.
 const ENEMY: Rgba = theme::hex(0xFF5A5A);
+/// Ally cyan of the loading screen.
+const LOADING_ALLY: Rgba = theme::hex(0x17ACF0);
+/// Enemy orange red of the loading screen.
+const LOADING_ENEMY: Rgba = theme::hex(0xE93D0C);
+/// Edge of the item difference diamonds.
+const DIAMOND_EDGE: Rgba = theme::hex(0x5B4A2C);
+/// Pick rate of an offer from which it counts as popular.
+const POPULAR_OFFER: f64 = 0.15;
 /// Toggle track and knob when on.
 const TOGGLE_ON: (Rgba, Rgba) = (theme::hex(0x1C6B66), theme::hex(0x3EE6D8));
 /// Toggle track and knob when off.
@@ -196,13 +204,14 @@ impl Widget {
                     .iter()
                     .filter(|on| **on)
                     .count();
-                place(1872.0, 62.0, 126.0, 36.0 + 18.5 * rows as f32, Right, false)
+                place(1872.0, 62.0, 126.0, 33.0 + 18.5 * rows as f32, Right, false)
             }
-            Widget::Settings => place(1825.0, 62.0, 172.0, 466.0, Right, false),
-            Widget::ObjectiveAlert => place(840.0, 143.0, 146.0, 31.0, Center, false),
+            Widget::Settings => place(1825.0, 62.0, 172.0, 528.0, Right, false),
+            // The pill and its close button.
+            Widget::ObjectiveAlert => place(840.0, 143.0, 176.0, 31.0, Center, false),
             Widget::ItemDifference => place(965.0, 335.0, 70.0, 372.0, Center, false),
-            Widget::SkillOrder => place(842.0, 968.0, 174.0, 16.0, Center, true),
-            Widget::Trinket => place(1220.0, 1012.0, 22.0, 16.0, Center, true),
+            Widget::SkillOrder => place(842.0, 970.0, 174.0, 18.0, Center, true),
+            Widget::Trinket => place(1219.0, 1017.0, 24.0, 18.0, Center, true),
             Widget::Ultimates => Place {
                 minimap: true,
                 ..place(1650.0, 640.0, 340.0, 26.0, Right, true)
@@ -346,7 +355,15 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
             Widget::ObjectiveAlert => {
                 classic
                     && o.objective_timers
-                    && live.is_some_and(|l| alert(&l.objectives, time).is_some())
+                    && live
+                        .and_then(|l| alert(&l.objectives, time))
+                        .is_some_and(|(kind, left)| {
+                            // Closed with its X: this spawn only.
+                            state
+                                .overlay_ui
+                                .closed_alert
+                                .is_none_or(|(k, at)| k != kind || (time + left - at).abs() > 5.0)
+                        })
             }
             Widget::ItemDifference => classic && v.item_value_difference && dead,
             Widget::SkillOrder => {
@@ -414,7 +431,8 @@ pub fn render(
                 o,
                 &state.settings.overlays.benchmarking,
                 entity,
-                hovered || state.overlay_ui.unlocked,
+                hovered,
+                !o.hide_controls || hovered || state.overlay_ui.unlocked,
             )
             .into_any_element(),
             None => empty(),
@@ -422,7 +440,10 @@ pub fn render(
         Widget::Settings => settings_panel(&state.settings, entity).into_any_element(),
         Widget::ObjectiveAlert => {
             match live.and_then(|l| alert(&l.objectives, l.data.game_data.game_time)) {
-                Some((kind, left)) => alert_pill(kind, left, o).into_any_element(),
+                Some((kind, left)) => {
+                    let now = live.map_or(0.0, |l| l.data.game_data.game_time);
+                    alert_pill(kind, left, now + left, o, entity).into_any_element()
+                }
                 None => empty(),
             }
         }
@@ -453,6 +474,11 @@ pub fn render(
 /// Background of a small panel, with the transparency setting applied.
 fn panel_bg(o: &OverlaySettings) -> Rgba {
     theme::alpha(PANEL, o.bg_opacity().max(0.05))
+}
+
+/// [`panel_bg`] of a panel under the pointer.
+fn hover_bg(o: &OverlaySettings) -> Rgba {
+    theme::alpha(PANEL, o.hover_opacity().max(0.05))
 }
 
 /// An icon sized in reference pixels.
@@ -632,8 +658,10 @@ fn benchmark_box(
     o: &OverlaySettings,
     bench: &BenchmarkingOverlay,
     entity: &Entity<AppState>,
+    hovered: bool,
     controls: bool,
 ) -> Div {
+    let header_bg = theme::alpha(theme::SHADE10, 0.35);
     let header = if controls {
         let lock = {
             let entity = entity.clone();
@@ -662,10 +690,13 @@ fn benchmark_box(
         div()
             .flex()
             .items_center()
-            .h(u(33.0))
-            .pt(u(2.0))
-            .pl(u(9.0))
-            .pr(u(3.0))
+            .h(u(28.0))
+            .mb(u(1.5))
+            .mx(u(-6.0))
+            .pl(u(15.0))
+            .pr(u(9.0))
+            .rounded_t(u(4.0))
+            .bg(header_bg)
             .child(glyph(icons::LOGO, 20.0, theme::WIN))
             .child(div().flex_1())
             .child(lock)
@@ -675,9 +706,12 @@ fn benchmark_box(
         div()
             .flex()
             .items_center()
-            .h(u(33.0))
-            .pt(u(2.0))
-            .pl(u(2.0))
+            .h(u(28.0))
+            .mb(u(1.5))
+            .mx(u(-6.0))
+            .pl(u(8.0))
+            .rounded_t(u(4.0))
+            .bg(header_bg)
             .text_size(u(10.5))
             .font_weight(theme::BOLD)
             .text_color(theme::SHADE0)
@@ -688,8 +722,8 @@ fn benchmark_box(
         .flex()
         .flex_col()
         .px(u(6.0))
-        .rounded(u(6.0))
-        .bg(panel_bg(o))
+        .rounded(u(4.0))
+        .bg(if hovered { hover_bg(o) } else { panel_bg(o) })
         .font_family(theme::FONT_FAMILY)
         .child(header)
         .children(bench_rows(data, roster, bench).into_iter().map(|row| {
@@ -933,6 +967,21 @@ fn settings_panel(settings: &Settings, entity: &Entity<AppState>) -> Div {
             },
         )
     };
+    let hover_transparency = {
+        let entity = entity.clone();
+        slider(
+            "overlay-hover-transparency",
+            "Hover Transparency",
+            format!("{}%", o.hover_transparency_pct.min(100)),
+            f32::from(o.hover_transparency_pct.min(100)) / 100.0,
+            11,
+            move |i, cx| {
+                entity.update(cx, |s, cx| {
+                    s.update_settings(|st| st.overlay.hover_transparency_pct = i as u8 * 10, cx)
+                });
+            },
+        )
+    };
     div()
         .size_full()
         .flex()
@@ -947,9 +996,11 @@ fn settings_panel(settings: &Settings, entity: &Entity<AppState>) -> Div {
             div()
                 .flex()
                 .items_center()
-                .h(u(30.0))
-                .mb(u(10.0))
-                .mx(u(-8.0))
+                .h(u(28.0))
+                .mb(u(12.0))
+                .mx(u(-16.0))
+                .px(u(8.0))
+                .bg(theme::alpha(theme::SHADE10, 0.35))
                 .child(
                     div()
                         .flex_1()
@@ -977,8 +1028,16 @@ fn settings_panel(settings: &Settings, entity: &Entity<AppState>) -> Div {
         )
         .child(settings_divider())
         .child(settings_heading("GENERAL"))
+        .child(switch_row(
+            20,
+            "Hide Settings",
+            |s| &mut s.overlay.hide_controls,
+            settings,
+            entity,
+        ))
         .child(scale)
         .child(transparency)
+        .child(hover_transparency)
 }
 
 // ---------------------------------------------------------------- objective alert
@@ -1022,12 +1081,40 @@ fn objective_color(kind: ObjectiveKind) -> Rgba {
     }
 }
 
-fn alert_pill(kind: ObjectiveKind, left: f64, o: &OverlaySettings) -> Div {
+/// "Dragon 57s" with a bar that runs out, and an X that closes the alert
+/// for this spawn at `spawns_at` (game seconds).
+fn alert_pill(
+    kind: ObjectiveKind,
+    left: f64,
+    spawns_at: f64,
+    o: &OverlaySettings,
+    entity: &Entity<AppState>,
+) -> Div {
     let color = objective_color(kind);
     let fill = (left / ALERT_LEAD).clamp(0.0, 1.0) as f32;
-    div()
+    let art = match kind {
+        ObjectiveKind::Dragon | ObjectiveKind::Elder => icons::DRAGON_HEAD,
+        _ => icons::OBJECTIVE,
+    };
+    let entity = entity.clone();
+    let close = div()
+        .id("overlay-alert-close")
+        .w(u(30.0))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(glyph(icons::CLOSE, 20.0, theme::alpha(theme::SHADE0, 0.8)))
+        .on_click(move |_, _, cx| {
+            entity.update(cx, |s, cx| {
+                s.update_overlay_ui(|ui| ui.closed_alert = Some((kind, spawns_at)), cx)
+            });
+        });
+    let pill = div()
         .relative()
-        .size_full()
+        .w(u(146.0))
+        .h_full()
         .overflow_hidden()
         .rounded(u(6.0))
         .bg(panel_bg(o))
@@ -1039,7 +1126,7 @@ fn alert_pill(kind: ObjectiveKind, left: f64, o: &OverlaySettings) -> Div {
                 .h(u(28.0))
                 .pl(u(13.0))
                 .pr(u(9.0))
-                .child(glyph(icons::OBJECTIVE, 17.0, color))
+                .child(glyph(art, 17.0, color))
                 .child(
                     div()
                         .ml(u(12.0))
@@ -1061,11 +1148,13 @@ fn alert_pill(kind: ObjectiveKind, left: f64, o: &OverlaySettings) -> Div {
             div()
                 .absolute()
                 .left_0()
+                .right_0()
                 .bottom_0()
                 .h(u(2.5))
-                .w(gpui::relative(fill))
-                .bg(color),
-        )
+                .bg(theme::alpha(color, 0.25))
+                .child(div().h_full().w(gpui::relative(fill)).bg(color)),
+        );
+    div().size_full().flex().child(pill).child(close)
 }
 
 // ---------------------------------------------------------------- item difference
@@ -1140,15 +1229,15 @@ fn item_difference(data: &AllGameData) -> Div {
                     let left = diff > 0;
                     div()
                         .absolute()
-                        .top(u(10.0 + i as f32 * 77.5))
+                        .top(u(7.5 + i as f32 * 77.5))
                         .left_0()
                         .w_full()
-                        .h(u(56.0))
+                        .h(u(58.5))
                         .flex()
                         .flex_col()
                         .items_center()
                         .child(
-                            div().size(u(24.0)).child(
+                            div().size(u(29.0)).child(
                                 canvas(
                                     |_, _, _| {},
                                     move |bounds, _, window, _| {
@@ -1167,7 +1256,6 @@ fn item_difference(data: &AllGameData) -> Div {
                         )
                         .child(
                             tabular(div())
-                                .mt(u(2.0))
                                 .text_size(u(9.0))
                                 .font_weight(theme::BOLD)
                                 .text_color(color)
@@ -1199,7 +1287,11 @@ fn paint_diamond(
         true,
     );
     if let Ok(path) = fill.build() {
-        window.paint_path(path, theme::alpha(theme::hex(0x1C2028), 0.92));
+        let tint = if even { 0. } else { 0.16 };
+        window.paint_path(
+            path,
+            theme::alpha(theme::mix(theme::hex(0x101319), color, tint), 0.92),
+        );
     }
     let mut edge = PathBuilder::stroke(px(1.));
     edge.add_polygon(
@@ -1212,13 +1304,13 @@ fn paint_diamond(
         true,
     );
     if let Ok(path) = edge.build() {
-        window.paint_path(path, theme::hex(0x3A3F4A));
+        window.paint_path(path, DIAMOND_EDGE);
     }
     if even {
         return;
     }
-    let h = r * 0.42;
-    let w = r * 0.42;
+    let h = r * 0.35;
+    let w = r * 0.35;
     let dir = if left { -1.0 } else { 1.0 };
     let offsets: &[f32] = if arrows == 2 { &[-0.2, 0.2] } else { &[0.0] };
     for off in offsets {
@@ -1305,7 +1397,7 @@ fn skill_marker(skill: Skill) -> Div {
             .absolute()
             .top_0()
             .bottom_0()
-            .left(u(center - 11.0))
+            .left(u(center - 12.0))
             .child(slot_chevron()),
     )
 }
@@ -1316,14 +1408,14 @@ fn slot_chevron() -> Div {
         svg()
             .path(icons::CHEVRON_DOWN_WIDE)
             .absolute()
-            .w(u(22.0))
-            .h(u(13.0))
+            .w(u(24.0))
+            .h(u(15.0))
             .text_color(color)
     };
     div()
         .relative()
-        .w(u(22.0))
-        .h(u(15.0))
+        .w(u(24.0))
+        .h(u(16.5))
         .child(chevron(theme::alpha(theme::hex(0x000000), 0.6)).top(u(1.5)))
         .child(chevron(theme::hex(0xF4F4F5)).top_0())
 }
@@ -1424,22 +1516,36 @@ fn relics(now: f64) -> Div {
                 .filter_map(|(left, (x, y))| {
                     let left = left?;
                     let secs = left.ceil() as u32;
-                    Some(
+                    let text = format!("{}:{:02}", secs / 60, secs % 60);
+                    let layer = |dx: f32, dy: f32, color: Rgba| {
                         tabular(div())
+                            .absolute()
+                            .left(u(dx))
+                            .top(u(dy))
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(color)
+                            .child(text.clone())
+                    };
+                    let black = theme::alpha(theme::hex(0x000000), 0.75);
+                    // gpui has no text outline: the text in black, moved to
+                    // each side, under the white text.
+                    Some(
+                        div()
                             .absolute()
                             .left(u(x - 17.0))
                             .top(u(y - 9.0))
                             .w(u(34.0))
                             .h(u(18.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(u(3.0))
-                            .bg(theme::alpha(theme::SHADE10, 0.45))
                             .text_size(u(13.0))
                             .font_weight(theme::BOLD)
-                            .text_color(theme::SHADE0)
-                            .child(format!("{}:{:02}", secs / 60, secs % 60)),
+                            .children(
+                                [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+                                    .map(|(dx, dy)| layer(dx, dy, black)),
+                            )
+                            .child(layer(0.0, 0.0, theme::SHADE0)),
                     )
                 }),
         )
@@ -1447,46 +1553,41 @@ fn relics(now: f64) -> Div {
 
 // ---------------------------------------------------------------- augments and items
 
-/// Shield with a tier letter.
+/// The app's tier shield, letter over a chevron, sized in reference pixels.
 fn tier_shield(tier: u8) -> Div {
-    let (fill, border, text) = match tier {
-        1 => (
-            theme::hex(0xF2B53B),
-            theme::hex(0xF2B53B),
-            theme::hex(0x2B1D05),
-        ),
-        2 => (
-            theme::hex(0x7FD16B),
-            theme::hex(0x7FD16B),
-            theme::hex(0x10240B),
-        ),
-        3 | 4 => (
-            theme::hex(0x1F2229),
-            theme::hex(0xC8CACF),
-            theme::hex(0xE4E5E7),
-        ),
-        _ => (
-            theme::hex(0x5A5D64),
-            theme::hex(0x5A5D64),
-            theme::hex(0x2A2C31),
-        ),
+    let layer = |path: &'static str, color: Rgba| {
+        svg()
+            .path(path)
+            .absolute()
+            .inset_0()
+            .size_full()
+            .text_color(color)
     };
     div()
+        .relative()
         .flex_none()
-        .w(u(13.0))
-        .h(u(16.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_t(u(2.0))
-        .rounded_b(u(6.5))
-        .border_1()
-        .border_color(border)
-        .bg(fill)
-        .text_size(u(9.0))
-        .font_weight(theme::BOLD)
-        .text_color(text)
-        .child(tier_letter(tier))
+        .w(u(15.5))
+        .h(u(20.0))
+        .child(layer(icons::TIER_SHIELD_SMALL_OUTLINE, theme::SHADE10))
+        .child(layer(
+            icons::TIER_SHIELD_SMALL,
+            theme::tier_color(rl_engine::builds::blitz_grade(Some(tier))),
+        ))
+        .child(
+            div()
+                .absolute()
+                .top(u(2.0))
+                .left_0()
+                .w_full()
+                .h(u(14.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(u(9.5))
+                .font_weight(theme::BOLD)
+                .text_color(theme::SHADE10)
+                .child(tier_letter(tier)),
+        )
 }
 
 /// Tier box under a card. `champion` is the picture next to the name, or
@@ -1513,7 +1614,7 @@ fn offer_box(
         .rounded(u(7.0))
         .bg(theme::alpha(theme::hex(0x1B1D22), 0.94))
         .pt(u(8.0))
-        .gap(u(4.0))
+        .gap(u(6.0))
         .child(
             div()
                 .h(u(22.0))
@@ -1528,7 +1629,7 @@ fn offer_box(
                         .text_color(GRAY)
                         .child(name),
                 )
-                .when_some(champion, |d, icon| d.child(picture(icon, 16.0, false))),
+                .when_some(champion, |d, icon| d.child(picture(icon, 19.0, false))),
         )
         .child(
             div()
@@ -1536,17 +1637,28 @@ fn offer_box(
                 .flex()
                 .items_center()
                 .justify_center()
-                .gap(u(8.0))
+                .gap(u(11.0))
                 .child(label("Tier"))
                 .child(tier_shield(tier))
                 .when_some(pick_rate, |d, rate| {
-                    let color = if rate < 0.01 { theme::LOSS } else { theme::WIN };
-                    d.child(div().w(u(4.0))).child(label("Pick Rate")).child(
-                        tabular(div())
-                            .text_size(u(10.5))
-                            .font_weight(theme::BOLD)
-                            .text_color(color)
-                            .child(format!("{:.2}%", rate * 100.0)),
+                    let color = match rate {
+                        r if r < 0.01 => theme::LOSS,
+                        r if r >= POPULAR_OFFER => theme::WIN,
+                        _ => theme::hex(0xC8CACF),
+                    };
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(u(6.0))
+                            .child(label("Pick Rate"))
+                            .child(
+                                tabular(div())
+                                    .text_size(u(10.5))
+                                    .font_weight(theme::BOLD)
+                                    .text_color(color)
+                                    .child(format!("{:.2}%", rate * 100.0)),
+                            ),
                     )
                 }),
         )
@@ -1607,7 +1719,7 @@ fn loading_bars(split: Option<DamageShare>) -> Div {
             .flex()
             .items_center()
             .px(u(6.0))
-            .rounded(u(2.0))
+            .rounded(u(4.0))
             .bg(theme::SHADE6)
             .text_size(u(8.5))
             .text_color(theme::TEXT_HINT)
@@ -1623,7 +1735,7 @@ fn loading_bars(split: Option<DamageShare>) -> Div {
             .flex()
             .items_center()
             .px(u(5.0))
-            .rounded(u(2.0))
+            .rounded(u(4.0))
             .bg(theme::mix(CARD_BG, color, 0.16))
             .border_1()
             .border_color(theme::alpha(color, 0.3))
@@ -1663,7 +1775,7 @@ fn loading_bars(split: Option<DamageShare>) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(u(2.0))
+                .rounded(u(4.0))
                 .bg(theme::hex(0x2D3036))
                 .text_size(u(8.0))
                 .font_weight(theme::BOLD)
@@ -1724,14 +1836,16 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
         .absolute()
         .w(u(CARD_W))
         .h(u(CARD_H))
-        .rounded(u(6.0))
+        .rounded(u(10.0))
         .border_1()
         .border_color(border)
+        // A dark ring between the border and the picture.
+        .bg(theme::SHADE10)
         .child(
             div()
                 .absolute()
-                .inset_0()
-                .rounded(u(6.0))
+                .inset(u(2.0))
+                .rounded(u(8.0))
                 .overflow_hidden()
                 .bg(CARD_BG)
                 .when_some(state.champion_loading_image(p.champion_id), |d, path| {
@@ -1740,19 +1854,26 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
                             .absolute()
                             .inset_0()
                             .size_full()
+                            .rounded(u(8.0))
                             .object_fit(ObjectFit::Cover)
                             .opacity(0.22),
                     )
                 })
-                .child(div().absolute().inset_0().bg(linear_gradient(
-                    180.,
-                    linear_color_stop(theme::alpha(CARD_BG, 0.2), 0.0),
-                    linear_color_stop(CARD_BG, 0.78),
-                ))),
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(u(8.0))
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(theme::alpha(CARD_BG, 0.2), 0.0),
+                            linear_color_stop(CARD_BG, 0.78),
+                        )),
+                ),
         )
         .when(ranked, |card| {
             let rank = p.rank.as_ref();
-            card.child(centered(-7.0).child(rank_crest(tier, u(15.0), colors.fill)))
+            card.child(centered(-8.0).child(rank_crest(tier, u(18.0), colors.fill)))
                 .child(
                     centered(10.0)
                         .child(
@@ -1785,13 +1906,13 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
                     .px(u(4.0))
                     .h(u(13.0))
                     .rounded(u(3.0))
-                    .bg(theme::alpha(ALLY, 0.14))
-                    .child(div().size(u(5.0)).rounded_full().bg(ALLY))
+                    .bg(theme::alpha(LOADING_ALLY, 0.14))
+                    .child(div().size(u(5.0)).rounded_full().bg(LOADING_ALLY))
                     .child(
                         div()
                             .text_size(u(8.5))
                             .font_weight(theme::BOLD)
-                            .text_color(ALLY)
+                            .text_color(LOADING_ALLY)
                             .child(label),
                     ),
             )
@@ -1830,6 +1951,7 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
                 )
                 .child(
                     div()
+                        .mt(u(-3.0))
                         .text_size(u(9.5))
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::hex(0x828186))
@@ -1905,21 +2027,20 @@ pub fn mix_score(split: DamageShare) -> u32 {
     (lo / hi * 10.0).round().clamp(0.0, 10.0) as u32
 }
 
-/// Damage donut: true damage at the top, then physical and magic
-/// clockwise, with small gaps.
+/// Damage donut: physical, magic and true damage clockwise from the top,
+/// with thin gaps.
 fn paint_donut(bounds: Bounds<Pixels>, split: DamageShare, window: &mut Window) {
     let c = bounds.center();
     let stroke = bounds.size.width * 0.16;
     let r = bounds.size.width / 2.0 - stroke / 2.0;
     let total = (split.physical + split.magic + split.true_damage).max(f64::EPSILON);
     let parts = [
-        (split.true_damage, theme::hex(0x8A8D93)),
         (split.physical, theme::AD),
         (split.magic, DONUT_MAGIC),
+        (split.true_damage, theme::hex(0x8A8D93)),
     ];
-    let gap = 0.035_f32;
-    let mut start =
-        -std::f32::consts::FRAC_PI_2 - (split.true_damage / total) as f32 * std::f32::consts::PI;
+    let gap = 0.02_f32;
+    let mut start = -std::f32::consts::FRAC_PI_2;
     for (value, color) in parts {
         let sweep = (value / total) as f32 * std::f32::consts::TAU;
         if sweep > gap * 2.0 {
@@ -1945,9 +2066,9 @@ fn paint_donut(bounds: Bounds<Pixels>, split: DamageShare, window: &mut Window) 
 
 fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
     let (title, accent, fill) = if ally {
-        ("Your Team", ALLY, theme::hex(0x102033))
+        ("Your Team", LOADING_ALLY, theme::hex(0x0E2030))
     } else {
-        ("Enemy Team", ENEMY, theme::hex(0x2A1416))
+        ("Enemy Team", LOADING_ENEMY, theme::hex(0x281414))
     };
     let split = split.unwrap_or_default();
     let score = mix_score(split);
@@ -1956,12 +2077,13 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
         div()
             .flex()
             .items_center()
+            .w(u(108.0))
             .h(u(19.0))
             .child(div().size(u(6.0)).rounded_full().bg(color))
             .child(
                 div()
                     .ml(u(6.0))
-                    .w(u(74.0))
+                    .flex_1()
                     .text_size(u(10.5))
                     .font_weight(theme::BOLD)
                     .text_color(theme::SHADE0)
@@ -1971,7 +2093,7 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
                 tabular(div())
                     .text_size(u(10.5))
                     .font_weight(theme::BOLD)
-                    .text_color(theme::SHADE0)
+                    .text_color(theme::hex(0xB4B6BB))
                     .child(pct(value)),
             )
     };
@@ -2007,8 +2129,10 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
                         .child(div().text_color(theme::SHADE0).child("Damage Mix"))
                         .child(
                             div()
-                                .text_color(theme::hex(0xC8CACF))
-                                .child(format!("{score}/10")),
+                                .flex()
+                                .text_color(GRAY)
+                                .child(div().text_color(theme::SHADE0).child(score.to_string()))
+                                .child("/10"),
                         ),
                 )
                 .child(
@@ -2029,7 +2153,7 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
                         })),
                 )
                 .child(legend(theme::AD, "Physical", split.physical))
-                .child(legend(DONUT_MAGIC, "Magic", split.magic))
+                .child(legend(theme::AP, "Magic", split.magic))
                 .child(legend(theme::SHADE0, "True", split.true_damage)),
         )
         .child(
@@ -2070,13 +2194,14 @@ fn matchup_row(
         div()
             .flex_none()
             .size(u(37.0))
-            .rounded(u(3.0))
+            .p(u(1.0))
+            .rounded(u(5.0))
             .border_1()
             .border_color(color)
-            .overflow_hidden()
+            .bg(theme::SHADE10)
             .child(picture(
                 p.and_then(|p| state.champion_image(p.champion_id)),
-                37.0,
+                33.0,
                 false,
             ))
     };
@@ -2089,12 +2214,13 @@ fn matchup_row(
         .flex()
         .items_center()
         .h(u(37.0))
-        .child(frame(ally, theme::hex(0x3D6FB0)))
+        .child(frame(ally, theme::mix(theme::SHADE10, LOADING_ALLY, 0.75)))
         .child(
             div()
                 .relative()
                 .flex_1()
                 .h(u(37.0))
+                .rounded(u(4.0))
                 .bg(theme::alpha(theme::hex(0x1D2026), 0.9))
                 .child(
                     div()
@@ -2103,6 +2229,7 @@ fn matchup_row(
                         .bottom_0()
                         .left_0()
                         .w(gpui::relative(rate.unwrap_or(0.0).clamp(0.0, 1.0) as f32))
+                        .rounded(u(4.0))
                         .bg(linear_gradient(
                             90.,
                             linear_color_stop(theme::hex(0x262A31), 0.0),
@@ -2137,7 +2264,10 @@ fn matchup_row(
                     )
                 }),
         )
-        .child(frame(enemy, theme::hex(0xA0383D)))
+        .child(frame(
+            enemy,
+            theme::mix(theme::SHADE10, LOADING_ENEMY, 0.75),
+        ))
 }
 
 fn loading_screen(roster: &LiveRoster, state: &AppState, entity: &Entity<AppState>) -> Div {
@@ -2439,9 +2569,10 @@ mod tests {
             1.0,
             hud,
         );
-        // Centered widgets keep their offset from the screen center.
+        // Centered widgets keep their offset from the screen center. The
+        // alert's box is the 146px pill and its 30px close button.
         let center = f32::from(b.origin.x) + f32::from(b.size.width) / 2.0;
-        assert!((center - (1720.0 + (913.0 - 1000.0) * 1.28)).abs() < 1.0);
+        assert!((center - (1720.0 + (928.0 - 1000.0) * 1.28)).abs() < 1.0);
     }
 
     /// Relic spots measured by hand in a 2560x1440 game with

@@ -206,12 +206,12 @@ impl ArticlesPage {
                             .absolute()
                             .top(px(8.))
                             .left(px(8.))
-                            .size(px(26.))
+                            .size(px(24.))
                             .flex()
                             .items_center()
                             .justify_center()
                             .rounded(px(5.))
-                            .bg(theme::alpha(theme::SHADE10, 0.8))
+                            .bg(theme::mix(theme::SHADE10, theme::ACCENT, 0.15))
                             .child(icon(
                                 crate::components::league_icon(),
                                 px(18.),
@@ -230,7 +230,7 @@ impl ArticlesPage {
             .child(
                 div()
                     .px(px(CARD_TEXT_INSET))
-                    .text_size(px(17.))
+                    .text_size(px(18.))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::TEXT)
                     .line_height(px(23.))
@@ -242,9 +242,9 @@ impl ArticlesPage {
             .child(
                 div()
                     .px(px(CARD_TEXT_INSET))
-                    .text_size(theme::BODY)
+                    .text_size(theme::TAB)
                     .text_color(theme::TEXT_LABEL)
-                    .line_height(px(20.))
+                    .line_height(px(19.))
                     .line_clamp(2)
                     .text_ellipsis()
                     .child(article.description.clone()),
@@ -409,13 +409,20 @@ impl ArticlesPage {
                     .w_full()
                     .h(px(528.))
                     .mt(px(30.))
-                    .rounded(px(10.))
-                    .border_1()
+                    .rounded(px(14.))
+                    .border_2()
                     .border_color(theme::SHADE5)
                     .overflow_hidden()
                     .bg(theme::SHADE7)
                     .when_some(banner, |d, p| {
-                        d.child(sized_img(p).size_full().object_fit(ObjectFit::Cover))
+                        d.child(
+                            sized_img(p)
+                                .size_full()
+                                // Clipping is square in gpui: the picture
+                                // needs corners of its own.
+                                .rounded(px(12.))
+                                .object_fit(ObjectFit::Cover),
+                        )
                     }),
             )
             .child(

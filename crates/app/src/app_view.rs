@@ -409,6 +409,7 @@ impl AppView {
             .filter(|_| state.settings.check_for_updates || state.update_download.is_some());
         let update_download = state.update_download;
         let update_state = self.state.clone();
+        let unread_notes = state.settings.changelog_seen != env!("CARGO_PKG_VERSION");
 
         let drag_area = move || {
             div()
@@ -438,8 +439,8 @@ impl AppView {
             .items_center()
             .gap(px(8.))
             .pl(px(7.))
-            .pr(px(3.))
-            .rounded(theme::RADIUS_SMALL)
+            .pr(px(5.))
+            .rounded(px(8.))
             .bg(theme::TITLE_FIELD)
             .cursor_pointer()
             .hover(|s| s.bg(theme::MENU_HOVER))
@@ -475,7 +476,7 @@ impl AppView {
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .h(px(30.))
             .px(px(6.))
             .rounded(theme::RADIUS_SMALL)
@@ -487,7 +488,7 @@ impl AppView {
             .child(icon(icons::USER, px(18.), theme::alpha(theme::SHADE2, 0.9)))
             .child(
                 div()
-                    .text_size(theme::BODY)
+                    .text_size(theme::META)
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::SHADE2)
                     .child(SharedString::from(
@@ -588,35 +589,44 @@ impl AppView {
                         cx.listener(|this, _, _, cx| this.go(Target::Modal(Modal::Feedback), cx)),
                     ))
                     .child(
-                        title_button("nav-changelog", icons::CHANGELOG, "Changelog").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.go(Target::Modal(Modal::Changelog), cx)
-                            }),
-                        ),
+                        if unread_notes {
+                            unread_changelog_button()
+                        } else {
+                            title_button("nav-changelog", icons::CHANGELOG, "Changelog")
+                        }
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.go(Target::Modal(Modal::Changelog), cx)
+                        })),
                     )
                     .when_some(update, |bar, release| {
                         bar.child(update_button(release, update_download, update_state))
                     })
                     .child(drag_area())
                     .when(own_controls, |bar| {
-                        bar.child(window_control(
-                            "win-min",
-                            icons::MINIMIZE,
-                            WindowControlArea::Min,
-                            |w| w.minimize_window(),
-                        ))
-                        .child(window_control(
-                            "win-max",
-                            icons::MAXIMIZE,
-                            WindowControlArea::Max,
-                            |w| w.zoom_window(),
-                        ))
-                        .child(window_control(
-                            "win-close",
-                            icons::CLOSE_THIN,
-                            WindowControlArea::Close,
-                            |w| w.remove_window(),
-                        ))
+                        bar.child(
+                            div()
+                                .h_full()
+                                .flex()
+                                .flex_none()
+                                .child(window_control(
+                                    "win-min",
+                                    icons::MINIMIZE,
+                                    WindowControlArea::Min,
+                                    |w| w.minimize_window(),
+                                ))
+                                .child(window_control(
+                                    "win-max",
+                                    icons::MAXIMIZE,
+                                    WindowControlArea::Max,
+                                    |w| w.zoom_window(),
+                                ))
+                                .child(window_control(
+                                    "win-close",
+                                    icons::CLOSE_THIN,
+                                    WindowControlArea::Close,
+                                    |w| w.remove_window(),
+                                )),
+                        )
                     }),
             )
     }
@@ -779,7 +789,7 @@ impl AppView {
                 .child(
                     div()
                         .text_size(theme::NAV)
-                        .font_weight(if current {
+                        .font_weight(if current || entry.highlight {
                             theme::SEMIBOLD
                         } else {
                             theme::MEDIUM
@@ -790,10 +800,13 @@ impl AppView {
                 .when(entry.highlight, |item| {
                     item.child(
                         div()
+                            .h(px(20.))
+                            .flex()
+                            .items_center()
                             .px(px(4.))
-                            .rounded(px(3.))
+                            .rounded(px(5.))
                             .bg(theme::alpha(theme::ACCENT, 0.18))
-                            .text_size(px(11.))
+                            .text_size(theme::META)
                             .font_weight(theme::BOLD)
                             .text_color(theme::ACCENT)
                             .child("NEW"),
@@ -852,14 +865,13 @@ impl AppView {
                     .rounded(px(6.))
                     .cursor_pointer()
                     .text_size(theme::BODY)
-                    .font_weight(if selected {
-                        theme::SEMIBOLD
-                    } else {
-                        theme::MEDIUM
-                    })
-                    .text_color(if selected { theme::TEXT } else { theme::SHADE1 })
+                    .font_weight(theme::SEMIBOLD)
+                    .text_color(if selected { theme::TEXT } else { theme::SHADE2 })
                     .when(selected, |r| r.bg(theme::MENU_HOVER))
-                    .hover(|s| s.bg(theme::MENU_HOVER).text_color(theme::TEXT))
+                    .hover(|s| {
+                        s.bg(theme::alpha(theme::ACCENT, 0.15))
+                            .text_color(theme::ACCENT)
+                    })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.load_ahead(target, cx);
@@ -935,7 +947,11 @@ impl AppView {
                 div()
                     .text_size(theme::NAV)
                     .font_weight(theme::MEDIUM)
-                    .text_color(theme::SHADE2)
+                    .text_color(if self.profiles_open {
+                        theme::TEXT
+                    } else {
+                        theme::SHADE2
+                    })
                     .child(SharedString::from(name)),
             )
             .child(icon(
@@ -958,7 +974,7 @@ impl AppView {
                     .px(px(8.))
                     .rounded(px(5.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(theme::SHADE5))
+                    .hover(|s| s.bg(theme::SHADE6))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.profiles_open = false;
                         state.update(cx, |s, cx| {
@@ -972,15 +988,20 @@ impl AppView {
                     .child(
                         div()
                             .relative()
-                            .child(avatar(account.icon, &account.riot_id, px(22.)))
+                            .child(avatar(account.icon, &account.riot_id, px(24.)))
                             .child(
                                 div()
                                     .absolute()
-                                    .bottom(px(-6.))
-                                    .left(px(-2.))
-                                    .px(px(1.))
-                                    .rounded(px(2.))
-                                    .bg(theme::SHADE10)
+                                    .bottom(px(-1.))
+                                    .left_0()
+                                    .w_full()
+                                    .h(px(8.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    // The menu's own color: the tag cuts the
+                                    // avatar off instead of showing a box.
+                                    .bg(theme::MENU_SURFACE)
                                     .text_size(px(8.))
                                     .font_weight(theme::BOLD)
                                     .text_color(theme::TEXT)
@@ -989,9 +1010,9 @@ impl AppView {
                     )
                     .child(
                         div()
-                            .text_size(theme::META)
+                            .text_size(theme::BODY)
                             .font_weight(theme::SEMIBOLD)
-                            .text_color(theme::SHADE1)
+                            .text_color(theme::SHADE2)
                             .child(SharedString::from(account.riot_id)),
                     )
             });
@@ -1000,16 +1021,17 @@ impl AppView {
                     div()
                         .id("nav-profile-menu")
                         .absolute()
-                        .top(px(34.))
+                        .top(px(31.))
                         .left(px(-6.))
                         .min_w(px(210.))
                         .p(px(4.))
                         .flex()
                         .flex_col()
                         .rounded(px(8.))
-                        .bg(theme::SHADE6)
+                        .bg(theme::MENU_SURFACE)
                         .border_1()
-                        .border_color(theme::SHADE5)
+                        .border_color(theme::SHADE6)
+                        .shadow_lg()
                         .occlude()
                         .children(rows),
                 )
@@ -1133,6 +1155,40 @@ fn title_button(
         .child(icon(icon_path, px(17.), theme::alpha(theme::SHADE2, 0.9)))
 }
 
+/// The changelog button while the notes of this version were not opened:
+/// blue on a tinted tile that is lighter at the top right, with a dot.
+fn unread_changelog_button() -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("nav-changelog")
+        .relative()
+        .size(px(28.))
+        .mx(px(1.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .bg(linear_gradient(
+            45.,
+            linear_color_stop(theme::alpha(theme::BLUE, 0.12), 0.4),
+            linear_color_stop(theme::alpha(theme::BLUE, 0.3), 1.),
+        ))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme::alpha(theme::BLUE, 0.3)))
+        .tooltip(tooltip("Changelog"))
+        .child(icon(icons::CHANGELOG, px(17.), theme::BLUE))
+        .child(
+            div()
+                .absolute()
+                .top(px(3.))
+                .right(px(3.))
+                .size(px(6.))
+                .rounded_full()
+                .bg(theme::BLUE)
+                .border_1()
+                .border_color(theme::SHADE8),
+        )
+}
+
 /// A minimize, maximize or close button at the right end of the title bar.
 ///
 /// Windows runs `area` itself. gpui skips that when an element handles the
@@ -1149,6 +1205,8 @@ fn window_control(
         .window_control_area(area)
         .w(px(36.))
         .h_full()
+        // The icons sit 13px below the window's top edge.
+        .pb(px(14.))
         .flex()
         .items_center()
         .justify_center()
@@ -1168,11 +1226,11 @@ fn window_control(
 /// A key chip ("Ctrl", "K") inside the search field.
 fn key_chip(text: &'static str) -> impl IntoElement {
     div()
-        .h(px(22.))
+        .h(px(19.))
         .px(px(8.))
         .flex()
         .items_center()
-        .rounded(px(4.))
+        .rounded(px(5.))
         .bg(theme::MENU_HOVER)
         .text_size(theme::META)
         .font_weight(theme::SEMIBOLD)

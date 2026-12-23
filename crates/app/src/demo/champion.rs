@@ -290,6 +290,12 @@ pub(super) fn options(role: Role, games: u64) -> BuildOptions {
         runes: rune_stats(&page.perks, games),
         // The build order falls back to Data Dragon recipes.
         item_orders: Default::default(),
+        // Rare builds move more: one falls, the others rise.
+        win_rate_change: Some(match games {
+            227 => -0.031,
+            ..=500 => 0.027,
+            _ => 0.004,
+        }),
     }
 }
 

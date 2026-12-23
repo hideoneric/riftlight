@@ -458,6 +458,8 @@ every caller and this document.
   | `overlay.arena_items` | true | Tier boxes under Arena item offers |
   | `overlay.ui_scale_pct` | 100 | Overlay size, 50 to 200 |
   | `overlay.bg_transparency_pct` | 30 | Panel background transparency |
+  | `overlay.hover_transparency_pct` | 0 | Background transparency of the panel under the pointer |
+  | `overlay.hide_controls` | true | Show the benchmark box's lock and gear only under the pointer |
   | `crawler_enabled` | false | Crawl at startup when a key is set |
   | `build_source` | Blitz | `Blitz`, `LocalStats` or `OverridesOnly` |
   | `blitz_base_url` | the default endpoint | Blank means the default |
@@ -468,6 +470,7 @@ every caller and this document.
   | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
   | `onboarding_done` | false | The first-run setup dialog was finished or skipped. A settings file without the key (written before the dialog existed) loads as true, so existing users do not see it |
   | `check_for_updates` | true | Ask GitHub for a newer release at startup (`rl_engine::update`); the title bar's Update button installs it |
+  | `changelog_seen` | empty | Version whose changelog was opened last. The title bar's changelog button is blue until it is the running version |
 
   `ApiKey`'s `Debug` prints `<redacted>`.
 - `champ_select` module: pure helpers for the page. `SelectMode::from_queue`,

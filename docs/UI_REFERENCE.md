@@ -101,11 +101,15 @@ window
     left      Halo mark 24px, 4px gap, RIFTLIGHT wordmark 93x12,
               version 12 semibold shade3 at window widths of 1080px or more, back,
               forward, reload and settings buttons (30px, 17px icons)
-    middle    search field 448x28, title_field fill, 21px icon, placeholder
-              12 medium shade2, "Ctrl" and "K" chips; centered in the window
-    right     account (18px icon, name 13 semibold shade2), language,
-              feedback and changelog buttons, window controls when the app
-              draws its own decorations. Only when a newer release
+    middle    search field 448x28, radius 8, title_field fill, 21px icon,
+              placeholder 12 medium shade2, 19px "Ctrl" and "K" chips;
+              centered in the window
+    right     account (18px icon, 6px gap, name 12 semibold shade2),
+              language, feedback and changelog buttons, window controls when
+              the app draws its own decorations (icons 13px from the top,
+              36px apart). The changelog button is blue on a 28px blue tint
+              with a dot until the notes of the running version were
+              opened. Only when a newer release
               exists, a 26px enabled_fill "Update to <version>" button in
               12 semibold online text follows the changelog button
               (Riftlight's own)
@@ -114,14 +118,19 @@ window
     overlay switch 24px, then the profile switcher (20px avatar, name 14
               medium, 20px up-down chevron), 8px gap
     entries   14px text, 12px side padding (about 24px between labels);
-              the current page is semibold with a 20x2 accent bar
+              the current page is semibold with a 20x2 accent bar; "New
+              Dawn" is semibold accent with a 20px "NEW" badge (12 bold,
+              radius 5)
   page        scrolls, 1056px column centered
 ```
 
 Menus open 36px below the entry: `menu_surface`, 1px `shade6` border,
-radius 8, 4px padding, 33px rows of 13px medium `shade1` text (current page
-semibold on `#353940`), 48px right padding. The profile switcher lists the
-accounts seen on this computer in 40px rows. The game switcher (behind the
+radius 8, 4px padding, 33px rows of 13px semibold `shade2` text, 48px right
+padding. The current page is `shade0` on `#353940`; the row under the pointer
+is `accent` on a 15% accent tint. The profile switcher opens the same kind of
+menu 31px below its top, with the accounts seen on this computer in 40px rows
+(24px avatar cut off by the region tag); its name is `shade0` while the menu
+is open. The game switcher (behind the
 badge) is a `shade8` panel with 15px padding and one 128x166 League of
 Legends tile with its name under it; Riftlight supports no other game.
 
@@ -143,8 +152,8 @@ scrolls the page through it. Dialogs draw over it; toasts move up to sit
 Web px, inside the content column:
 
 - Breadcrumb line, `meta` (12px) secondary, 16px above the title.
-- Portrait 64px (rounded square for champions, circle for players) on the left,
-  12px gap to the text block.
+- Portrait 68px (rounded square for champions, circle for players) on the left,
+  its top level with the breadcrumb, 12px gap to the text block.
 - Title line (22px bold on a 28px line, two-tone as above), then a one-line description in
   `body` secondary, then "Data updated N minutes ago" in `meta`.
 - A 36px circular copy-link icon button pinned to the right edge. Riftlight
@@ -165,7 +174,7 @@ search for a Riot ID opens the same page for that player.
 
 ```
 column, gap 16
-  header: portrait 64 (level badge), name 22px bold + "#TAG" hint, copy button
+  header: portrait 68 with its ring (level badge), name 22px bold + "#TAG" hint, copy button
   tabs row: Overview | Champion Pool | LP History        40px
   row, gap 15
     left column   fixed 308px
@@ -314,7 +323,7 @@ References: the `match-details-*` images. Clicking a match card opens it.
 
 ```
 column, gap 16
-  header        portrait 64 with a 2px border in the result color, title 22px
+  header        portrait 68 with a 2px border in the result color, title 22px
                 bold ("Victory", "5th Place"), meta line (LP, queue,
                 "mm:ss mins", time ago), up to 3 badge pills 34px + "+N More",
                 copy match id button
@@ -726,24 +735,26 @@ client is in champion select).
 
 ### Damage breakdown
 
-A card with a `body` secondary title and a 28px tall segmented bar across the
-full width. Three segments sized by share: physical, magic, true. Each segment
-has a tinted fill, a 1px border in its color and its label inside ("72% AP").
-Segments below 8% show only the number.
+A card with a dim `body` title and a 29px tall segmented bar (radius 8) across
+the full width. Three segments sized by share: physical, magic, true. Each
+segment has a 9% fill, a 1px border in its color and a 14px label inside
+("72% AP"). Segments below 8% have no label.
 
 ### Item performance table
 
-- Tab row above it (two tabs) with a "Min pick rate" label and switch at the
-  right.
+- Tab row above it (two tabs) with a "Min pick rate" label and a 20x12 switch
+  at the right.
 - Header row 34px, `micro` secondary. Columns: ITEM (flex, ~330px), WRI (with
   an info icon), PRE-BUY WR, WIN RATE, PICK RATE (sorted column, primary text
   plus a caret), PURCHASES. All numeric columns centered, ~150px each.
 - Rows 59px. The ITEM cell is a 32px icon and name (`body` semibold) on top of
-  a horizontal bar in the raised token whose width is the item's pick rate
-  relative to the top item. WRI is signed and colored win or loss. Under the
+  a horizontal bar that fades from clear to `item_bar`; its width, up to
+  292px, is the item's pick rate relative to the top item. WRI is signed and colored win or loss. Under the
   sorted column's value sits a 46x2 dashed micro bar (6 dashes) filled in
   proportion, in a lime accent for pick rate.
 - Clicking a header sorts by it; clicking again flips the direction.
+- The Item Builder tab lists its tables on the page, without a card, a header
+  fill or micro bars.
 
 ### Prose cards
 
@@ -782,11 +793,14 @@ card, or the error with Retry.
   (hides items under 1%), Key Insights (ability icons inline) and Similar
   Champions (six 48px tiles).
 - Build card list: a full-height column on `BUILD_LIST_BG` (#1A1D24, no
-  border) with rows edge to edge. On top, three equal 84x32 pills (Best /
-  Win Rate / Common) in a 260x40 `shade8` frame; then 14px group labels,
-  "<rank> Builds" variants, "<champion> OTP Builds" (36px framed picture
-  with region tag, player, rank emblem, rank and LP), "Pro Builds" (36px
-  framed initials with region tag, name, time ago, keystone, two items, vs
+  border) with rows edge to edge. On top, three equal pills (Best / Win
+  Rate / Common) in a 40px `shade8` frame, and a crown button that switches
+  between the standard and the high-elo pool; then 14px medium group labels,
+  "<rank> Builds" variants with a small arrow when the win rate moved by 2
+  points or more since the last patch, "<champion> OTP Builds" (52px rows:
+  36px framed picture with region tag, player in `otp_title`, rank emblem,
+  rank and LP), "Pro Builds" (52px rows: 36px framed initials with region
+  tag, name, time ago, keystone with its secondary tree, two items, vs
   opponent; five rows). Keystone chips (icon, win rate chip, games) sit above the rune
   page and swap it; spells are up to two rows with win rate and games;
   Ability Max Order shows the champion's ability icons with key letters and
@@ -807,15 +821,16 @@ card, or the error with Retry.
   masteries outlined with rank/max), the navy skill table; then ability
   cards.
 - Pro Builds: role group, summary row (18px values, 28px icons, skill keys
-  as 28px tinted tiles), 80px game rows 4px apart: 4x56 result bar (red
-  loss, lime win) on a matching tint, 48px framed player picture with the
-  region tag, 32px champion portraits, 34px keystone, 26px spells and seven
-  28px items.
-- One Tricks: role group and region, sortable table with micro bars.
+  as 28px tinted tiles), 76px game rows 8px apart (radius 16): 4x56 result
+  bar (red loss, lime win) on a matching tint that fades out, 52px framed
+  player picture with the region tag, 32px champion portraits, 34px
+  keystone, 26px spells and six 32px items 4px apart.
+- One Tricks: role group (with the champion's own 28px portrait on "All")
+  and region, sortable table with micro bars.
 - Counters: role, rank, region, "Laning Only" switch, patch; two tables
   side by side sorted by percentage points; a row opens that champion.
-- Synergies: search, role group, "with" ally role group, rank, region;
-  table RANK, CHAMPION, TIER, WIN RATE, WIN RATE DELTA, GAMES.
+- Synergies: 201px search, role group, "with" ally role group (without the
+  role already chosen), rank, region; table RANK, CHAMPION, TIER, WIN RATE, WIN RATE DELTA, GAMES.
 - Abilities: P/Q/W/E/R row of 32px icons with the key letter left of each
   (selected one outlined), then the name with key (18px bold), Cooldown,
   Cost, Range in blue and the description. No video, so the card is 420px
@@ -841,12 +856,12 @@ column, gap 16
 
 ### Table
 
-- Header row 34px, `micro` secondary: CHAMPION (flex), TIER (60px), PP (90px,
-  info icon and sort caret), WIN RATE (90px), GAMES (80px).
+- Header row 34px, `micro` secondary: CHAMPION (flex), TIER (86px), PP (84px,
+  info icon and sort caret), WIN RATE (98px), GAMES (80px).
 - Rows 59px: portrait 34px with a 1px border in green (strong table) or red
   (weak table), name `body` semibold; tier badge 20px; PP as "+4.5 pp" in the
   win token or "-4.6 pp" in the loss token; WR in the same color; games in
-  primary text. Under PP and WR, the 6-dash micro bar in the row's color.
+  14px semibold `stats_label`. Under PP and WR, the 6-dash micro bar in the row's color.
 - Strong table sorts by PP descending, weak table ascending. Both scroll with
   the page (no inner scroll), and both have the same row count.
 - Clicking a row opens the build page with that champion set as the matchup.
@@ -862,7 +877,7 @@ References: `champions-ranked-stats`, `champions-mastery-stats`,
 
 ```
 column, 1056px wide
-  page header: 64px mode tile, title "LoL Meta Ranked Champion Stats" with
+  page header: 68px mode tile, title "LoL Meta Ranked Champion Stats" with
     "for Emerald+ Patch 26.23" in secondary, description, "Data updated ..."
   tab bar: Ranked Stats, Mastery Stats, ARAM Stats, URF Stats, Arena Stats,
     Arena 3v3 Stats, Synergies
@@ -901,7 +916,8 @@ column, 1056px wide
 - Patch WR change: a green up or red down chevron with the signed delta
   when the change is at least 1.2 points, else a grey value without arrow.
 - Mastery table: win rate at mastery 5+, 20+, 50+ and 100+, the
-  improvement (100+ minus 5+) and a small sparkline across the levels.
+  improvement (100+ minus 5+) and a 124x24 line across the levels with a
+  dashed mark at 50%.
 - Arena 3v3 table: three portraits and names per row, average placement,
   1st place, top 2, top 4 and appearances.
 - Synergies: two portraits per row, both names, the duo tier, win rate and
@@ -941,24 +957,24 @@ column, 1056px wide
 
 ```
 row, gap 8
-  badge column   fixed 127px, radius 10, gradient top to bottom
-  card           flex 1, radius 10, padding 17px vertical, 16px left
+  badge column   fixed 127px, radius 16, gradient top to bottom
+  card           flex 1, radius 16, padding 17px vertical, 16px left
 ```
 
 - Badge column: `tier_block_colors(grade).top` to `.bottom`, with a 36.5px
-  tier shield (colored part, 4px dark outline outside) 33px from the top,
-  centered.
+  tier shield (colored part, 4px dark outline outside, soft shadow) 33px
+  from the top, centered, on a lighter spot.
 - Card: `tier_block_colors(grade).card` with a 1px `.border`. Tiles wrap
   with a 6px column gap and a 20px row gap (151px by 68px pitch, 6 tiles per
   row at 1056px).
 - Champion tile, 145px wide: 48px portrait with a 2px frame in the tier
   color, a 20px role badge at its bottom right (when the mode has roles),
-  10px gap, name (`body` semibold, cut at 10 characters with an ellipsis)
+  10px gap, name (`body` semibold, cut at 8 characters with an ellipsis)
   over the rate (`meta` semibold). Ranked shows the win rate in the win to
   loss tint; ARAM and URF show it in `STATS_LABEL`; Arena shows the top 4
   rate in `STATS_LABEL`; ARAM Mayhem and League Classic show no rate.
-- Arena 3v3 tile, 175px wide: three framed portraits (32, 46, 32px, the
-  sides overlapping the middle by 4px), the three names stacked, and the
+- Arena 3v3 tile, 175px wide: three framed portraits (40, 48, 40px in
+  110px, the sides under the middle one, which has a dark ring), the three names stacked, and the
   first place rate as "x% WR" in `STATS_LABEL`.
 - Tier order: S, A, B, C, D. Empty tiers are hidden.
 
@@ -1062,12 +1078,12 @@ they scale with the minimap's size and corner instead of the UI scale.
 | Widget | Place (x, y, w, h) | Shows |
 |---|---|---|
 | Loading screen | 140, 55, 1720 x 1015 | while the game loads |
-| Benchmark box | 1872, 62, 126 x (36 + 18.5 per row) | always, or while dead |
-| Settings panel | 1825, 62, 172 x 466 | gear in the benchmark box |
-| Objective alert | 840, 143, 146 x 31 | 90 s before an epic monster spawns |
+| Benchmark box | 1872, 62, 126 x (33 + 18.5 per row) | always, or while dead |
+| Settings panel | 1825, 62, 172 x 528 | gear in the benchmark box |
+| Objective alert | 840, 143, 146 x 31, 30 more for its close button | 90 s before an epic monster spawns |
 | Item difference | 965, 335, 70 x 372 | while dead |
-| Skill order | 842, 968, 174 x 16 | while a skill point is unspent |
-| Trinket reminder | 1220, 1012, 22 x 16 | level 9+ with a Stealth Ward |
+| Skill order | 842, 970, 174 x 18 | while a skill point is unspent |
+| Trinket reminder | 1219, 1017, 24 x 18 | level 9+ with a Stealth Ward |
 | Ultimate ranks | 1650, 640, 340 x 26, follows the minimap | Summoner's Rift and ARAM, unless the portraits are on the left |
 | ARAM relic timers | 1730, 880, 180 x 135, follows the minimap | ARAM, before 2:30 |
 | Augments / Arena items | 540, 682, 920 x 68 (Mayhem 548, 695, 904 x 67) | while cards with known tiers are on screen |
@@ -1079,20 +1095,22 @@ Ten cards of 253x462 in two rows (allies on top, 14px gaps, "vs" between the
 rows) with the Live Game card layout at loading screen size: division at 16,
 W - L at 30, name at 142 (16px), champion at 160, portrait at 216, mastery at
 290, stats at 312 and 328, damage bars 17px tall 13px from the bottom. The
-local player's name has the Riftlight mark in front.
+local player's name has the Riftlight mark in front. Cards have radius 10
+and a 2px dark ring between the border and the picture.
 
-Right column, 330px wide: "Your Team" (blue fill) and "Enemy Team" (red fill)
+Right column, 330px wide: "Your Team" (cyan) and "Enemy Team" (orange red)
 panels of 193px with the title in 16px, "Damage Mix N/10" with ten small
 blocks, a Physical / Magic / True legend and a damage donut of 124px with
-"NN% AD" in its center (true damage at the top, then physical and magic
-clockwise). Under them five lane rows of 37px: ally portrait, a bar filled to
+"NN% AD" in its center (physical, magic and true damage clockwise from the
+top). Under them five lane rows of 37px: ally portrait, a bar filled to
 the lane win rate with the rate in 13.5px bold, enemy portrait. A "Click to
 Hide" button closes the overlay for that game.
 
 ### Benchmark box and settings
 
-The box shows the RIFTLIGHT wordmark; on hover the Riftlight mark, a lock and
-a gear. Rows are 18.5px: label (10.5px bold) and "value / target" (11px),
+The box shows the RIFTLIGHT wordmark in a darker 28px strip; on hover (or
+always, with "Hide Settings" off) the Riftlight mark, a lock and a gear. The
+panel under the pointer uses the Hover Transparency setting. Rows are 18.5px: label (10.5px bold) and "value / target" (11px),
 the value teal at or over the target, gray within 10% under it and red
 further under. The lock lets the overlay windows be dragged; the gear opens
 the settings panel.
@@ -1100,26 +1118,31 @@ the settings panel.
 Settings panel: RIFTLIGHT wordmark with a close button, then BENCHMARKING
 (CSM, GPM, KP, KDA, LVL, Always Visible), OTHER OVERLAYS (Item Difference,
 Jungle Path, Objective Alerts, Minimap Timers, Ultimate Timers, Skill Order, Trinket
-Reminder) and GENERAL (UI Scale and BG Transparency sliders). Rows are 19.5px
+Reminder) and GENERAL (Hide Settings, then the UI Scale, BG Transparency and
+Hover Transparency sliders). The reference's "Click Through UI" is left out:
+gpui has no windows that let clicks through. Rows are 19.5px
 with 25x14 switches; sliders are 14px dark blue bars with a blue thumb and the
 value centered.
 
 ### Small widgets
 
 - Objective alert: monster icon, name and "57s" in 11.5px bold, with a 2.5px
-  bar in the monster's color along the bottom that shrinks with the time left.
-- Item difference: one 24px diamond per lane, 77.5px apart, with one arrow (or
+  bar in the monster's color along the bottom that shrinks with the time left
+  over a dim track. The X beside it closes the alert for this spawn.
+- Item difference: one 29px diamond per lane (tinted with its color, brown
+  edge), 77.5px apart, with one arrow (or
   two at 3000 gold and over) pointing to the side with more item gold and the
   difference under it; blue when the ally leads, red when the enemy leads.
-- Skill order: a white down chevron (22x13, dark outline) above the level-up
+- Skill order: a white down chevron (24x15, dark outline) above the level-up
   button of the next ability. The reference also frames the button in gold;
   Riftlight leaves the button uncovered so it stays clickable.
 - Trinket reminder: the same chevron over the trinket slot.
 - Ultimate ranks: "R1" to "R3" pills over the four ally portraits.
-- ARAM relic timers: four m:ss countdowns at the relic spots on the minimap.
+- ARAM relic timers: four m:ss countdowns at the relic spots on the minimap,
+  white with a black edge and no box.
 - Augments and Arena items: a box under each of the three offers with the
-  champion name and icon, "Tier" and a shield badge, and the pick rate (teal,
-  red under 1%). ARAM Mayhem boxes have no pick rate. An augment without a
+  champion name and 19px icon, "Tier" and the app's tier shield, and the pick
+  rate (red under 1%, teal from 15%, gray in between). ARAM Mayhem boxes have no pick rate. An augment without a
   tier on the champion shows its tier over all champions, with "ALL
   CHAMPIONS" in place of the champion.
 
@@ -1188,7 +1211,7 @@ dialog    1262px wide (window width - 40 when smaller), window height - 78 tall,
   nav     287px, shade8, 16px padding, right border
           account row: 46px avatar, name 16 bold, "View Details" 12 shade2
           rows 32px, radius 6, icon 18, label 14; selected #353940, semibold
-          "LEAGUE OF LEGENDS" label 11 semibold accent, 13px above, 6px below
+          "LEAGUE OF LEGENDS" label 11 semibold accent, 13px above, 2px below
   header  56px, title 14 medium shade1 at 33px, close 28px, bottom border
   content scrolls, 33px padding, groups 24px apart
 ```
@@ -1199,9 +1222,9 @@ dividers. A row is 69px for a one-line description: title 14 semibold over a
 side padding. A row whose switch is on is tinted `row_on`. Section titles
 are 14 semibold, 16px in and 8px above their group.
 
-Controls: the switch is 42x22 (track `toggle_on` / `toggle_off`, 16px knob
-`online` / `toggle_knob_off`). Pills sit on a `shade6` track with 3px
-padding; the selected pill is `shade0` with dark text. Dropdowns are 36px,
+Controls: the switch is 42x24 (track `toggle_on` / `toggle_off`, knob 16px
+`online` when on, 13px `toggle_knob_off` when off). Pills are 38px tall on a
+`pill_track` track with 4px padding and radius 8; the selected pill is `shade0` with dark text. Dropdowns are 36px,
 `shade9` with a `shade5` border. Plain buttons ("Open Build Folder") are
 36px `shade6` with `shade1` text.
 
@@ -1211,8 +1234,9 @@ Tabs:
   language and the overlay master switch, Riot API (region, key, crawler),
   About (version and changelog, support, settings file, data sources, legal
   notice).
-- League of Legends: "Accounts" (20 bold) with 290x138 tiles of the accounts
-  seen on this computer (icon over a dimmed copy of itself, Riot ID below),
+- League of Legends: "Accounts" (22 bold) with 290x138 tiles of the accounts
+  seen on this computer (68px icon over a dimmed copy of itself, a 2px border
+  and a 2px gap around it, Riot ID below),
   Builds Importing, Build Source, auto accept, saved builds (opens the
   override folder).
 - Overlays: first a group with the "Enable overlays" switch row
@@ -1263,20 +1287,23 @@ Settings dialog's parts. `views/onboarding.rs`, demo page `onboarding`.
   of 126x48 cells 15px apart; the current locale has a `shade6` fill, a check
   mark and semibold text. Locales with several regions show a small region
   tag.
-- Changelog (`dialog-changelog.png`): 800x714, 22px bold title, 156px release
-  list ("Latest" in `blue`, age below) with a 2px divider, notes with 26px
+- Changelog (`dialog-changelog.png`): 800x714, `shade9`, 22px bold title,
+  156px release list (semibold versions, "Latest" in `blue`, age below) with
+  a 7px scroll mark when the list is longer than the dialog, notes with 26px
   section headings behind a tinted 28px icon, 16px note headings and 15px
-  body text.
+  medium body text.
 - Feedback (no reference shows a form): 640px, kind pills, title and details
   inputs, "Include app version and system" switch, Cancel and "Open in
   Browser". It opens a new GitHub issue with the text filled in; Riftlight
   sends nothing.
 - Search (`dialog-search.png`): 680px, 16px from the top, a 56px `#181A20`
-  input row (22px icon, 16px text, "0 / 3" bold), `shade9` body, 40px result
-  rows with 30px portraits and 20px chips 4px apart.
+  input row (22px icon, 16px text, "0 / 3" 13 bold), `shade9` body, 11px
+  labels, 40px result rows with 32px portraits and 20px chips (12 semibold
+  `shade2`) 4px apart.
 - Support (`support.png`): Riftlight's mark in a 190px glow, "Support" 48px
-  regular, a 20px semibold line, then two 312x237 cards 16px apart (80px icon
-  tile, 22px title, 15px subtitle): Report a Bug and Project Page.
+  regular, a 24px semibold line, then two 312x237 `menu_surface` cards 16px
+  apart (80px `shade6` icon tile 41px from the top, 24px title, 16px medium
+  subtitle): Report a Bug and Project Page.
 
 ## Riftlight styling
 
@@ -1340,6 +1367,7 @@ around 50% is `tier_4`.
 | Role | Token | Value |
 | --- | --- | --- |
 | Switch knob on, "Enabled" text, online dot | `online` | `#00E600` |
+| Track of a pill group | `pill_track` | `#20232A` |
 | Switch track on | `toggle_on` | `#0F5016` |
 | Switch track off | `toggle_off` | `#32353B` |
 | Switch knob off | `toggle_knob_off` | `#73777F` |
@@ -1387,8 +1415,8 @@ is for rank labels.
 | Parchment background | `classic_parchment` | `#F1E2B8` |
 | Frame and boxes | `classic_frame` | `#C98A35` |
 | Body text | `classic_ink` | `#3A2A15` |
-| Section titles | `classic_title` | `#8A3B12` |
-| Skill table header and taken cells | `classic_navy` | `#0F1B2B` |
+| Section titles | `classic_title` | `#660000` |
+| Skill table header and taken cells | `classic_navy` | `#071D2B` |
 | Offense tree | `mastery_offense` | `#8E1E16` |
 | Defense tree | `mastery_defense` | `#1C4F8F` |
 | Utility tree | `mastery_utility` | `#3D7A1F` |
@@ -1423,11 +1451,12 @@ left out.
   1px `CLASSIC_GOLD` frame and 2px dark gap, 8px above the name; name 12px
   semibold on 16px lines, centered.
 - Items: 16 columns of 66px cells, 8px row gap. Icon 60px in the same frame,
-  6px above the name; name 12px semibold on 16px lines, words over 9 letters
-  cut to 7 plus "...". Order: total
-  cost, then name. Hover card: 350px wide, `shade10` fill, 40px icon, 16px
-  name, 15px cost in `TIER_1`, description in game colors, "Builds from"
-  with 20px component icons.
+  6px above the name; name 12px semibold on 16px lines, a word that is wider
+  than the cell is cut to fit and ends in "...". Order: total
+  cost, then name. Hover card: 350px wide, square corners, 1px gold
+  border, `shade10` fill, 46px framed icon, 16px semibold name, cost in
+  `CLASSIC_PRICE`, 13px medium description on 16px lines in game colors with
+  small stat icons, "Builds from" with 20px component icons.
 - Masteries: a parchment panel (`PARCHMENT`, 2px `PARCHMENT_EDGE`, 24px
   padding). Left column 212px: light 36px search, points per tree, "Points
   Available", Reset, help box. Three 446px tree columns (dark at the top to
@@ -1448,10 +1477,11 @@ Arena narrows it to 505px and puts the Group segmented filter after it
 (All Augments, Prismatic, Gold, Silver). One section per rarity: 20px title
 in `AUGMENT_PRISMATIC`, `AUGMENT_GOLD` or `AUGMENT_SILVER`, 13px description,
 then cards in four 252px columns with 16px gaps. Card: `AUGMENT_CARD` fill,
-10px radius, 52px icon, 15px semibold name, 12px description in game colors,
+10px radius, 72px icon, 15px semibold name, 12px description in game colors
+with small stat icons,
 up to five 30px top champions (click opens the champion's mode build). The
-tier is a 20px shield in the tier color with the letter (S to D) at the top
-right.
+tier is the shared 19px shield with the letter (S to D), 30px in from the top
+right corner.
 
 ### ARAM Mayhem update
 
@@ -1459,8 +1489,8 @@ Four 42px section buttons (New Augments, Removed Augments, Headliners,
 Audition Missions), 12px above the first section. With none chosen every
 section shows; clicking one shows
 it alone, clicking it again shows all. Cards reuse the augment card with a
-NEW (`MARKUP_CRIT`) or REMOVED (`LOSS`) label and a 12px grey description.
-Headliner cards: 48px icon, 15px name, 12px semibold summary, 12px
+NEW (`MARKUP_CRIT`) or REMOVED (`REMOVED`) label and a 12px grey description.
+Headliner cards: 56px icon, 16px name, 12px semibold summary, 12px
 description, MISSIONS label when the band has
 missions. Superstar Rank card has a `MARKUP_CRIT` border and five milestone
 columns; each band card lists missions (tier count badge) and rewards with
@@ -1469,11 +1499,12 @@ Fame.
 ### Articles
 
 - List: the grid is inset 10px on both sides; three columns of 335px cards,
-  16px gap, 30px row gap. Cover 167px high, 8px radius, a 26px League badge
-  at the top left. The text below is inset 11px: age 11px uppercase hint;
-  title 17px semibold, two lines; description 13px on 20px lines, two lines.
+  16px gap, 30px row gap. Cover 167px high, 8px radius, a 24px League badge
+  on a dark gold fill at the top left. The text below is inset 11px: age 11px
+  uppercase hint; title 18px semibold, two lines; description 14px on 19px
+  lines, two lines.
 - Detail: centered breadcrumb, 28px bold title, author and date, "Source"
-  line with a link to the original, 528px hero image with 10px radius. Below,
+  line with a link to the original, 528px hero image with a 2px border and 14px radius. Below,
   a 150px table of contents (level 2 headings) and a 720px body: 15px text
   with 25px lines, 19px bold headings, bullets, quotes, images, video cards
   (open the video in the browser) and embedded build blocks.

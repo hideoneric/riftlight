@@ -382,6 +382,9 @@ pub struct BuildOptions {
     /// buy order. The website's "Build Order" lists them before each core
     /// item.
     pub item_orders: HashMap<i64, Vec<i64>>,
+    /// Win rate of the build minus its win rate on the previous patch.
+    /// `None` when the build has no games there.
+    pub win_rate_change: Option<f64>,
 }
 
 /// Samples of single runes and stat shards in a build variant: the games
@@ -1018,6 +1021,8 @@ pub fn build_options(raw: &RawBuild, refs: &StaticRefs, ranking: Ranking) -> Bui
         after_core,
         runes: RuneStats::from_raw(raw),
         item_orders,
+        win_rate_change: (raw.games > 0.0 && raw.previous_patch_stats.games > 0.0)
+            .then(|| raw.wins / raw.games - raw.previous_patch_stats.win_rate),
     }
 }
 
@@ -1633,6 +1638,25 @@ mod tests {
         assert_eq!(stats.secondary.get(&8210), None);
         assert_eq!(stats.shards.get(&(1, 5008)), Some(&sample(70, 35)));
         assert_eq!(stats.total_games, 100);
+    }
+
+    #[test]
+    fn builds_know_their_change_since_the_last_patch() {
+        let refs = StaticRefs::default();
+        let change = |json: &str| {
+            let raw: RawBuild = serde_json::from_str(json).unwrap();
+            build_options(&raw, &refs, Ranking::MostPlayed).win_rate_change
+        };
+        let up = change(
+            r#"{"games": 100, "wins": 55,
+                "previous_patch_stats": {"games": 80, "win_rate": 0.52}}"#,
+        );
+        assert!((up.unwrap() - 0.03).abs() < 1e-9);
+        assert_eq!(change(r#"{"games": 100, "wins": 55}"#), None);
+        assert_eq!(
+            change(r#"{"games": 100, "wins": 55, "previous_patch_stats": null}"#),
+            None
+        );
     }
 
     #[test]

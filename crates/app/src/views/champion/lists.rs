@@ -3,7 +3,9 @@
 
 use std::collections::HashMap;
 
-use gpui::{AnyElement, Context, Div, IntoElement, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Div, HighlightStyle, IntoElement, StyledText, div, prelude::*, px,
+};
 use rl_engine::blitz::{MatchupStats, ProMatch};
 use rl_engine::builds::stats_role;
 use rl_engine::ddragon::ImageKind;
@@ -12,7 +14,7 @@ use rl_engine::{ChampionPart, PartKey};
 
 use super::build::{max_order, skills};
 use super::{
-    ChampionPage, Ctx, ROLES, block_skeleton, filter_row, number, patch_label, tier_cell, time_ago,
+    ChampionPage, Ctx, ROLES, block_skeleton, filter_row, patch_label, tier_cell, time_ago,
     value_with_bar,
 };
 use crate::components::{
@@ -20,6 +22,7 @@ use crate::components::{
     role_segmented, rune_icon, table_header, table_row, tabular, toggle, truncate_chars,
 };
 use crate::format::{format_count, format_percent};
+use crate::sized_image::sized_img;
 use crate::theme;
 use crate::views::build_widget::{key_color, strip_html};
 
@@ -45,8 +48,8 @@ impl ChampionPage {
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    .child(pro_summary(ctx, matches).mb(px(8.)))
+                    .gap(px(8.))
+                    .child(pro_summary(ctx, matches).mb(px(4.)))
                     .children(
                         matches
                             .iter()
@@ -302,10 +305,10 @@ impl ChampionPage {
                              desc: bool| {
                     let columns = [
                         TableColumn::flex("Champion"),
-                        TableColumn::fixed("Tier", px(50.)),
-                        TableColumn::fixed("PP", px(80.)),
-                        TableColumn::fixed("Win Rate", px(76.)),
-                        TableColumn::fixed("Games", px(64.)),
+                        TableColumn::fixed("Tier", px(86.)),
+                        TableColumn::fixed("PP", px(84.)).with_info(),
+                        TableColumn::fixed("Win Rate", px(98.)),
+                        TableColumn::fixed("Games", px(80.)),
                     ];
                     let max_pp = rows.iter().map(|m| pp(m).abs()).fold(0.001, f64::max);
                     div()
@@ -349,7 +352,7 @@ impl ChampionPage {
                                                 div()
                                                     .flex()
                                                     .items_center()
-                                                    .gap(theme::SPACE_3)
+                                                    .gap(theme::SPACE_2)
                                                     .child(
                                                         div()
                                                             .rounded(px(4.))
@@ -384,7 +387,12 @@ impl ChampionPage {
                                                     wr_color,
                                                     win as f32,
                                                 ),
-                                                number(format_count(m.games)),
+                                                tabular(div())
+                                                    .text_size(theme::TAB)
+                                                    .font_weight(theme::SEMIBOLD)
+                                                    .text_color(theme::STATS_LABEL)
+                                                    .child(format_count(m.games))
+                                                    .into_any_element(),
                                             ],
                                         )
                                         .cursor_pointer()
@@ -431,9 +439,15 @@ impl ChampionPage {
         let page = cx.weak_entity();
         let ally_roles: Vec<Option<Role>> =
             ROLES.iter().copied().filter(|r| *r != ctx.role).collect();
+        // Neither group offers the role picked in the other one.
+        let own_roles: Vec<Option<Role>> = ROLES
+            .iter()
+            .copied()
+            .filter(|r| *r != Some(ally) || *r == ctx.role)
+            .collect();
         let filters = filter_row()
-            .child(div().w(px(180.)).child(self.search.clone()))
-            .child(self.role_filter(ctx, cx))
+            .child(div().w(px(201.)).child(self.search.clone()))
+            .child(self.role_filter_of(ctx, &own_roles, cx))
             .child(
                 div()
                     .px(theme::SPACE_1)
@@ -480,12 +494,12 @@ impl ChampionPage {
                     }));
                 }
                 let columns = [
-                    TableColumn::fixed("Rank", px(80.)),
+                    TableColumn::fixed("Rank", px(94.)),
                     TableColumn::flex("Champion"),
-                    TableColumn::fixed("Tier", px(70.)),
-                    TableColumn::fixed("Win Rate", px(100.)),
-                    TableColumn::fixed("Win Rate Delta", px(120.)),
-                    TableColumn::fixed("Games", px(90.)),
+                    TableColumn::fixed("Tier", px(84.)),
+                    TableColumn::fixed("Win Rate", px(130.)),
+                    TableColumn::fixed("Win Rate Delta", px(190.)),
+                    TableColumn::fixed("Games", px(128.)),
                 ];
                 let max_games = rows.iter().map(|s| s.games).max().unwrap_or(1).max(1);
                 let max_delta = rows
@@ -509,23 +523,26 @@ impl ChampionPage {
                             ("champion-syn-row", i),
                             &columns,
                             [
-                                number((i + 1).to_string()),
+                                tabular(div())
+                                    .text_size(theme::TAB)
+                                    .font_weight(theme::SEMIBOLD)
+                                    .text_color(theme::STATS_LABEL)
+                                    .child((i + 1).to_string())
+                                    .into_any_element(),
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap(theme::SPACE_2)
-                                    .child(role_icon(ctx.role, px(16.), theme::TEXT_HINT))
-                                    .child(div().opacity(0.4).child(champion_icon(
-                                        ctx.champion_image(ctx.id),
-                                        &ctx.name,
-                                        px(20.),
-                                    )))
+                                    .child(own_portrait(ctx))
+                                    .child(
+                                        role_icon(ctx.role, px(17.), theme::TEXT_HINT).mr(px(11.)),
+                                    )
                                     .child(champion_icon(
                                         ctx.champion_image(s.ally_id),
                                         &name,
                                         px(40.),
                                     ))
-                                    .child(role_icon(ally_role, px(16.), theme::TEXT_SECONDARY))
+                                    .child(role_icon(ally_role, px(18.), theme::TEXT))
                                     .child(
                                         div()
                                             .text_size(theme::BODY)
@@ -672,7 +689,7 @@ impl ChampionPage {
                     .flex()
                     .gap(theme::SPACE_1)
                     .text_size(theme::BODY)
-                    .line_height(px(20.))
+                    .line_height(px(23.))
                     .child(
                         div()
                             .font_weight(theme::BOLD)
@@ -692,9 +709,90 @@ impl ChampionPage {
                     .max_w(px(640.))
                     .text_size(theme::BODY)
                     .text_color(theme::TEXT_SECONDARY)
-                    .child(strip_html(&description)),
+                    .child(ability_text(&description)),
             )
     }
+}
+
+/// The page's champion in a synergy row: small, gray and dimmed, since it
+/// is the same in every row.
+fn own_portrait(ctx: &Ctx) -> Div {
+    div()
+        .size(px(28.))
+        .flex_none()
+        .opacity(0.35)
+        .children(ctx.champion_image(ctx.id).map(|path| {
+            sized_img(path)
+                .size(px(28.))
+                .rounded(px(4.))
+                .grayscale(true)
+        }))
+}
+
+/// Game terms of an ability description that name no color of their own.
+const KEYWORD: gpui::Rgba = theme::hex(0xFFF673);
+
+/// An ability description from Data Dragon. The game terms it marks with
+/// `<font color='#FFF673'>` are bold in that color.
+fn ability_text(description: &str) -> StyledText {
+    let (text, terms) = marked_terms(description);
+    StyledText::new(text).with_highlights(terms.into_iter().map(|(range, color)| {
+        (
+            range,
+            HighlightStyle {
+                color: Some(color.into()),
+                font_weight: Some(theme::BOLD),
+                ..HighlightStyle::default()
+            },
+        )
+    }))
+}
+
+/// A description as plain text, with the byte range and color of every
+/// `<font>` part.
+fn marked_terms(description: &str) -> (String, Vec<(std::ops::Range<usize>, gpui::Rgba)>) {
+    // Control characters stand in for the tags while strip_html removes
+    // the other markup.
+    const OPEN: char = '\u{1}';
+    const CLOSE: char = '\u{2}';
+    let mut colors = Vec::new();
+    let mut marked = String::with_capacity(description.len());
+    let mut rest = description;
+    while let Some(start) = rest.find("<font") {
+        let Some(len) = rest[start..].find('>') else {
+            break;
+        };
+        let tag = &rest[start..start + len];
+        colors.push(
+            tag.split_once('#')
+                .and_then(|(_, hex)| u32::from_str_radix(hex.get(..6)?, 16).ok())
+                .map_or(KEYWORD, theme::hex),
+        );
+        marked.push_str(&rest[..start]);
+        marked.push(OPEN);
+        rest = &rest[start + len + 1..];
+    }
+    marked.push_str(rest);
+    let plain = strip_html(&marked.replace("</font>", &CLOSE.to_string()));
+
+    let mut colors = colors.into_iter();
+    let mut text = String::with_capacity(plain.len());
+    let mut open = None;
+    let mut terms = Vec::new();
+    for c in plain.chars() {
+        match c {
+            OPEN => open = colors.next().map(|color| (text.len(), color)),
+            CLOSE => {
+                if let Some((start, color)) = open.take()
+                    && start < text.len()
+                {
+                    terms.push((start..text.len(), color));
+                }
+            }
+            c => text.push(c),
+        }
+    }
+    (text, terms)
 }
 
 /// "Grandmaster" from "GRANDMASTER".
@@ -816,7 +914,7 @@ fn pro_summary(ctx: &Ctx, matches: &[ProMatch]) -> Div {
         ))
 }
 
-/// One pro game, 80px: result bar, time, player, role, champion vs
+/// One pro game, 76px: result bar, time, player, role, champion vs
 /// opponent, KDA, runes, spells and items, at the reference's x offsets.
 fn pro_match_row(ctx: &Ctx, i: usize, m: &ProMatch) -> AnyElement {
     let bar = if m.win {
@@ -835,19 +933,19 @@ fn pro_match_row(ctx: &Ctx, i: usize, m: &ProMatch) -> AnyElement {
         _ => ctx.role,
     };
     let mut items = m.items.clone();
-    items.resize(7, 0);
+    items.resize(6, 0);
     div()
         .id(("champion-pro-match", i))
         .flex()
         .items_center()
-        .h(px(80.))
+        .h(px(76.))
         .pr(theme::SPACE_4)
         .bg(gpui::linear_gradient(
             90.,
             gpui::linear_color_stop(theme::mix(theme::SURFACE, bar, 0.08), 0.),
-            gpui::linear_color_stop(theme::mix(theme::SURFACE, bar, 0.04), 1.),
+            gpui::linear_color_stop(theme::SURFACE, 1.),
         ))
-        .rounded(theme::RADIUS_SMALL)
+        .rounded(px(16.))
         .overflow_hidden()
         .child(
             div()
@@ -884,14 +982,14 @@ fn pro_match_row(ctx: &Ctx, i: usize, m: &ProMatch) -> AnyElement {
             None,
             &m.player,
             &m.region,
-            px(48.),
+            px(52.),
             theme::WIN,
         ))
         .child(
             div()
                 .flex_none()
                 .w(px(130.))
-                .ml(px(20.))
+                .ml(px(16.))
                 .flex()
                 .flex_col()
                 .child(
@@ -968,12 +1066,31 @@ fn pro_match_row(ctx: &Ctx, i: usize, m: &ProMatch) -> AnyElement {
         )
         .child(div().flex_1())
         .child(
-            div().flex().flex_none().gap(px(2.)).children(
+            div().flex().flex_none().gap(px(4.)).children(
                 items
                     .iter()
-                    .take(7)
-                    .map(|&id| item_icon(ctx.state.item_image(id).filter(|_| id > 0), px(28.))),
+                    .map(|&id| item_icon(ctx.state.item_image(id).filter(|_| id > 0), px(32.))),
             ),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marked_terms_keep_their_color() {
+        let (text, terms) = marked_terms(
+            "She throws a <font color='#FFF673'>Dagger</font> at a foe.<br>It deals \
+             <magicDamage>magic damage</magicDamage> and leaves <font>Venom</font>.",
+        );
+        assert_eq!(
+            text,
+            "She throws a Dagger at a foe.\nIt deals magic damage and leaves Venom."
+        );
+        let found: Vec<_> = terms.iter().map(|(r, c)| (&text[r.clone()], *c)).collect();
+        assert_eq!(found, vec![("Dagger", KEYWORD), ("Venom", KEYWORD)]);
+        assert_eq!(marked_terms("a < b").1, vec![]);
+    }
 }

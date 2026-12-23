@@ -83,6 +83,8 @@ pub const ACCENT: Rgba = hex(0xD5A038);
 /// Online dot (League client connected), switched-on toggle knobs and
 /// "Enabled" text.
 pub const ONLINE: Rgba = hex(0x00E600);
+/// Track of a pill group in the settings.
+pub const PILL_TRACK: Rgba = hex(0x20232A);
 /// Track of a switched-on toggle.
 pub const TOGGLE_ON: Rgba = hex(0x0F5016);
 /// Track of a switched-off toggle.
@@ -149,9 +151,23 @@ pub const CLASSIC_FRAME: Rgba = hex(0xC98A35);
 /// League Classic body text.
 pub const CLASSIC_INK: Rgba = hex(0x3A2A15);
 /// League Classic section titles.
-pub const CLASSIC_TITLE: Rgba = hex(0x8A3B12);
+pub const CLASSIC_TITLE: Rgba = hex(0x660000);
 /// League Classic skill table header and taken cells.
-pub const CLASSIC_NAVY: Rgba = hex(0x0F1B2B);
+pub const CLASSIC_NAVY: Rgba = hex(0x071D2B);
+/// Lines around the tabs and boxes on the parchment.
+pub const CLASSIC_LINE: Rgba = hex(0xC9A23C);
+/// Open build tab on the parchment.
+pub const CLASSIC_TAB: Rgba = hex(0xE8DEC1);
+/// Shade at the top edge of the open build tab.
+pub const CLASSIC_TAB_SHADE: Rgba = hex(0xB1A993);
+/// Top of a closed build tab.
+pub const CLASSIC_TAB_LIGHT: Rgba = hex(0xEDE8DD);
+/// Bottom of a closed build tab.
+pub const CLASSIC_TAB_DARK: Rgba = hex(0xDAC691);
+/// Lines of the League Classic skill table.
+pub const CLASSIC_TABLE_LINE: Rgba = hex(0x80652F);
+/// Header text of the League Classic skill table.
+pub const CLASSIC_HEADER: Rgba = hex(0xD9C58F);
 /// League Classic Offense mastery tree.
 pub const MASTERY_OFFENSE: Rgba = hex(0x8E1E16);
 /// League Classic Defense mastery tree.
@@ -212,6 +228,10 @@ pub const STAT_ORANGE: Rgba = hex(0xFF8A00);
 pub const STAT_HEALTH: Rgba = hex(0x209A5E);
 /// Magic resist glyph in the match details hero.
 pub const STAT_MR: Rgba = hex(0x5CDCF5);
+/// Title of the one-trick rows in a build list.
+pub const OTP_TITLE: Rgba = hex(0xF8B85C);
+/// Right end of the pick rate bar behind an item name.
+pub const ITEM_BAR: Rgba = hex(0x22242B);
 /// Gold match badges (MVP, Penta); also the armor glyph.
 pub const BADGE_GOLD: Rgba = hex(0xF5CA7A);
 /// Silver match badges (2nd, Triple and Quadra Kill).
@@ -387,6 +407,9 @@ pub const fn rune_tree_color(style_id: i64) -> Rgba {
     }
 }
 
+/// Ring of the chosen stat shards.
+pub const SHARD_RING: Rgba = hex(0xF4C874);
+
 /// Q ability.
 pub const KEY_Q: Rgba = hex(0xFF5F00);
 /// W ability.
@@ -404,20 +427,48 @@ pub const KEY_R: Rgba = hex(0xFCD600);
 pub const CLASSIC_GOLD: Rgba = hex(0x865817);
 /// Augment and headliner card fill.
 pub const AUGMENT_CARD: Rgba = hex(0x181A20);
-/// Health and healing in game text.
-pub const MARKUP_HEALTH: Rgba = hex(0x44DD8F);
+/// Price of a League Classic item.
+pub const CLASSIC_PRICE: Rgba = hex(0xFDC560);
+/// Ability power in game text.
+pub const MARKUP_AP: Rgba = hex(0x7168FA);
+/// Magic damage in game text.
+pub const MARKUP_MAGIC_DAMAGE: Rgba = hex(0x0EC8E4);
+/// Attack damage and physical damage in game text.
+pub const MARKUP_AD: Rgba = hex(0xF06021);
+/// Health in game text.
+pub const MARKUP_HEALTH: Rgba = hex(0x1D985A);
+/// Healing in game text.
+pub const MARKUP_HEALING: Rgba = hex(0x57DE8B);
+/// Lifesteal and omnivamp in game text.
+pub const MARKUP_LIFESTEAL: Rgba = hex(0xC33754);
 /// Shields in game text.
-pub const MARKUP_SHIELD: Rgba = hex(0x198FC8);
-/// Keywords, quests and rewards in game text.
-pub const MARKUP_KEYWORD: Rgba = hex(0xDDB83C);
-/// Attack speed and armor in game text.
-pub const MARKUP_ATTACK_SPEED: Rgba = hex(0xFFBD40);
-/// Magic resist and movement speed in game text.
+pub const MARKUP_SHIELD: Rgba = hex(0x3EB1C7);
+/// Keywords and warnings in game text.
+pub const MARKUP_KEYWORD: Rgba = hex(0xD9DC6B);
+/// Crowd control in game text.
+pub const MARKUP_STATUS: Rgba = hex(0x9D6FB5);
+/// Quests and rewards in game text.
+pub const MARKUP_QUEST: Rgba = hex(0xEEC105);
+/// Attack speed in game text.
+pub const MARKUP_ATTACK_SPEED: Rgba = hex(0xF8E184);
+/// Armor in game text.
+pub const MARKUP_ARMOR: Rgba = hex(0xFFBD40);
+/// Magic resist in game text.
 pub const MARKUP_MR: Rgba = hex(0x26B3C4);
+/// Movement speed in game text.
+pub const MARKUP_SPEED: Rgba = hex(0x9D9E81);
+/// Ability haste in game text.
+pub const MARKUP_HASTE: Rgba = hex(0xADFFD6);
 /// Critical strikes in game text.
-pub const MARKUP_CRIT: Rgba = hex(0xF8A150);
+pub const MARKUP_CRIT: Rgba = hex(0xFAD1AB);
+/// Stat names in the stat list of an item.
+pub const MARKUP_STATS: Rgba = hex(0x92FC92);
+/// "REMOVED" label of an augment.
+pub const REMOVED: Rgba = hex(0xFF0000);
+/// Left end of the selected section button of the augment update page.
+pub const SECTION_BUTTON: Rgba = hex(0x43464E);
 /// Prismatic augment section title.
-pub const AUGMENT_PRISMATIC: Rgba = hex(0xE5B4FF);
+pub const AUGMENT_PRISMATIC: Rgba = hex(0xE0C5F6);
 /// Gold augment section title.
 pub const AUGMENT_GOLD: Rgba = hex(0xF4C874);
 /// Silver augment section title.
@@ -517,8 +568,6 @@ pub const CONTROL_HEIGHT_SMALL: Pixels = px(32.);
 pub const TABLE_HEADER_HEIGHT: Pixels = px(34.);
 /// Height of a table body row.
 pub const TABLE_ROW_HEIGHT: Pixels = px(59.);
-/// Height of a list row inside a card (queues, champion performance).
-pub const LIST_ROW_HEIGHT: Pixels = px(50.);
 /// Height of the stat strip card.
 pub const STAT_STRIP_HEIGHT: Pixels = px(82.);
 
@@ -574,6 +623,7 @@ mod tests {
             "key_e" => KEY_E,
             "key_r" => KEY_R,
             "online" => ONLINE,
+            "pill_track" => PILL_TRACK,
             "toggle_on" => TOGGLE_ON,
             "toggle_off" => TOGGLE_OFF,
             "toggle_knob_off" => TOGGLE_KNOB_OFF,

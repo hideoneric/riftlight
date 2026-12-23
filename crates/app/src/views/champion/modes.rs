@@ -21,12 +21,12 @@ use rl_engine::{ChampionPart, PartKey};
 use super::build::skills;
 use super::{ChampionPage, Ctx, block_skeleton, strip_skeleton, tier_cell};
 use crate::components::{
-    ButtonStyle, button, card, empty_state, item_icon, stat_cell, stat_strip, stat_value, tabular,
-    tooltip,
+    ButtonStyle, button, card, champion_icon, empty_state, item_icon, role_icon, stat_cell,
+    stat_strip, stat_value, tabular, tooltip,
 };
 use crate::format::{format_count, format_percent};
 use crate::theme;
-use crate::views::build_widget::{self, ability_key, key_color, rich_tooltip, strip_html};
+use crate::views::build_widget::{self, key_color, rich_tooltip, strip_html};
 
 /// Augments shown per rarity before "Show All Augments".
 const AUGMENTS_SHOWN: usize = 6;
@@ -281,33 +281,69 @@ impl ChampionPage {
                 }
                 let index = self.ui.classic_build.min(builds.len() - 1);
                 let build = &builds[index];
-                let tabs =
-                    div()
-                        .flex()
-                        .gap(theme::SPACE_2)
-                        .children(builds.iter().enumerate().map(|(i, b)| {
-                            let active = i == index;
-                            div()
-                                .id(("champion-classic-build", i))
-                                .flex()
-                                .items_center()
-                                .h(px(36.))
-                                .px(px(14.))
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(theme::CLASSIC_FRAME)
-                                .bg(if active {
-                                    theme::mix(theme::CLASSIC_PARCHMENT, theme::CLASSIC_FRAME, 0.35)
-                                } else {
-                                    theme::CLASSIC_PARCHMENT
-                                })
-                                .text_size(theme::TAB)
-                                .font_weight(theme::SEMIBOLD)
-                                .text_color(theme::CLASSIC_INK)
-                                .cursor_pointer()
-                                .on_click(Self::on(cx, move |ui| ui.classic_build = i))
-                                .child(classic_build_name(b))
-                        }));
+                let tabs = div()
+                    .flex()
+                    .gap(theme::SPACE_2)
+                    .children(builds.iter().enumerate().map(|(i, b)| {
+                        let active = i == index;
+                        let fill = |top, bottom, at| {
+                            linear_gradient(
+                                180.,
+                                linear_color_stop(top, 0.),
+                                linear_color_stop(bottom, at),
+                            )
+                        };
+                        let role = b.role.map(rl_engine::builds::stats_role);
+                        div()
+                            .id(("champion-classic-build", i))
+                            .flex()
+                            .items_center()
+                            .gap(theme::SPACE_2)
+                            .h(px(34.))
+                            .px(px(18.))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_color(theme::CLASSIC_LINE)
+                            // The open build looks pressed into the paper,
+                            // the others stand out of it.
+                            .bg(if active {
+                                fill(theme::CLASSIC_TAB_SHADE, theme::CLASSIC_TAB, 0.2)
+                            } else {
+                                fill(theme::CLASSIC_TAB_LIGHT, theme::CLASSIC_TAB_DARK, 1.)
+                            })
+                            .text_size(theme::TAB)
+                            .font_weight(theme::MEDIUM)
+                            .text_color(theme::SHADE10)
+                            .cursor_pointer()
+                            .on_click(Self::on(cx, move |ui| ui.classic_build = i))
+                            .when(role.is_some(), |d| {
+                                d.child(role_icon(role, px(18.), theme::SHADE10))
+                            })
+                            .child(classic_build_name(b))
+                    }))
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(theme::SPACE_2)
+                            .h(px(34.))
+                            .pl(theme::SPACE_2)
+                            .pr(px(5.))
+                            .rounded(px(2.))
+                            .border_1()
+                            .border_color(theme::alpha(theme::CLASSIC_LINE, 0.5))
+                            .bg(theme::alpha(theme::CLASSIC_TAB_LIGHT, 0.4))
+                            .text_size(theme::SECTION)
+                            .font_weight(theme::MEDIUM)
+                            .text_color(theme::CLASSIC_TITLE)
+                            .child(format!("{} Classic Builds", ctx.name))
+                            .child(champion_icon(
+                                ctx.champion_image(ctx.id),
+                                &ctx.name,
+                                px(24.),
+                            )),
+                    );
                 div()
                     .p(px(14.))
                     .rounded(theme::RADIUS_SMALL)
@@ -316,7 +352,7 @@ impl ChampionPage {
                     .border_color(theme::CLASSIC_FRAME)
                     .flex()
                     .flex_col()
-                    .gap(theme::SPACE_3)
+                    .gap(px(4.))
                     .text_color(theme::CLASSIC_INK)
                     .child(tabs)
                     .child(classic_title(format!("{} Classic Items", ctx.name)))
@@ -522,8 +558,10 @@ fn heading(text: String) -> Div {
 
 fn classic_title(text: String) -> Div {
     div()
+        .mt(theme::SPACE_2)
         .text_size(theme::HEADING)
-        .font_weight(theme::BOLD)
+        .line_height(px(20.))
+        .font_weight(theme::MEDIUM)
         .text_color(theme::CLASSIC_TITLE)
         .child(text)
 }
@@ -547,19 +585,22 @@ fn classic_box(label: &'static str, icons: Vec<AnyElement>) -> Div {
         .flex()
         .flex_col()
         .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(4.))
+        .px(px(8.))
+        .pt(px(6.))
+        .pb(px(8.))
+        .rounded(px(2.))
         .border_1()
-        .border_color(theme::alpha(theme::CLASSIC_FRAME, 0.6))
+        .border_color(theme::alpha(theme::CLASSIC_LINE, 0.6))
         .bg(theme::mix(theme::CLASSIC_PARCHMENT, hex_white(), 0.3))
         .child(
             div()
                 .text_size(theme::TAB)
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::CLASSIC_INK)
+                .line_height(px(20.))
+                .font_weight(theme::MEDIUM)
+                .text_color(theme::CLASSIC_TITLE)
                 .child(label),
         )
-        .child(div().flex().gap(px(3.)).children(icons))
+        .child(div().flex().gap(px(4.)).children(icons))
 }
 
 fn hex_white() -> Rgba {
@@ -569,7 +610,7 @@ fn hex_white() -> Rgba {
 fn classic_items(ctx: &Ctx, build: &ClassicBuild) -> Div {
     let items = |ids: &[i64]| -> Vec<AnyElement> {
         ids.iter()
-            .map(|&id| item_icon(ctx.state.item_image(id), px(34.)))
+            .map(|&id| item_icon(ctx.state.item_image(id), px(40.)))
             .collect()
     };
     div()
@@ -587,7 +628,7 @@ fn classic_items(ctx: &Ctx, build: &ClassicBuild) -> Div {
             build
                 .spells
                 .iter()
-                .map(|&s| item_icon(ctx.state.spell_image(s), px(34.)))
+                .map(|&s| item_icon(ctx.state.spell_image(s), px(40.)))
                 .collect(),
         ))
 }
@@ -788,17 +829,15 @@ fn classic_skill_table(ctx: &Ctx, order: &[u8]) -> Div {
     let cell = |content: Option<(String, Rgba)>, header: bool| {
         div()
             .flex_1()
-            .h(if header { px(22.) } else { px(44.) })
+            .h(if header { px(28.) } else { px(44.) })
             .flex()
             .items_center()
             .justify_center()
             .border_1()
-            .border_color(theme::alpha(theme::CLASSIC_FRAME, 0.4))
+            .border_color(theme::alpha(theme::CLASSIC_TABLE_LINE, 0.6))
             .text_size(if header { theme::CAPTION } else { theme::BODY })
             .font_weight(theme::BOLD)
-            .when(header, |d| {
-                d.bg(theme::CLASSIC_NAVY).text_color(theme::TEXT)
-            })
+            .when(header, |d| d.bg(theme::CLASSIC_NAVY))
             .when_some(content, |d, (text, color)| {
                 d.when(!header, |d| d.bg(theme::CLASSIC_NAVY))
                     .text_color(color)
@@ -811,16 +850,19 @@ fn classic_skill_table(ctx: &Ctx, order: &[u8]) -> Div {
         .child(
             div()
                 .w(label_w)
-                .h(px(22.))
+                .h(px(28.))
                 .flex()
                 .items_center()
                 .justify_center()
+                .border_1()
+                .border_color(theme::alpha(theme::CLASSIC_TABLE_LINE, 0.6))
                 .bg(theme::CLASSIC_NAVY)
                 .text_size(theme::CAPTION)
-                .text_color(theme::TEXT)
+                .font_weight(theme::BOLD)
+                .text_color(theme::CLASSIC_HEADER)
                 .child("LEVEL"),
         )
-        .children((1..=18).map(|l| cell(Some((l.to_string(), theme::TEXT)), true)));
+        .children((1..=18).map(|l| cell(Some((l.to_string(), theme::CLASSIC_HEADER)), true)));
     let rows = [Skill::Q, Skill::W, Skill::E, Skill::R]
         .into_iter()
         .enumerate()
@@ -845,11 +887,10 @@ fn classic_skill_table(ctx: &Ctx, order: &[u8]) -> Div {
                         .gap(px(6.))
                         .px(px(4.))
                         .border_1()
-                        .border_color(theme::alpha(theme::CLASSIC_FRAME, 0.4))
-                        .child(ability_key(
-                            skill,
+                        .border_color(theme::alpha(theme::CLASSIC_TABLE_LINE, 0.6))
+                        .child(item_icon(
                             icons.as_ref().and_then(|i| i[i_index(skill)].clone()),
-                            px(30.),
+                            px(32.),
                         ))
                         .child(
                             div()

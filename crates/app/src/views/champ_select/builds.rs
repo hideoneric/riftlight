@@ -569,7 +569,7 @@ fn variant_list(
                 .flex()
                 .items_center()
                 .justify_center()
-                .h(px(28.))
+                .h(px(32.))
                 .rounded(px(4.))
                 .cursor_pointer()
                 .text_size(theme::TAB)
@@ -655,13 +655,13 @@ fn variant_list(
             versus,
             name,
             &r.sourced.build,
+            r.sourced.options.as_ref().and_then(|o| o.win_rate_change),
             view.mode != SelectMode::AramMayhem,
             is_selected,
             state,
         )
         .flex_none()
         .h(row_height)
-        .px(theme::SPACE_4)
         .tooltip(tooltip(format!(
             "{}{hint}\nClick to show and import this build.",
             r.sourced.label

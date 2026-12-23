@@ -10,8 +10,8 @@
 //! the tab's mode.
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, IntoElement, Render, Subscription, Window, div,
-    linear_color_stop, linear_gradient, prelude::*, px,
+    AnyElement, App, BoxShadow, Context, Div, Entity, IntoElement, Render, Subscription, Window,
+    div, linear_color_stop, linear_gradient, point, prelude::*, px,
 };
 use rl_engine::blitz::{MetaQuery, MetaRows, MetaStats, MetaTable};
 use rl_engine::stats::{Role, TierGrade};
@@ -47,12 +47,14 @@ const GRADES: [TierGrade; 5] = [
 
 /// Width of a tier block's badge column.
 const BADGE_COLUMN: f32 = 127.;
+/// Corner radius of the two parts of a tier block.
+const BLOCK_RADIUS: gpui::Pixels = px(16.);
 /// Width of a champion tile; with the 6px gap the pitch is 151px.
 const TILE_WIDTH: f32 = 145.;
 /// Width of a trio tile.
 const TRIO_WIDTH: f32 = 175.;
 /// Longest name a tile shows before "...".
-const NAME_CHARS: usize = 10;
+const NAME_CHARS: usize = 8;
 
 /// The tier list page.
 pub struct TierListPage {
@@ -420,15 +422,30 @@ fn tier_block(grade: TierGrade, cells: Vec<AnyElement>) -> Div {
                 .w(px(BADGE_COLUMN))
                 .flex_none()
                 .flex()
+                .relative()
+                .overflow_hidden()
                 .justify_center()
                 .pt(px(33.))
-                .rounded(theme::RADIUS_CARD)
+                .rounded(BLOCK_RADIUS)
                 .bg(linear_gradient(
                     180.,
                     linear_color_stop(colors.top, 0.),
                     linear_color_stop(colors.bottom, 1.),
                 ))
-                .child(tier_shield(grade, 36.5)),
+                .child(light_spot())
+                .child(
+                    div()
+                        .relative()
+                        .h(px(48.))
+                        .rounded(px(12.))
+                        .shadow(vec![BoxShadow {
+                            color: theme::alpha(theme::SHADE10, 0.5).into(),
+                            offset: point(px(0.), px(4.)),
+                            blur_radius: px(16.),
+                            spread_radius: px(4.),
+                        }])
+                        .child(tier_shield(grade, 36.5)),
+                ),
         )
         .child(
             div()
@@ -441,12 +458,29 @@ fn tier_block(grade: TierGrade, cells: Vec<AnyElement>) -> Div {
                 .gap_y(px(20.))
                 .pl(px(16.))
                 .py(px(17.))
-                .rounded(theme::RADIUS_CARD)
+                .rounded(BLOCK_RADIUS)
                 .bg(colors.card)
                 .border_1()
                 .border_color(colors.border)
                 .children(cells),
         )
+}
+
+/// The soft light behind the shield of a tier block. gpui has no radial
+/// gradient, so it is the blurred shadow of an empty box.
+fn light_spot() -> Div {
+    div()
+        .absolute()
+        .top(px(18.))
+        .left(px((BADGE_COLUMN - 40.) / 2.))
+        .size(px(40.))
+        .rounded(px(20.))
+        .shadow(vec![BoxShadow {
+            color: theme::alpha(theme::SHADE0, 0.12).into(),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(40.),
+            spread_radius: px(10.),
+        }])
 }
 
 /// A 48px portrait in a 2px tier-colored frame.
@@ -499,6 +533,7 @@ fn champion_tile(tile: &Tile, state: &AppState) -> AnyElement {
                 .child(
                     div()
                         .text_size(theme::BODY)
+                        .line_height(px(19.))
                         .font_weight(theme::SEMIBOLD)
                         .text_color(theme::TEXT)
                         .whitespace_nowrap()
@@ -508,6 +543,7 @@ fn champion_tile(tile: &Tile, state: &AppState) -> AnyElement {
                     d.child(
                         crate::components::tabular(div())
                             .text_size(theme::META)
+                            .line_height(px(16.))
                             .font_weight(theme::SEMIBOLD)
                             .text_color(if tile.tinted {
                                 theme::win_rate_color(rate)
@@ -521,33 +557,45 @@ fn champion_tile(tile: &Tile, state: &AppState) -> AnyElement {
         .into_any_element()
 }
 
-/// Three overlapping portraits (the middle one larger), the names stacked
-/// and the first place rate.
+/// Three overlapping portraits (the middle one larger, in a dark ring that
+/// cuts into the others), the names stacked and the first place rate.
 fn trio_tile(tile: &Tile, state: &AppState) -> AnyElement {
-    let side = |i: usize| framed_portrait(tile.ids[i], &tile.names[i], tile.grade, 32., state);
+    let side = |i: usize| framed_portrait(tile.ids[i], &tile.names[i], tile.grade, 40., state);
     let portraits = div()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(side(1).mr(px(-4.)))
-        .child(framed_portrait(
-            tile.ids[0],
-            &tile.names[0],
-            tile.grade,
-            46.,
-            state,
-        ))
-        .when(tile.ids.len() > 2, |d| d.child(side(2).ml(px(-4.))));
+        .relative()
+        .flex_none()
+        .w(px(110.))
+        .h(px(48.))
+        .child(side(1).absolute().left_0().top(px(4.)))
+        .when(tile.ids.len() > 2, |d| {
+            d.child(side(2).absolute().right_0().top(px(4.)))
+        })
+        .child(
+            div()
+                .absolute()
+                .top(px(-4.))
+                .left(px(27.))
+                .p(px(4.))
+                .rounded(px(11.))
+                .bg(theme::SHADE9)
+                .child(framed_portrait(
+                    tile.ids[0],
+                    &tile.names[0],
+                    tile.grade,
+                    48.,
+                    state,
+                )),
+        );
     div()
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(4.))
         .w(px(TRIO_WIDTH))
         .py(px(2.))
         .child(portraits)
         .child(
             div()
+                .mt(px(5.))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -561,6 +609,7 @@ fn trio_tile(tile: &Tile, state: &AppState) -> AnyElement {
             d.child(
                 div()
                     .text_size(theme::BODY)
+                    .line_height(px(19.))
                     .font_weight(theme::SEMIBOLD)
                     .text_color(theme::STATS_LABEL)
                     .child(format!("{} WR", format_percent(rate))),
@@ -584,7 +633,7 @@ fn blocks_skeleton(trios: bool) -> Div {
                         .w(px(BADGE_COLUMN))
                         .h(px(if trios { 128. } else { 204. }))
                         .flex_none()
-                        .rounded(theme::RADIUS_CARD)
+                        .rounded(BLOCK_RADIUS)
                         .bg(theme::RAISED),
                 )
                 .child(
@@ -596,7 +645,7 @@ fn blocks_skeleton(trios: bool) -> Div {
                         .gap_y(px(20.))
                         .pl(px(16.))
                         .py(px(17.))
-                        .rounded(theme::RADIUS_CARD)
+                        .rounded(BLOCK_RADIUS)
                         .bg(theme::SURFACE)
                         .border_1()
                         .border_color(theme::BORDER)

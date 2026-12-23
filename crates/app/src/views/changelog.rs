@@ -4,7 +4,8 @@
 //! [`RELEASES`], newest first.
 
 use gpui::{
-    Context, Entity, IntoElement, Render, SharedString, Subscription, Window, div, prelude::*, px,
+    Bounds, Context, Entity, IntoElement, Render, ScrollHandle, SharedString, Subscription, Window,
+    canvas, div, fill, point, prelude::*, px, size,
 };
 
 use crate::assets::icons;
@@ -381,6 +382,8 @@ const RELEASES: &[Release] = &[
 pub struct ChangelogDialog {
     state: Entity<AppState>,
     selected: usize,
+    /// Scroll position of the version list, for its scrollbar.
+    list_scroll: ScrollHandle,
     _observe: Subscription,
 }
 
@@ -391,6 +394,7 @@ impl ChangelogDialog {
         ChangelogDialog {
             state,
             selected: 0,
+            list_scroll: ScrollHandle::new(),
             _observe,
         }
     }
@@ -408,7 +412,7 @@ impl Render for ChangelogDialog {
                 .flex_col()
                 .gap(px(3.))
                 .px(px(16.))
-                .py(px(13.))
+                .py(px(14.))
                 .rounded(px(6.))
                 .cursor_pointer()
                 .when(selected, |d| d.bg(theme::SHADE6))
@@ -426,12 +430,8 @@ impl Render for ChangelogDialog {
                             div()
                                 .text_size(px(17.))
                                 .line_height(px(22.))
-                                .font_weight(if selected {
-                                    theme::SEMIBOLD
-                                } else {
-                                    theme::MEDIUM
-                                })
-                                .text_color(if selected { theme::TEXT } else { theme::SHADE1 })
+                                .font_weight(theme::SEMIBOLD)
+                                .text_color(if selected { theme::TEXT } else { theme::SHADE2 })
                                 .child(release.version),
                         )
                         .when(i == 0, |d| {
@@ -512,7 +512,8 @@ impl Render for ChangelogDialog {
                             div()
                                 .text_size(theme::SECTION)
                                 .line_height(px(23.))
-                                .text_color(theme::SHADE1)
+                                .font_weight(theme::MEDIUM)
+                                .text_color(theme::SHADE2)
                                 .child(note.body),
                         )
                         .children(note.bullets.iter().map(|bullet| {
@@ -522,7 +523,8 @@ impl Render for ChangelogDialog {
                                 .pl(px(6.))
                                 .text_size(theme::SECTION)
                                 .line_height(px(23.))
-                                .text_color(theme::SHADE1)
+                                .font_weight(theme::MEDIUM)
+                                .text_color(theme::SHADE2)
                                 .child("\u{2022}")
                                 .child(div().flex_1().child(*bullet))
                         }))
@@ -536,7 +538,7 @@ impl Render for ChangelogDialog {
             .flex()
             .flex_col()
             .rounded(px(12.))
-            .bg(theme::SHADE8)
+            .bg(theme::SHADE9)
             .border_1()
             .border_color(theme::SHADE6)
             .child(dialog_header("Riftlight Changelog", &self.state))
@@ -552,12 +554,13 @@ impl Render for ChangelogDialog {
                             .w(px(182.))
                             .flex_none()
                             .h_full()
-                            .border_r_2()
-                            .border_color(theme::SHADE5)
+                            .relative()
                             .child(
                                 scroll_container("changelog-list")
-                                    .child(div().flex().flex_col().gap(px(2.)).children(list)),
-                            ),
+                                    .track_scroll(&self.list_scroll)
+                                    .child(div().flex().flex_col().children(list)),
+                            )
+                            .child(scroll_thumb(self.list_scroll.clone())),
                     )
                     .child(
                         div().flex_1().min_w_0().h_full().child(
@@ -576,6 +579,34 @@ impl Render for ChangelogDialog {
                     ),
             )
     }
+}
+
+/// The position mark of the version list: a 7px bar on its right edge, as
+/// long as the part of the list in view. It draws nothing while the whole
+/// list fits.
+fn scroll_thumb(scroll: ScrollHandle) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let hidden = scroll.max_offset().height;
+            if hidden <= px(0.) {
+                return;
+            }
+            let height = bounds.size.height;
+            let shown = height / (height + hidden);
+            let top = -scroll.offset().y / (height + hidden);
+            let thumb = Bounds::new(
+                point(bounds.left(), bounds.top() + height * top),
+                size(bounds.size.width, height * shown),
+            );
+            window.paint_quad(fill(thumb, theme::MENU_HOVER));
+        },
+    )
+    .absolute()
+    .top_0()
+    .bottom_0()
+    .right(px(-4.))
+    .w(px(7.))
 }
 
 /// Days since 1970-01-01 now, in UTC.

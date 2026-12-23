@@ -2,8 +2,10 @@
 //! card, plus the damage breakdown, item performance, item builder, key
 //! insights and similar champions blocks.
 
-use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*, px, relative};
-use rl_engine::blitz::{BuildFilter, PageBuild, PageStats, ProMatch, Queue};
+use gpui::{
+    AnyElement, Context, Div, IntoElement, Pixels, SharedString, div, prelude::*, px, relative,
+};
+use rl_engine::blitz::{BuildFilter, BuildTier, PageBuild, PageStats, ProMatch, Queue};
 use rl_engine::champion_page::item_builder_choices;
 use rl_engine::ddragon::ImageKind;
 use rl_engine::stats::{Build, RunePage};
@@ -16,7 +18,7 @@ use super::{
 use crate::assets::icons;
 use crate::components::{
     TableColumn, card, champion_icon, dashed_bar, empty_state, icon, item_icon, rank_emblem,
-    rune_icon, skeleton, table_header, table_row, tabular, toggle, truncate_chars,
+    skeleton, small_toggle, table_header, table_row, tabular, truncate_chars,
 };
 use crate::format::{format_count, format_percent};
 use crate::state::PartState;
@@ -30,6 +32,8 @@ const SORTS: [&str; 3] = ["Best", "Win Rate", "Common"];
 const MIN_PICK_RATE: f64 = 0.01;
 /// Pro builds listed in the build card.
 const PRO_ROWS: usize = 5;
+/// Height of a one-trick or pro row of the build list.
+const PLAYER_ROW_HEIGHT: Pixels = px(52.);
 
 /// A build ready for the card: the build, its late items and extras.
 struct ShownBuild {
@@ -219,7 +223,10 @@ impl ChampionPage {
                     ),
                     None => format!("Blitz.gg has no builds for {} in this mode yet.", ctx.name),
                 };
-                return card().child(empty_state(text));
+                // The other build pool may have builds.
+                return card().child(empty_state(text)).when(ranked, |d| {
+                    d.child(div().flex().justify_center().child(crown_button(ctx, cx)))
+                });
             }
             let shown = match self.ui.shown {
                 Shown::Otp(i) if i < otp.len() => self.page_build(ctx, &otp[i], no_runes, cx),
@@ -235,7 +242,7 @@ impl ChampionPage {
                     },
                 },
             };
-            let list = self.build_list(ctx, variants, &otp, &pros, cx);
+            let list = self.build_list(ctx, variants, &otp, &pros, no_runes, cx);
             let patch = variants.first().map(|b| b.build.patch.clone());
             card()
                 .relative()
@@ -301,13 +308,15 @@ impl ChampionPage {
     }
 
     /// The build list column: sort pills, variants, one-trick builds and
-    /// pro builds.
+    /// pro builds. `no_runes` leaves the keystones out (ARAM Mayhem).
+    #[allow(clippy::too_many_arguments)]
     fn build_list(
         &self,
         ctx: &Ctx,
         variants: &[PageBuild],
         otp: &[PageBuild],
         pros: &[ProMatch],
+        no_runes: bool,
         cx: &Context<Self>,
     ) -> Div {
         let mut order: Vec<usize> = (0..variants.len()).collect();
@@ -324,6 +333,7 @@ impl ChampionPage {
         let shown = self.ui.shown;
         let ranked = variants
             .first()
+            .or(otp.first())
             .is_some_and(|b| b.build.queue == Queue::RankedSolo);
         let group = if ranked {
             format!("{} Builds", ctx.build_pool().0)
@@ -340,9 +350,12 @@ impl ChampionPage {
             .rounded(theme::RADIUS_CARD)
             .child(
                 div()
+                    .flex()
+                    .gap(px(4.))
                     .px(theme::SPACE_2)
                     .pb(theme::SPACE_1)
-                    .child(sort_pills(self.ui.sort, cx)),
+                    .child(sort_pills(self.ui.sort, cx))
+                    .when(ranked, |d| d.child(crown_button(ctx, cx))),
             );
         if !variants.is_empty() {
             list = list.child(group_label(
@@ -366,7 +379,8 @@ impl ChampionPage {
                     None,
                     name,
                     &sourced.build,
-                    true,
+                    variants[i].options.win_rate_change,
+                    !no_runes,
                     shown == Shown::Variant(i),
                     ctx.state,
                 )
@@ -380,10 +394,10 @@ impl ChampionPage {
             list = list.child(group_label(
                 Some(icon(icons::CROWN, px(18.), theme::BADGE_GOLD).into_any_element()),
                 format!("{} OTP Builds", ctx.name),
-                theme::ACCENT,
+                theme::OTP_TITLE,
             ));
             for (i, b) in otp.iter().enumerate() {
-                list = list.child(self.otp_row(ctx, i, b, shown == Shown::Otp(i), cx));
+                list = list.child(self.otp_row(ctx, i, b, shown == Shown::Otp(i), !no_runes, cx));
             }
         }
         if !pros.is_empty() {
@@ -393,20 +407,21 @@ impl ChampionPage {
                 theme::STATS_LABEL,
             ));
             for (i, m) in pros.iter().take(PRO_ROWS).enumerate() {
-                list = list.child(self.pro_row(ctx, i, m, shown == Shown::Pro(i), cx));
+                list = list.child(self.pro_row(ctx, i, m, shown == Shown::Pro(i), !no_runes, cx));
             }
         }
         list
     }
 
-    /// A one-trick build row: initials, player, rank and LP, keystone and
-    /// the first two core items.
+    /// A one-trick build row: initials, player, rank and LP, keystone (when
+    /// `keystone` is set) and the first two core items.
     fn otp_row(
         &self,
         ctx: &Ctx,
         i: usize,
         b: &PageBuild,
         selected: bool,
+        keystone: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let player = b.players.first();
@@ -436,7 +451,7 @@ impl ChampionPage {
             .flex()
             .items_center()
             .gap(theme::SPACE_2)
-            .h(theme::LIST_ROW_HEIGHT)
+            .h(PLAYER_ROW_HEIGHT)
             .px(theme::SPACE_3)
             .rounded(theme::RADIUS_SMALL)
             .cursor_pointer()
@@ -467,28 +482,27 @@ impl ChampionPage {
                     )
                     .children(rank),
             )
-            .child(rune_icon(
-                ctx.state.rune_image(b.build.rune_page.perk_ids[0]),
-                px(24.),
-            ))
-            .children(
-                b.build
-                    .core_items
-                    .iter()
-                    .take(2)
-                    .map(|&item| item_icon(ctx.state.item_image(item), px(24.))),
-            );
+            .when(keystone, |d| {
+                d.child(build_widget::keystone_icon(
+                    b.build.rune_page.perk_ids[0],
+                    b.build.rune_page.sub_style,
+                    px(24.),
+                    ctx.state,
+                ))
+            })
+            .child(row_items(ctx, b.build.core_items.iter().copied()));
         build_widget::selected_build_row(row, selected).into_any_element()
     }
 
-    /// A pro build row: initials, player, time ago, keystone, two items and
-    /// the lane opponent.
+    /// A pro build row: initials, player, time ago, keystone (when
+    /// `keystone` is set), two items and the lane opponent.
     fn pro_row(
         &self,
         ctx: &Ctx,
         i: usize,
         m: &ProMatch,
         selected: bool,
+        keystone: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let row = div()
@@ -496,7 +510,7 @@ impl ChampionPage {
             .flex()
             .items_center()
             .gap(theme::SPACE_2)
-            .h(theme::LIST_ROW_HEIGHT)
+            .h(PLAYER_ROW_HEIGHT)
             .px(theme::SPACE_3)
             .rounded(theme::RADIUS_SMALL)
             .cursor_pointer()
@@ -532,18 +546,21 @@ impl ChampionPage {
                             .child(time_ago(m.timestamp_ms).to_ascii_uppercase()),
                     ),
             )
-            .child(rune_icon(
-                ctx.state.rune_image(m.runes.first().copied().unwrap_or(0)),
-                px(24.),
-            ))
-            .children(
+            .when(keystone, |d| {
+                d.child(build_widget::keystone_icon(
+                    m.runes.first().copied().unwrap_or(0),
+                    m.secondary_tree,
+                    px(24.),
+                    ctx.state,
+                ))
+            })
+            .child(row_items(
+                ctx,
                 SourcedBuild::from_pro(m, [0; 3], ctx.state.static_data.as_deref())
                     .build
                     .core_items
-                    .into_iter()
-                    .take(2)
-                    .map(|item| item_icon(ctx.state.item_image(item), px(24.))),
-            )
+                    .into_iter(),
+            ))
             .child(
                 div()
                     .text_size(theme::MICRO)
@@ -583,10 +600,10 @@ impl ChampionPage {
                     .flex()
                     .items_center()
                     .gap(theme::SPACE_2)
-                    .text_size(theme::CAPTION)
-                    .text_color(theme::TEXT_SECONDARY)
+                    .text_size(theme::META)
+                    .text_color(theme::TEXT_LABEL)
                     .child("Min pick rate")
-                    .child(toggle("champion-min-pick", self.ui.min_pick_rate, {
+                    .child(small_toggle("champion-min-pick", self.ui.min_pick_rate, {
                         let page = cx.weak_entity();
                         move |on, _, cx| {
                             page.update(cx, |page, cx| {
@@ -638,7 +655,6 @@ impl ChampionPage {
                     let order = key(a).total_cmp(&key(b));
                     if desc { order.reverse() } else { order }
                 });
-                let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
                 let rows: Vec<ItemRow> = rows
                     .iter()
                     .map(|r| ItemRow {
@@ -666,9 +682,7 @@ impl ChampionPage {
                     &rows,
                     Some((column, desc)),
                     Some(sort),
-                    max_pick,
                     None,
-                    cx,
                 )
             },
         )
@@ -697,8 +711,10 @@ impl ChampionPage {
                     .flex_wrap()
                     .items_center()
                     .gap(theme::SPACE_2)
-                    .px(theme::SPACE_3)
-                    .py(theme::SPACE_3)
+                    .px(theme::SPACE_4)
+                    .pt(px(14.))
+                    .pb(theme::SPACE_2)
+                    .text_size(theme::TAB)
                     .children(chosen.iter().enumerate().map(|(i, &item)| {
                         div()
                             .id(("champion-builder-chosen", i))
@@ -709,15 +725,15 @@ impl ChampionPage {
                     }))
                     .child(
                         div()
-                            .text_size(theme::BODY)
+                            .mr(px(4.))
                             .font_weight(theme::SEMIBOLD)
                             .text_color(theme::TEXT)
                             .child(format!("Item {step}")),
                     )
                     .child(
                         div()
-                            .text_size(theme::BODY)
-                            .text_color(theme::TEXT_SECONDARY)
+                            .font_weight(theme::MEDIUM)
+                            .text_color(theme::TEXT_LABEL)
                             .child(if choices.is_empty() {
                                 "No more data for this path."
                             } else {
@@ -736,7 +752,6 @@ impl ChampionPage {
                         games: c.games,
                     })
                     .collect();
-                let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
                 let page = cx.weak_entity();
                 let pick: ItemHandler = std::rc::Rc::new(move |item, _, cx| {
                     page.update(cx, |page, cx| {
@@ -745,18 +760,14 @@ impl ChampionPage {
                     })
                     .ok();
                 });
-                card().p_0().child(header).when(!rows.is_empty(), |d| {
-                    d.child(item_table(
-                        ctx,
-                        "champion-item-builder",
-                        &rows,
-                        Some((4, true)),
-                        None,
-                        max_pick,
-                        Some(pick),
-                        cx,
-                    ))
-                })
+                item_table(
+                    ctx,
+                    "champion-item-builder",
+                    &rows,
+                    Some((4, true)),
+                    None,
+                    Some((header, pick)),
+                )
             },
         )
     }
@@ -775,18 +786,20 @@ struct ItemRow {
     games: u64,
 }
 
-/// The item table: ITEM, WRI, PRE-BUY WR, WIN RATE, PICK RATE (with its
-/// bar), PURCHASES. `on_pick` makes rows clickable.
-#[allow(clippy::too_many_arguments)]
+/// The item table card: ITEM, WRI, PRE-BUY WR, WIN RATE, PICK RATE and
+/// PURCHASES. Behind each name a bar grows with the pick rate, measured
+/// against the most picked item.
+///
+/// `builder` makes it the Item Builder: its header row goes on top, a click
+/// on a row picks the item, and the bar spans the whole row, as long as the
+/// pick rate itself.
 fn item_table(
     ctx: &Ctx,
     id: &'static str,
     rows: &[ItemRow],
     sorted: Option<(usize, bool)>,
     on_sort: Option<crate::components::SortHandler>,
-    max_pick: f64,
-    on_pick: Option<ItemHandler>,
-    _cx: &Context<ChampionPage>,
+    builder: Option<(Div, ItemHandler)>,
 ) -> Div {
     let columns = [
         TableColumn::flex("Item"),
@@ -797,11 +810,25 @@ fn item_table(
         TableColumn::fixed("Purchases", px(140.)),
     ];
     let data = ctx.state.static_data.as_deref();
+    let max_pick = rows.iter().map(|r| r.pick_rate).fold(0.0, f64::max);
+    let mut header = table_header(id, &columns, sorted, on_sort);
+    let (title, on_pick) = match builder {
+        Some((title, pick)) => (Some(title), Some(pick)),
+        None => (None, None),
+    };
+    let in_builder = on_pick.is_some();
+    if in_builder {
+        header = header
+            .bg(theme::SURFACE)
+            .border_b_1()
+            .border_color(theme::BORDER);
+    }
     card()
         .p_0()
         .overflow_hidden()
         .gap_0()
-        .child(table_header(id, &columns, sorted, on_sort))
+        .children(title)
+        .when(!rows.is_empty(), |d| d.child(header))
         .children(rows.iter().enumerate().map(|(i, r)| {
             let item = data.and_then(|d| d.item(r.item_id));
             let name = item.map_or_else(|| format!("Item {}", r.item_id), |i| i.name.clone());
@@ -817,39 +844,41 @@ fn item_table(
             } else {
                 0.
             };
+            let bar = div()
+                .absolute()
+                .left_0()
+                .top(px(9.))
+                .h(px(41.))
+                .map(|d| {
+                    if in_builder {
+                        d.w(relative(r.pick_rate.clamp(0., 1.) as f32))
+                    } else {
+                        d.w(px(ITEM_BAR_WIDTH * pick_fraction))
+                    }
+                })
+                .rounded_r(px(8.))
+                .bg(gpui::linear_gradient(
+                    90.,
+                    gpui::linear_color_stop(theme::alpha(theme::ITEM_BAR, 0.), 0.),
+                    gpui::linear_color_stop(theme::ITEM_BAR, 1.),
+                ));
             let item_id = r.item_id;
             let row = table_row(
                 gpui::ElementId::named_usize(id, i),
                 &columns,
                 [
-                    // The name sits on a bar as long as the pick rate is
-                    // high, measured against the most picked item.
                     div()
                         .id(gpui::ElementId::named_usize(format!("{id}-name"), i))
-                        .relative()
                         .w_full()
                         .h(px(40.))
+                        .when(in_builder, |d| d.pl(theme::SPACE_4))
                         .flex()
                         .items_center()
                         .gap(theme::SPACE_3)
+                        .child(item_icon(ctx.state.item_image(r.item_id), px(32.)))
                         .child(
                             div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(ITEM_BAR_WIDTH * pick_fraction.max(0.25)))
-                                .rounded(theme::RADIUS_SMALL)
-                                .bg(theme::SHADE6),
-                        )
-                        .child(
-                            div()
-                                .ml(px(4.))
-                                .child(item_icon(ctx.state.item_image(r.item_id), px(32.))),
-                        )
-                        .child(
-                            div()
-                                .text_size(theme::SECTION)
+                                .text_size(theme::TAB)
                                 .font_weight(theme::MEDIUM)
                                 .text_color(theme::STATS_LABEL)
                                 .child(name.clone()),
@@ -857,7 +886,7 @@ fn item_table(
                         .tooltip(rich_tooltip(name, body))
                         .into_any_element(),
                     tabular(div())
-                        .text_size(theme::SECTION)
+                        .text_size(theme::TAB)
                         .font_weight(theme::SEMIBOLD)
                         .text_color(impact_color)
                         .child(format!("{sign}{:.2}", r.impact * 100.))
@@ -870,41 +899,91 @@ fn item_table(
                         .items_center()
                         .gap(px(6.))
                         .child(item_number(format_percent(r.pick_rate)))
-                        .child(dashed_bar(pick_fraction, theme::STAT_LIME))
+                        .when(!in_builder, |d| {
+                            d.child(dashed_bar(pick_fraction, theme::STAT_LIME))
+                        })
                         .into_any_element(),
                     item_number(format_count(r.games)),
                 ],
             );
-            match on_pick.clone() {
-                Some(pick) => row
-                    .cursor_pointer()
-                    .on_click(move |_, window, cx| pick(item_id, window, cx))
-                    .into_any_element(),
-                None => row.into_any_element(),
-            }
+            div()
+                .relative()
+                .child(bar)
+                .child(row.when_some(on_pick.clone(), |row, pick| {
+                    row.cursor_pointer()
+                        .on_click(move |_, window, cx| pick(item_id, window, cx))
+                }))
         }))
 }
 
 /// Width of the pick rate bar behind the most picked item's name.
-const ITEM_BAR_WIDTH: f32 = 272.;
+const ITEM_BAR_WIDTH: f32 = 292.;
 
-/// A centered number of the item tables: 15px in the label grey.
+/// A centered number of the item tables: 14px semibold in the label grey.
 fn item_number(text: String) -> AnyElement {
     tabular(div())
-        .text_size(theme::SECTION)
+        .text_size(theme::TAB)
+        .font_weight(theme::SEMIBOLD)
         .text_color(theme::STATS_LABEL)
         .child(text)
         .into_any_element()
 }
 
-/// A text tab of a sub tab row (Item Performance, Item Builder).
-/// The build list's sort control: three equal 84x32 pills (the selected
-/// one light with dark text) in a 260x40 dark frame.
+/// The first two items of a one-trick or pro row.
+fn row_items(ctx: &Ctx, items: impl Iterator<Item = i64>) -> Div {
+    div().flex().flex_none().gap(px(4.)).children(
+        items
+            .take(2)
+            .map(|item| item_icon(ctx.state.item_image(item), px(24.))),
+    )
+}
+
+/// The crown button next to the sort pills: switches the build list
+/// between the Platinum+ and the Master+ builds.
+fn crown_button(ctx: &Ctx, cx: &Context<ChampionPage>) -> Div {
+    let on = BuildTier::for_rank(ctx.build_rank) == BuildTier::Pro;
+    div()
+        .flex_none()
+        .p(px(4.))
+        .bg(theme::SHADE8)
+        .rounded(theme::RADIUS_SMALL)
+        .child(
+            div()
+                .id("champion-high-elo")
+                .w(px(40.))
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(theme::alpha(theme::ACCENT, if on { 0.8 } else { 0. }))
+                .bg(theme::alpha(theme::ACCENT, 0.2))
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::alpha(theme::ACCENT, 0.3)))
+                .tooltip(crate::components::tooltip(if on {
+                    "Show Platinum+ builds"
+                } else {
+                    "Show Master+ builds"
+                }))
+                .on_click(ChampionPage::on(cx, move |ui| {
+                    ui.high_elo = Some(!on);
+                    ui.shown = Shown::Variant(0);
+                    ui.keystone = 0;
+                    ui.builder.clear();
+                }))
+                .child(icon(icons::CROWN, px(22.), theme::BADGE_GOLD)),
+        )
+}
+
+/// The build list's sort control: three equal 32px pills (the selected one
+/// light with dark text) in a 40px dark frame. It takes the width the crown
+/// button leaves.
 fn sort_pills(selected: usize, cx: &Context<ChampionPage>) -> Div {
     let on_sort = ChampionPage::on_index(cx, |ui, i| ui.sort = i);
     div()
         .flex()
-        .w(px(260.))
+        .flex_1()
         .h(px(40.))
         .p(px(4.))
         .bg(theme::SHADE8)
@@ -932,6 +1011,7 @@ fn sort_pills(selected: usize, cx: &Context<ChampionPage>) -> Div {
         }))
 }
 
+/// A text tab of a sub tab row (Item Performance, Item Builder).
 fn sub_tab(id: &'static str, label: &'static str, active: bool) -> gpui::Stateful<Div> {
     div()
         .id(id)
@@ -978,7 +1058,7 @@ fn group_label(leading: Option<AnyElement>, text: String, color: gpui::Rgba) -> 
         .pt(theme::SPACE_3)
         .pb(theme::SPACE_2)
         .text_size(theme::TAB)
-        .font_weight(theme::SEMIBOLD)
+        .font_weight(theme::MEDIUM)
         .text_color(color)
         .children(leading)
         .child(text)
@@ -1030,27 +1110,25 @@ fn pro_build(ctx: &Ctx, m: &ProMatch, no_runes: bool) -> ShownBuild {
 fn damage_breakdown(stats: &PageStats) -> Option<Div> {
     let [physical, magic, true_damage] = stats.damage.as_ref()?.shares()?;
     let segment = |share: f64, label: &str, color: gpui::Rgba| {
-        let percent = format!("{:.0}%", share * 100.);
-        let full = format!("{percent} {label}");
+        let full = format!("{:.0}% {label}", share * 100.);
         div()
             .id(SharedString::from(format!("damage-{label}")))
             .flex_grow()
             .flex_basis(relative(share as f32))
-            .min_w(px(48.))
-            .h(px(24.))
+            .min_w(px(40.))
+            .h(px(29.))
             .flex()
             .items_center()
             .px(theme::SPACE_2)
-            .rounded(px(4.))
+            .rounded(px(8.))
             .border_1()
-            .border_color(theme::mix(theme::SURFACE, color, 0.5))
-            .bg(theme::mix(theme::SURFACE, color, 0.18))
-            .text_size(theme::CAPTION)
+            .border_color(theme::mix(theme::SURFACE, color, 0.35))
+            .bg(theme::mix(theme::SURFACE, color, 0.09))
+            .text_size(theme::TAB)
             .font_weight(theme::SEMIBOLD)
             .text_color(color)
-            // A thin segment (48px) only has room for the number; its
-            // tooltip names the damage type.
-            .child(if share >= 0.08 { full.clone() } else { percent })
+            // A thin segment has no room for text; its tooltip has it.
+            .when(share >= 0.08, |d| d.child(full.clone()))
             .tooltip(rich_tooltip(full, ""))
     };
     Some(
@@ -1058,14 +1136,15 @@ fn damage_breakdown(stats: &PageStats) -> Option<Div> {
             .gap(theme::SPACE_2)
             .child(
                 div()
-                    .text_size(theme::META)
-                    .text_color(theme::TEXT_LABEL)
+                    .text_size(theme::TAB)
+                    .font_weight(theme::MEDIUM)
+                    .text_color(theme::alpha(theme::SHADE2, 0.6))
                     .child("Damage Breakdown"),
             )
             .child(
                 div()
                     .flex()
-                    .gap(px(3.))
+                    .gap(px(4.))
                     .child(segment(physical, "AD", theme::AD))
                     .child(segment(magic, "AP", theme::AP))
                     .child(segment(true_damage, "True", theme::SHADE2)),

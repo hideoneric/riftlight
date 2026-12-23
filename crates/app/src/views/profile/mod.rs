@@ -152,7 +152,7 @@ impl Render for ProfilePage {
                         tabs_state.update(cx, |s, cx| s.navigate(Page::Profile(tab), cx));
                     },
                 )
-                .mt(px(18.)),
+                .mt(px(21.)),
             )
             .child(content.mt(px(20.)))
     }
@@ -209,35 +209,48 @@ fn header(profile: &ProfileView, state: &AppState, entity: &Entity<AppState>) ->
     let portrait = div()
         .relative()
         .flex_none()
-        .size(px(64.))
-        .child(avatar(
-            state.profile_icon_image(profile.profile_icon_id),
-            &name,
-            px(64.),
-        ))
+        .size(px(68.))
+        // The ring is its own element: gpui paints a border over the
+        // children, which would cut through the level.
+        .child(
+            div()
+                .size_full()
+                .p(px(2.))
+                .rounded_full()
+                .border_2()
+                .border_color(theme::SHADE5)
+                .bg(theme::SHADE10)
+                .child(avatar(
+                    state.profile_icon_image(profile.profile_icon_id),
+                    &name,
+                    px(60.),
+                )),
+        )
         .child(
             div()
                 .absolute()
-                .bottom(px(-6.))
+                .bottom(px(-5.))
                 .left_0()
                 .right_0()
                 .flex()
                 .justify_center()
                 .child(
                     tabular(div())
-                        .px(px(5.))
-                        .rounded(px(6.))
+                        .h(px(18.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(7.))
                         .bg(theme::SHADE9)
-                        .text_size(theme::MICRO)
-                        .font_weight(theme::SEMIBOLD)
+                        .text_size(theme::META)
+                        .font_weight(theme::BOLD)
                         .text_color(theme::TEXT)
                         .child(profile.level.to_string()),
                 ),
         );
     let copy = icon_button("profile-copy-id", icons::LINK, px(32.))
-        .border_1()
-        .border_color(theme::SHADE5)
-        .bg(theme::alpha(theme::SHADE6, 0.6))
+        .rounded(px(8.))
+        .bg(theme::TITLE_FIELD)
         .tooltip(tooltip("Copy Riot ID"))
         .on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copy_text.clone()));
@@ -254,14 +267,14 @@ fn header(profile: &ProfileView, state: &AppState, entity: &Entity<AppState>) ->
     div()
         .flex()
         .items_center()
-        .gap(px(16.))
+        .gap(px(12.))
         .child(portrait)
         .child(
             div()
                 .flex_1()
                 .flex()
                 .items_baseline()
-                .text_size(theme::TITLE)
+                .text_size(px(22.))
                 .font_weight(theme::BOLD)
                 .child(div().text_color(theme::TEXT).child(name))
                 .child(div().text_color(theme::TEXT_HINT).child(tag)),

@@ -51,6 +51,10 @@ icons! {
     LOGO => "logo.svg",
     /// Riftlight lettering for the title bar.
     WORDMARK => "wordmark.svg",
+    /// A build whose win rate rose since the last patch.
+    TREND_UP => "trend-up.svg",
+    /// A build whose win rate fell since the last patch.
+    TREND_DOWN => "trend-down.svg",
     /// Dropdown caret.
     CARET_DOWN => "caret-down.svg",
     /// Closed section caret.
@@ -79,8 +83,6 @@ icons! {
     CHANGELOG => "changelog.svg",
     /// League Classic rune slot (filled hexagon).
     HEXAGON => "hexagon.svg",
-    /// Augment tier badge (filled shield).
-    SHIELD_SOLID => "shield-solid.svg",
     /// Video play button.
     PLAY => "play.svg",
     /// Fame and Superstar Rank.
@@ -159,12 +161,20 @@ icons! {
     STAT_AD => "stat-ad.svg",
     /// Largest critical strike stat.
     STAT_CRIT => "stat-crit.svg",
+    /// Dragon (objective alert).
+    DRAGON_HEAD => "dragon-head.svg",
     /// Badge: most gold.
     COIN => "coin.svg",
     /// Badge: deathless or most damage taken; armor stat.
     SHIELD => "shield.svg",
     /// Health stat.
     HEART => "heart.svg",
+    /// Ability power in game text.
+    STAT_AP => "stat-ap.svg",
+    /// On-hit effects in game text.
+    STAT_ON_HIT => "stat-on-hit.svg",
+    /// Gold in game text.
+    COINS => "coins.svg",
     /// Combat analysis and damage stat.
     COMBAT => "combat.svg",
     /// Warning triangle.

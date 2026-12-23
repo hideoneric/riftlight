@@ -437,7 +437,7 @@ pub(crate) fn toggle_row(
     row(title, description, setting_toggle(state, id, on, apply)).when(on, |r| r.bg(theme::ROW_ON))
 }
 
-/// Pills on a `shade6` track, the selected one light with dark text
+/// Pills on a `pill_track` track, the selected one light with dark text
 /// (the reference's "`[Left] [Right]`" control), bound to one setting.
 pub(crate) fn pills<T: Copy + PartialEq + 'static>(
     state: &Entity<AppState>,
@@ -451,19 +451,19 @@ pub(crate) fn pills<T: Copy + PartialEq + 'static>(
         .flex_none()
         .items_center()
         .gap(px(2.))
-        .p(px(3.))
-        .rounded(theme::RADIUS_SMALL)
-        .bg(theme::SHADE6)
+        .p(px(4.))
+        .rounded(px(8.))
+        .bg(theme::PILL_TRACK)
         .children(options.iter().enumerate().map(|(i, &(value, label))| {
             let selected = value == current;
             let state = state.clone();
             div()
                 .id((id, i))
-                .h(px(30.))
+                .h(px(38.))
                 .px(px(9.))
                 .flex()
                 .items_center()
-                .rounded(px(4.))
+                .rounded(px(5.))
                 .text_size(theme::TAB)
                 .font_weight(theme::SEMIBOLD)
                 .cursor_pointer()
