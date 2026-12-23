@@ -72,6 +72,7 @@ REST calls the engine makes:
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Live game, once per player per game, for the record on the current champion | Card shows "--" |
 | `GET /lol-ranked/v1/ranked-stats/{puuid}` | Champ select, once per visible player (one with a name and a PUUID); Match Details, once per player of the game | Rank stays unknown (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=19` | Summoner change, Refresh, after a game | Warning toast; 404 is ignored |
+| `GET /lol-challenges/v1/challenges/local-player` | With every load of the logged-in player's match history, for the Arena God Challenge card (challenge 602002) | The card is left out (logged at debug) |
 | `GET /lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19` | Champ select, once per visible player (recent record per champion) | Stats stay "--" (logged at debug) |
 | `PATCH /lol-champ-select/v1/session/actions/{id}` with `{"championId"}`, plus `"completed": true` to ban or lock in | User clicks a ban or pick suggestion, tier list row or favorite (a ban click only hovers), or the Ban or Lock in button | Warning toast |
 | `POST /lol-champ-select/v1/session/bench/swap/{championId}` | User clicks a bench champion | Warning toast |

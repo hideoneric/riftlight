@@ -7,6 +7,8 @@
 //! `u64`. Champion, item, perk and summoner spell ids are `i64` except where
 //! the schema says unsigned (summoner spells in champ select).
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -557,6 +559,29 @@ pub struct ChampionMastery {
     pub champion_points: i64,
 }
 
+// ---------------------------------------------------------------- challenges
+
+/// Progress in one challenge, from
+/// `/lol-challenges/v1/challenges/local-player` (a map by challenge id).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Challenge {
+    pub id: i64,
+    pub current_value: f64,
+    /// Value each level (`IRON` … `MASTER`) starts at.
+    pub thresholds: HashMap<String, ChallengeThreshold>,
+    /// What the player has done so far: champion ids when the challenge
+    /// counts champions.
+    pub completed_ids: Vec<i64>,
+}
+
+/// One level of a [`Challenge`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChallengeThreshold {
+    pub value: f64,
+}
+
 // ---------------------------------------------------------------- ranked
 
 /// `/lol-ranked/v1/current-ranked-stats` and `/lol-ranked/v1/ranked-stats/{puuid}`.
@@ -701,6 +726,8 @@ pub struct ParticipantStats {
     pub item5: i64,
     /// Trinket slot.
     pub item6: i64,
+    /// The role quest's item slot.
+    pub role_bound_item: i64,
     pub perk_primary_style: i64,
     pub perk_sub_style: i64,
     pub perk0: i64,

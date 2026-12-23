@@ -14,7 +14,7 @@
         ],
         "participants": [
           {"championId": 64, "highestAchievedSeasonTier": "", "participantId": 1, "spell1Id": 11, "spell2Id": 4, "teamId": 100,
-           "stats": {"assists": 9, "champLevel": 16, "deaths": 3, "goldEarned": 13250, "item0": 6692, "item1": 3047, "item2": 3071, "item3": 0, "item4": 1036, "item5": 3134, "item6": 3364, "kills": 7, "neutralMinionsKilled": 168, "perk0": 8010, "perk0Var1": 512, "perk1": 9111, "perk2": 9104, "perk3": 8299, "perk4": 8143, "perk5": 8135, "perkPrimaryStyle": 8000, "perkSubStyle": 8100, "totalDamageDealtToChampions": 21543, "totalMinionsKilled": 24, "visionScore": 31, "win": true},
+           "stats": {"assists": 9, "champLevel": 16, "deaths": 3, "goldEarned": 13250, "item0": 6692, "item1": 3047, "item2": 3071, "item3": 0, "item4": 1036, "item5": 3134, "item6": 3364, "roleBoundItem": 3047, "kills": 7, "neutralMinionsKilled": 168, "perk0": 8010, "perk0Var1": 512, "perk1": 9111, "perk2": 9104, "perk3": 8299, "perk4": 8143, "perk5": 8135, "perkPrimaryStyle": 8000, "perkSubStyle": 8100, "totalDamageDealtToChampions": 21543, "totalMinionsKilled": 24, "visionScore": 31, "win": true},
            "timeline": {"creepsPerMinDeltas": {}, "lane": "JUNGLE", "participantId": 1, "role": "NONE"}}
         ],
         "teams": [{"teamId": 100, "win": "Win"}, {"teamId": 200, "win": "Fail"}]

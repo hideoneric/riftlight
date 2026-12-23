@@ -1,0 +1,17 @@
+{
+  "101000": { "id": 101000, "name": "Test Challenge", "currentLevel": "GOLD", "currentValue": 12.5 },
+  "602002": {
+    "id": 602002,
+    "name": "Test Arena Challenge",
+    "currentLevel": "BRONZE",
+    "currentValue": 6.0,
+    "idListType": "CHAMPION",
+    "availableIds": [],
+    "completedIds": [22, 222, 145, 99, 53, 235],
+    "thresholds": {
+      "IRON": { "value": 3.0, "rewards": [] },
+      "BRONZE": { "value": 6.0, "rewards": [] },
+      "MASTER": { "value": 60.0, "rewards": [] }
+    }
+  }
+}

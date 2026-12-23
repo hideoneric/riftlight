@@ -211,7 +211,8 @@ every caller and this document.
   `match_history(puuid, beg, end)`, `current_match_history(beg, end)`,
   `game(game_id)` (one game with every player),
   `game_timeline(game_id)` (frames and events), `eog_stats_block`,
-  `lobby`, `champion_masteries(summoner_id)`. Champ select actions, each sent only after
+  `lobby`, `champion_masteries(summoner_id)`, `challenges` (the logged-in
+  player's, by challenge id). Champ select actions, each sent only after
   a user click:
   `set_champ_select_action(action_id, champion_id, completed)`,
   `bench_swap(champion_id)`,
@@ -532,7 +533,8 @@ every caller and this document.
   rejects leaves the old page as it was. The page is then selected if it
   was not already.
 - `profile` module: `ProfileView` (ranks, recent `MatchView`s with every
-  player, LP snapshots, source), `MatchView`, `PlayerStats`, `TeamStats`,
+  player, LP snapshots, source, and for the logged-in player `ArenaGod`, the
+  progress in Arena challenge 602002), `MatchView`, `PlayerStats`, `TeamStats`,
   `QueueRank` and `MatchDetailView` (a game with its timeline and the
   players' ranks). The logged-in player's games come from the LCU (match
   history, then `game(id)` per entry), a looked-up player's from match-v5.

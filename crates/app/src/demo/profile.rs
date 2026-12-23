@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use rl_engine::lp_history::LpSnapshot;
 use rl_engine::profile::{
-    Benchmark, BenchmarkKey, DamageSplit, EventKind, Frame, FramePlayer, GameEvent,
+    ArenaGod, Benchmark, BenchmarkKey, DamageSplit, EventKind, Frame, FramePlayer, GameEvent,
     MatchDetailView, MatchTimeline, MatchView, PlayerStats, ProfileSource, ProfileView, QueueRank,
     TeamStats, queue,
 };
@@ -356,6 +356,8 @@ fn game(i: usize, base: u64, puuid: &str, name: &str, tag: &str) -> MatchView {
             gold_earned: gold,
             gold_spent: gold * 9 / 10,
             items: game_items(role.unwrap_or(Role::Middle), s),
+            // The bot lane quest gives its boots their own slot.
+            quest_item: if role == Some(Role::Bottom) { 3006 } else { 0 },
             spells: build.spells,
             keystone: build.runes.perks[0],
             secondary_style: build.runes.sub_style,
@@ -542,6 +544,11 @@ pub fn own_profile() -> ProfileView {
         } else {
             lp_history(90, 3 * 400 + 200 + 63)
         },
+        arena_god: Some(ArenaGod {
+            done: 6,
+            goal: 60,
+            champions: vec![22, 145, 99, 53, 235, 86],
+        }),
         lookup_errors: Default::default(),
         source: ProfileSource::Client,
     }
@@ -562,6 +569,7 @@ pub fn searched_profile(riot_id: &str) -> ProfileView {
             .map(|i| game(i, SEARCHED_BASE, SEARCHED_PUUID, name, tag))
             .collect(),
         lp_history: Vec::new(),
+        arena_god: None,
         lookup_errors: Default::default(),
         source: ProfileSource::RiotApi,
     };

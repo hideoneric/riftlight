@@ -119,6 +119,8 @@ pub struct ParticipantDto {
     pub item5: i64,
     /// Trinket slot.
     pub item6: i64,
+    /// The role quest's item slot; 0 when empty or not reported.
+    pub role_bound_item: i64,
     /// First summoner spell key (the D key by default).
     pub summoner1_id: i64,
     /// Second summoner spell key (the F key by default).
