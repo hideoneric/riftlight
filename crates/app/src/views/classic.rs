@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use gpui::{
     AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, MouseButton,
     ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    TextRun, Window, div, prelude::FluentBuilder, px,
+    Window, div, prelude::FluentBuilder, px,
 };
 use rl_engine::content::{
     ClassicChampion, ClassicRune, ContentRequest, Mastery, MasteryTree, RuneSlot,
@@ -21,7 +21,7 @@ use rl_engine::ddragon::{Item, StaticData};
 
 use crate::assets::icons;
 use crate::components::{
-    ButtonStyle, TextInput, TextInputEvent, button, empty_state, icon, skeleton,
+    ButtonStyle, TextInput, TextInputEvent, button, empty_state, icon, skeleton, text_width,
 };
 use crate::content::Slot;
 use crate::sized_image::sized_img;
@@ -285,25 +285,6 @@ fn cell_label(name: &str, max: Pixels, width: impl Fn(&str) -> Pixels) -> String
         .join(" ")
 }
 
-/// Width of `text` in the style of the item names. The text system keeps
-/// what it measured, so asking again in the next frame is cheap.
-fn item_label_width(text: &str, window: &Window) -> Pixels {
-    let mut font = window.text_style().font();
-    font.weight = theme::SEMIBOLD;
-    let run = TextRun {
-        len: text.len(),
-        font,
-        color: theme::TEXT.into(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    window
-        .text_system()
-        .shape_line(text.to_owned().into(), theme::META, &[run], None)
-        .width
-}
-
 fn item_tooltip(state: &AppState, data: &StaticData, item: &Item) -> RichTooltip {
     let mut from: Vec<i64> = Vec::new();
     for id in &item.from {
@@ -364,7 +345,7 @@ impl ClassicPage {
                             .text_color(theme::TEXT)
                             .line_height(px(16.))
                             .child(cell_label(&item.name, px(ITEM_LABEL), |text| {
-                                item_label_width(text, window)
+                                text_width(text, theme::META, theme::SEMIBOLD, window)
                             })),
                     )
                     .tooltip(move |_, cx| {

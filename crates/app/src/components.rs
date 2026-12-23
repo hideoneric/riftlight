@@ -10,7 +10,7 @@
 //! - basics: [`icon`], [`tooltip`], [`card`],
 //!   [`divider`], [`vertical_divider`], [`two_tone`], [`micro_text`],
 //!   [`count_label`], [`empty_state`], [`error_state`], [`skeleton`],
-//!   [`scroll_container`], [`truncate_chars`].
+//!   [`scroll_container`], [`truncate_chars`], [`truncate_width`].
 //! - page structure: [`PageHeader`], [`tab_bar`].
 //! - numbers: [`tabular`] (tabular figures for number cells).
 //! - stats: [`stat_strip`], [`stat_cell`], [`wr_chip`],
@@ -33,9 +33,9 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, ClickEvent,
-    Context, Deferred, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, Render,
-    RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, Transformation, Window, deferred, div,
-    prelude::*, px, radians, relative, svg,
+    Context, Deferred, Div, ElementId, Entity, FontWeight, Hsla, IntoElement, ParentElement,
+    Pixels, Render, RenderOnce, Rgba, SharedString, Stateful, Styled, Svg, TextRun, Transformation,
+    Window, deferred, div, prelude::*, px, radians, relative, svg,
 };
 use rl_engine::NotificationLevel;
 use rl_engine::stats::Role;
@@ -312,6 +312,43 @@ pub fn truncate_chars(text: &str, max: usize) -> String {
     } else {
         head
     }
+}
+
+/// `text` cut to fit on a line of `max`, with "…" when it was longer.
+/// `width` measures a text, see [`text_width`]. A space before the "…"
+/// stays ("Twisted …"), as in the reference.
+pub fn truncate_width(text: &str, max: Pixels, width: impl Fn(&str) -> Pixels) -> String {
+    if width(text) <= max {
+        return text.to_owned();
+    }
+    let mut head = text;
+    while let Some((end, _)) = head.grapheme_indices(true).next_back() {
+        head = &head[..end];
+        let short = format!("{head}\u{2026}");
+        if width(&short) <= max {
+            return short;
+        }
+    }
+    "\u{2026}".to_owned()
+}
+
+/// Width of `text` on one line in the window's font. The text system keeps
+/// what it measured, so asking again in the next frame is cheap.
+pub fn text_width(text: &str, size: Pixels, weight: FontWeight, window: &Window) -> Pixels {
+    let mut font = window.text_style().font();
+    font.weight = weight;
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: theme::TEXT.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.to_owned().into(), size, &[run], None)
+        .width
 }
 
 // ---------------------------------------------------------------- page structure
