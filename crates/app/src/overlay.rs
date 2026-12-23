@@ -220,7 +220,8 @@ fn keep_on_top(window: &gpui::Window) {
 }
 
 /// Keeps an overlay window above the game, also while Riftlight is not the
-/// active application, which it never is during a game.
+/// active application, which it never is during a game, and without the
+/// shadow and border macOS draws around it.
 ///
 /// League's window is at level 1000 (`NSScreenSaverWindowLevel`) in
 /// Borderless, and a game that captures the display is at the shielding
@@ -253,6 +254,9 @@ fn keep_on_top(window: &gpui::Window) {
         let _: () = msg_send![panel, setLevel: level];
         // AppKit can hide a panel while its application is not active.
         let _: () = msg_send![panel, setHidesOnDeactivate: NO];
+        // The shadow comes with a thin border around the whole window, which
+        // is larger than what some widgets draw.
+        let _: () = msg_send![panel, setHasShadow: NO];
         let _: () = msg_send![panel, orderFrontRegardless];
     }
 }
