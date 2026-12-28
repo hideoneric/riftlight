@@ -41,6 +41,11 @@ each side. When only the offset changes, `src/scene.rs` replays the
 drawing commands with a whole device pixel translation and clips them
 to the viewport. The window moves the hitboxes with the content.
 
+A scrollbar is drawn outside the children. `Window::paint_scroll_thumb`
+marks its thumb, so a replayed frame moves it along with the content.
+`Window::drag_scroll` replays frames in the same way while the thumb is
+dragged; `ScrollHandle::end_drag` ends that.
+
 The window lays out the view again when the recording runs out, another
 view changes, a popup needs deferred drawing, or the motion ends. A
 virtual list can call `Window::limit_scroll_replay` during prepaint to
