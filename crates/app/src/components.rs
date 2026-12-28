@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationElement, AnimationExt, AnyElement, AnyView, App, AppContext, Bounds,
-    ClickEvent, Context, Deferred, DispatchPhase, Div, ElementId, Entity, FontWeight,
+    BoxShadow, ClickEvent, Context, Deferred, DispatchPhase, Div, ElementId, Entity, FontWeight,
     HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Render, RenderOnce, Rgba, ScrollHandle, SharedString, Stateful, Styled,
     Svg, TextRun, Transformation, Window, canvas, deferred, div, fill, linear_color_stop,
@@ -45,7 +45,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::assets::icons;
 use crate::sized_image::{SizedImg, sized_img};
-use crate::state::AppState;
+use crate::state::{AppState, Toast};
 use crate::theme;
 
 pub use text_input::{TextInput, TextInputEvent};
@@ -1602,54 +1602,111 @@ pub fn level_color(level: NotificationLevel) -> gpui::Rgba {
     }
 }
 
-/// The toast stack, pinned to the bottom right of its (relative) parent.
-/// Newest toast at the bottom; each has a dismiss button.
+/// Width of a toast.
+const TOAST_WIDTH: Pixels = px(348.);
+
+/// How long a new toast takes to slide in.
+const TOAST_ENTER: Duration = Duration::from_millis(180);
+
+/// The toast stack, pinned under the nav row at the right edge of the
+/// window: over the empty end of the page headers and clear of the live game
+/// banner. New toasts go below the older ones, so nothing moves while it is
+/// read.
 pub fn toast_stack(state: &Entity<AppState>, cx: &App) -> Div {
-    let toasts = state.read(cx).notifications.clone();
+    let toasts = state.read(cx).notifications.iter();
     div()
         .absolute()
-        .bottom(theme::SPACE_4)
+        .top(theme::TITLE_BAR_HEIGHT + theme::NAV_ROW_HEIGHT + theme::SPACE_3)
         .right(theme::SPACE_4)
-        .w(px(360.))
+        .w(TOAST_WIDTH)
         .flex()
         .flex_col()
         .gap(theme::SPACE_2)
-        .children(toasts.into_iter().map(|toast| {
-            let state = state.clone();
-            let id = toast.id;
+        .children(toasts.map(|toast| toast_card(toast, state)))
+}
+
+/// One toast: a tinted icon tile, the message and a dismiss button.
+fn toast_card(toast: &Toast, state: &Entity<AppState>) -> impl IntoElement {
+    let id = toast.id;
+    let color = level_color(toast.level);
+    let glyph = match toast.level {
+        NotificationLevel::Info => icons::INFO,
+        NotificationLevel::Warning | NotificationLevel::Error => icons::ALERT,
+    };
+    let state = state.clone();
+    div()
+        .id(("toast", id))
+        .relative()
+        // Clicks stop here; the wheel still scrolls the page.
+        .block_mouse_except_scroll()
+        .flex()
+        .items_start()
+        .gap(theme::SPACE_3)
+        .p(theme::SPACE_3)
+        .pr(theme::SPACE_2)
+        .bg(theme::SHADE6)
+        .border_1()
+        .border_color(theme::SHADE5)
+        .rounded(theme::RADIUS_INNER)
+        .shadow(vec![BoxShadow {
+            color: theme::alpha(theme::SHADE10, 0.6).into(),
+            offset: point(px(0.), px(8.)),
+            blur_radius: px(24.),
+            spread_radius: px(0.),
+        }])
+        .child(
             div()
+                .flex_none()
+                .size(px(32.))
                 .flex()
-                .items_start()
-                .gap(theme::SPACE_2)
-                .pl(theme::SPACE_3)
-                .pr(theme::SPACE_1)
-                .py(theme::SPACE_2)
-                .bg(theme::SHADE6)
-                .border_1()
-                .border_color(theme::SHADE4)
+                .items_center()
+                .justify_center()
+                .rounded(theme::RADIUS_CONTROL)
+                .bg(theme::alpha(color, 0.14))
+                .child(icon(glyph, px(18.), color)),
+        )
+        .child(
+            div()
+                .flex_1()
+                // Lets a long message wrap instead of pushing the dismiss
+                // button out of the card.
+                .min_w_0()
+                .min_h(px(32.))
+                .flex()
+                .flex_col()
+                .justify_center()
+                .text_size(theme::LABEL)
+                .line_height(px(18.))
+                .font_weight(theme::MEDIUM)
+                .text_color(theme::TEXT)
+                .child(toast.message.clone()),
+        )
+        .child(
+            div()
+                .id(("toast-dismiss", id))
+                .group("toast-dismiss")
+                .flex_none()
+                .mt(px(4.))
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
                 .rounded(theme::RADIUS_SMALL)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme::HOVER))
                 .child(
-                    div()
-                        .mt(px(9.))
-                        .size(px(8.))
-                        .flex_none()
-                        .rounded(px(4.))
-                        .bg(level_color(toast.level)),
+                    icon(icons::CLOSE, px(14.), theme::TEXT_LABEL)
+                        .group_hover("toast-dismiss", |s| s.text_color(theme::TEXT)),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .pt(px(4.))
-                        .text_size(theme::META)
-                        .text_color(theme::TEXT)
-                        .child(toast.message),
-                )
-                .child(
-                    icon_button(("toast-dismiss", id), icons::CLOSE, px(24.)).on_click(
-                        move |_, _, cx| state.update(cx, |state, cx| state.dismiss_toast(id, cx)),
-                    ),
-                )
-        }))
+                .on_click(move |_, _, cx| {
+                    state.update(cx, |state, cx| state.dismiss_toast(id, cx))
+                }),
+        )
+        .with_animation(
+            ("toast-enter", id),
+            Animation::new(TOAST_ENTER).with_easing(|t: f32| 1. - (1. - t) * (1. - t)),
+            |card, t| card.opacity(t).left(px(16.) * (1. - t)),
+        )
 }
 
 #[cfg(test)]

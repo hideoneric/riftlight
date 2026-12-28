@@ -459,7 +459,7 @@ request and no user data:
   (and, when the switch is on, the app version, OS and CPU architecture).
   The user reviews and submits the issue on GitHub.
 - Support page: the project page `https://github.com/hideoneric/riftlight`.
-- Title bar "Update to <version>" button: the release page from the update
+- Title bar "Update" button: the release page from the update
   check, always on `https://github.com/`.
 - Setup dialog: `https://developer.riotgames.com`, where players get a
   Riot API key.

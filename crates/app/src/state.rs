@@ -618,14 +618,7 @@ impl AppState {
             EngineEvent::UpdateAvailable(release) => {
                 // A check that was running when the setting went off may
                 // still answer.
-                if self.settings.check_for_updates && self.update.as_ref() != Some(&release) {
-                    self.push_toast(
-                        NotificationLevel::Info,
-                        format!(
-                            "Riftlight {} is out. Click \"Update\" at the top to install it.",
-                            release.version
-                        ),
-                    );
+                if self.settings.check_for_updates {
                     self.update = Some(release);
                 }
             }
