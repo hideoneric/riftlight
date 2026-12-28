@@ -763,9 +763,9 @@ every caller and this document.
   once through `update_settings`; Finish, Skip and the close button set
   `onboarding_done`. Escape and the backdrop do not close it.
 - Updates: `AppState.update` holds the `Release` from `UpdateAvailable`.
-  The title bar then shows an "Update to <version>" button. With a
+  The title bar then shows an "Update" button beside the logo. With a
   `download` for this platform, a click sends `InstallUpdate` and the
-  button shows "Downloading <n>%" until the engine answers `Installing`,
+  button shows "Updating <n>%" until the engine answers `Installing`,
   when the app quits. On Windows the engine runs the Inno Setup installer
   with `/SILENT /RELAUNCH=1`, which updates the installed copy and starts
   it again, or starts the old copy when setup is cancelled or fails. On

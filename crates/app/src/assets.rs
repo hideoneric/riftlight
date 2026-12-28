@@ -39,6 +39,10 @@ icons! {
     CHEVRON_RIGHT => "chevron-right.svg",
     /// Close.
     CLOSE => "close.svg",
+    /// A warning or an error.
+    ALERT => "alert.svg",
+    /// A new release to download.
+    DOWNLOAD => "download.svg",
     /// Window close, a 1px cross for the title bar.
     CLOSE_THIN => "close-thin.svg",
     /// The overlay switch in the nav row: a screen between two side bars.

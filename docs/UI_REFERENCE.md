@@ -111,7 +111,14 @@ window
   title bar   40px, shade8
     left      Halo mark 24px, 4px gap, RIFTLIGHT wordmark 93x12,
               version 12 semibold shade3 at window widths of 1080px or more, back,
-              forward, reload and settings buttons (30px, 17px icons)
+              forward, reload and settings buttons (30px, 17px icons).
+              Only when a newer release exists, a 28px enabled_fill
+              "Update" button in 13 semibold online text with a 14px
+              download icon follows the version (Riftlight's own). While
+              the update downloads it says "Updating <n>%" and fills with
+              toggle_on from the left. The version then needs 1400px. Under
+              1300px the button takes the wordmark's place, without the icon
+              and with only "<n>%" while it downloads
     middle    search field 448x28, radius 8, title_field fill, 21px icon,
               placeholder 12 medium shade2, 19px "Ctrl" and "K" chips;
               centered in the window
@@ -122,10 +129,7 @@ window
               the app draws its own decorations (icons 13px from the top,
               36px apart). The changelog button is blue on a 28px blue tint
               with a dot until the notes of the running version were
-              opened. Only when a newer release
-              exists, a 26px enabled_fill "Update to <version>" button in
-              12 semibold online text follows the changelog button
-              (Riftlight's own)
+              opened
   nav row     40px, shade8, 1px nav_border line under it, 1056px column
     game badge 20px accent square with the League icon, 6px online dot in
               a 2px shade9 ring
@@ -164,8 +168,21 @@ over "You're currently in a game. Return to view teams and builds." (12
 medium `shade1`), and a 35px "Return to game" button on the right (`blue`
 fill, 14 medium `shade10` text) that opens the Live Game page. The page gets
 extra bottom padding so its end scrolls above the banner, and the wheel
-scrolls the page through it. Dialogs draw over it; toasts move up to sit
-8px above it.
+scrolls the page through it. Dialogs draw over it.
+
+### Toasts
+
+Riftlight's own. Toasts stack 12px under the nav row, 16px from the right
+edge of the window: over the empty end of the page headers and clear of the
+live game banner. New ones go below the older ones and slide in from the
+right in 180 ms.
+
+A toast is 348px wide: `shade6` fill, 1px `shade5` border, radius 10, 12px
+padding and a soft shadow. From the left: a 32px tile (radius 8, the level's
+color at 14%) with an 18px icon, the message (13 medium, wraps), and a 24px
+dismiss button with a 14px cross that stays at the top right. Info is `blue`
+with the info icon, warnings are `yellow` and errors `loss` with the alert
+icon. A toast stays for 6 seconds.
 
 ### Page header (shared by champion, profile and tier list pages)
 

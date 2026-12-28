@@ -14,7 +14,7 @@
 //!   content   scrolls; the page is centered at theme::PAGE_MAX_WIDTH
 //! live banner bottom center while a game runs and another page is open
 //! dialogs     over everything, with a dark backdrop (views::dialogs)
-//! toasts      bottom right
+//! toasts      top right, under the nav row
 //! ```
 //! The search field in the title bar opens the search dialog; Ctrl K (Cmd
 //! K on macOS) opens it from anywhere and Escape closes any dialog. The
@@ -37,7 +37,7 @@ use gpui::{
     KeyBinding, LayoutId, MouseButton, NavigationDirection, Pixels, Point, Render, RenderImage,
     Resource, RetainAllImageCache, SharedString, StyleRefinement, Subscription, Window,
     WindowControlArea, actions, deferred, div, image_cache, linear_color_stop, linear_gradient,
-    point, prelude::*, px,
+    point, prelude::*, px, relative,
 };
 
 use rl_engine::lcu::GameflowPhase;
@@ -422,6 +422,12 @@ impl AppView {
             .filter(|_| state.settings.check_for_updates || state.update_download.is_some());
         let update_download = state.update_download;
         let update_state = self.state.clone();
+        // The update button takes the place of the wordmark in windows too
+        // narrow for both.
+        let has_update = update.is_some();
+        let width = window.viewport_size().width;
+        let compact = has_update && width < px(1300.);
+        let shows_version = width >= if has_update { px(1400.) } else { px(1080.) };
         let unread_notes = state.settings.changelog_seen != env!("CARGO_PKG_VERSION");
 
         let drag_area = move || {
@@ -529,15 +535,20 @@ impl AppView {
                             .items_center()
                             .gap(theme::SPACE_2)
                             .pl(px(16.))
+                            .when(has_update, |d| d.flex_initial())
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap(theme::SPACE_1)
                                     .child(icon(icons::LOGO, px(24.), theme::PRIMARY))
-                                    .child(icon(icons::WORDMARK, px(12.), theme::TEXT).w(px(93.))),
+                                    .when(!compact, |d| {
+                                        d.child(
+                                            icon(icons::WORDMARK, px(12.), theme::TEXT).w(px(93.)),
+                                        )
+                                    }),
                             )
-                            .when(window.viewport_size().width >= px(1080.), |d| {
+                            .when(shows_version, |d| {
                                 d.child(
                                     div()
                                         .text_size(theme::META)
@@ -547,6 +558,15 @@ impl AppView {
                                 )
                             }),
                     )
+                    .when_some(update, |bar, release| {
+                        bar.child(update_button(
+                            release,
+                            update_download,
+                            compact,
+                            update_state,
+                        ))
+                        .child(drag_area())
+                    })
                     .child(
                         title_button("nav-back", icons::CHEVRON_LEFT, "Back")
                             .opacity(if can_back { 0.78 } else { 0.4 })
@@ -607,9 +627,6 @@ impl AppView {
                             this.go(Target::Modal(Modal::Changelog), cx)
                         })),
                     )
-                    .when_some(update, |bar, release| {
-                        bar.child(update_button(release, update_download, update_state))
-                    })
                     .child(drag_area())
                     .when(own_controls, |bar| {
                         bar.child(
@@ -1109,49 +1126,71 @@ fn game_switcher(state: &Entity<AppState>, cx: &mut Context<AppView>) -> impl In
     .with_priority(2)
 }
 
-/// The title bar's "Update" button, shown when a newer release exists. A
-/// click downloads and installs the release (Riftlight quits while the
-/// installer runs), or opens the release page when there is no file for
-/// this platform. While the file downloads, the button shows the percent.
+/// The title bar's "Update" button beside the logo, shown when a newer
+/// release exists. A click downloads and installs the release (Riftlight
+/// quits while the installer runs), or opens the release page when there is
+/// no file for this platform. While the file downloads, the button fills up
+/// and shows the percent. `compact` leaves out the icon and long label.
 fn update_button(
     release: rl_engine::update::Release,
     downloading: Option<u8>,
+    compact: bool,
     state: Entity<AppState>,
 ) -> impl IntoElement {
     let (label, hint) = match (downloading, &release.download) {
         (Some(percent), _) => (
-            format!("Downloading {percent}%"),
+            if compact {
+                format!("{percent}%")
+            } else {
+                format!("Updating {percent}%")
+            },
             format!("Riftlight restarts when {} is installed", release.version),
         ),
         (None, Some(_)) => (
-            format!("Update to {}", release.version),
+            "Update".to_owned(),
             format!("Download and install Riftlight {}", release.version),
         ),
         (None, None) => (
-            format!("Update to {}", release.version),
+            "Update".to_owned(),
             format!("Open the download page for Riftlight {}", release.version),
         ),
     };
     div()
         .id("nav-update")
-        .ml(px(6.))
-        .h(px(26.))
-        .px(px(10.))
+        .relative()
+        .flex_none()
+        .ml(theme::SPACE_2)
+        .h(px(28.))
+        .px(if compact { px(10.) } else { theme::SPACE_3 })
         .flex()
         .items_center()
         .gap(px(6.))
         .rounded(theme::RADIUS_SMALL)
         .bg(theme::ENABLED_FILL)
-        .text_size(theme::META)
+        .text_size(theme::LABEL)
         .font_weight(theme::SEMIBOLD)
         .text_color(theme::ONLINE)
+        .when_some(downloading, |d, percent| {
+            d.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .h_full()
+                    .w(relative(f32::from(percent.min(100)) / 100.))
+                    .rounded(theme::RADIUS_SMALL)
+                    .bg(theme::TOGGLE_ON),
+            )
+        })
         .when(downloading.is_none(), |d| {
             d.cursor_pointer()
                 .hover(|s| s.bg(theme::TOGGLE_ON))
                 .on_click(move |_, _, cx| state.update(cx, |s, cx| s.install_update(cx)))
         })
         .tooltip(tooltip(hint))
-        .child(icon(icons::CARET_UP, px(14.), theme::ONLINE))
+        .when(!compact, |d| {
+            d.child(icon(icons::DOWNLOAD, px(14.), theme::ONLINE))
+        })
         .child(tabular(div().child(label)))
 }
 
@@ -1347,10 +1386,7 @@ impl Render for AppView {
             )
             .when(show_banner, |d| d.child(live_banner(cx)))
             .children(dialog)
-            // Toasts sit above the banner so they never cover its button.
-            .child(toast_stack(&self.state, cx).when(show_banner, |d| {
-                d.bottom(theme::SPACE_4 + LIVE_BANNER_HEIGHT + theme::SPACE_2)
-            }))
+            .child(toast_stack(&self.state, cx))
     }
 }
 
