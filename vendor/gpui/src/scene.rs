@@ -125,17 +125,37 @@ impl Scene {
     }
 
     // Riftlight patch: replay a wheel frame. Only the scroll area's children
-    // move. Recompute draw order because they can now overlap fixed elements.
+    // and its scrollbar thumb move, each by its own distance. Recompute draw
+    // order because they can now overlap fixed elements.
     pub(crate) fn replay_scroll(
         &mut self,
         source: &Scene,
         children: Range<usize>,
         delta: Point<ScaledPixels>,
+        thumb: Option<(Range<usize>, Point<ScaledPixels>)>,
         clip: Bounds<ScaledPixels>,
     ) {
         self.clear();
         self.replay(0..children.start, source);
-        for operation in &source.paint_operations[children.clone()] {
+        self.replay_moved(children.clone(), source, delta, clip);
+        let mut rest = children.end;
+        if let Some((thumb, delta)) = thumb {
+            self.replay(rest..thumb.start, source);
+            self.replay_moved(thumb.clone(), source, delta, clip);
+            rest = thumb.end;
+        }
+        self.replay(rest..source.len(), source);
+        self.finish();
+    }
+
+    fn replay_moved(
+        &mut self,
+        range: Range<usize>,
+        source: &Scene,
+        delta: Point<ScaledPixels>,
+        clip: Bounds<ScaledPixels>,
+    ) {
+        for operation in &source.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => {
                     if !(*primitive.bounds() + delta).intersects(&clip) {
@@ -149,8 +169,6 @@ impl Scene {
                 PaintOperation::EndLayer => self.pop_layer(),
             }
         }
-        self.replay(children.end..source.len(), source);
-        self.finish();
     }
 
     pub fn finish(&mut self) {

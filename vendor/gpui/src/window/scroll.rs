@@ -1,9 +1,9 @@
-//! Riftlight patch: reuse the last layout while a wheel animation is the
-//! only thing changing. Keep the original scene and hitboxes so reversing
-//! direction never loses content at a clipped edge.
+//! Riftlight patch: reuse the last layout while a wheel animation or a
+//! scrollbar drag is the only thing changing. Keep the original scene and
+//! hitboxes so reversing direction never loses content at a clipped edge.
 
 use super::*;
-use crate::SmoothScroll;
+use crate::{ScrollHandle, SmoothScroll};
 
 // Cover several quick wheel steps without recording an entire long page.
 const OVERSCAN: Pixels = px(1536.);
@@ -18,6 +18,9 @@ pub(super) struct ScrollFrame {
     first_hitbox: usize,
     hitboxes: Vec<Hitbox>,
     children: Range<usize>,
+    /// The scrollbar thumb's drawing commands, and how far it moves per
+    /// pixel of the offset.
+    thumb: Option<(Range<usize>, f32)>,
     requested: bool,
 }
 
@@ -52,6 +55,50 @@ impl Window {
         }
     }
 
+    /// Paints the scrollbar thumb of the area that `handle` tracks, after
+    /// the area itself. The thumb moves `ratio` pixels per pixel of the
+    /// offset, also in frames that reuse the last layout.
+    pub fn paint_scroll_thumb(
+        &mut self,
+        handle: &ScrollHandle,
+        ratio: f32,
+        f: impl FnOnce(&mut Self),
+    ) {
+        let start = self.next_frame.scene.len();
+        f(self);
+        let end = self.next_frame.scene.len();
+        if let Some(scroll) = &mut self.scroll_frame
+            && Rc::ptr_eq(&scroll.animation, &handle.smooth_scroll())
+            && scroll.children.end <= start
+        {
+            scroll.thumb = Some((start..end, ratio));
+        }
+    }
+
+    /// Moves the area that `handle` tracks to `offset` while its scrollbar
+    /// is dragged. `view` is the view that draws the area. Call
+    /// [`ScrollHandle::end_drag`] and notify `view` when the drag ends.
+    pub fn drag_scroll(
+        &mut self,
+        handle: &ScrollHandle,
+        offset: Point<Pixels>,
+        view: EntityId,
+        cx: &mut App,
+    ) {
+        handle.drag_to(offset);
+        let dirty = self.invalidator.is_dirty();
+        if let Some(scroll) = &mut self.scroll_frame
+            && scroll.view == view
+            && Rc::ptr_eq(&scroll.animation, &handle.smooth_scroll())
+            && (scroll.requested || !dirty)
+        {
+            scroll.requested = true;
+            self.invalidator.set_dirty(true);
+        } else {
+            cx.notify(view);
+        }
+    }
+
     pub(crate) fn scrolling(&self, animation: &Rc<RefCell<SmoothScroll>>) -> bool {
         self.scroll_frame
             .as_ref()
@@ -64,7 +111,7 @@ impl Window {
         offset: &Rc<RefCell<Point<Pixels>>>,
         f: impl FnOnce(&mut Self),
     ) {
-        if self.scroll_frame.is_some() || !animation.borrow().running() {
+        if self.scroll_frame.is_some() || !animation.borrow().moving() {
             return f(self);
         }
         let scroll = ScrollFrame {
@@ -77,6 +124,7 @@ impl Window {
             first_hitbox: self.next_frame.hitboxes.len(),
             hitboxes: Vec::new(),
             children: 0..0,
+            thumb: None,
             requested: false,
         };
         self.content_mask_stack.push(scroll.mask());
@@ -128,7 +176,8 @@ impl Window {
             let mut animation = scroll.animation.borrow_mut();
             animation.advance(&mut offset);
             let delta = *offset - scroll.origin;
-            if animation.running() && delta.x.is_zero() && scroll.travel.contains(&delta.y) {
+            if animation.moving() && delta.x.is_zero() && scroll.travel.contains(&delta.y) {
+                let running = animation.running();
                 drop(animation);
                 drop(offset);
                 scroll.requested = false;
@@ -136,7 +185,10 @@ impl Window {
                 self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position);
                 self.reset_cursor_style(cx);
                 self.invalidator.set_dirty(false);
-                self.request_scroll_frame(scroll.view);
+                // A drag asks for a frame when the mouse moves.
+                if running {
+                    self.request_scroll_frame(scroll.view);
+                }
                 self.scroll_frame = Some(scroll);
                 self.clip_scroll_frame();
                 self.needs_present.set(true);
@@ -156,6 +208,9 @@ impl Window {
                 &self.rendered_frame.scene,
                 scroll.children.clone(),
                 delta.scale(scale).map(|p| p.round()),
+                scroll.thumb.clone().map(|(thumb, ratio)| {
+                    (thumb, point(px(0.), delta.y * ratio).scale(scale))
+                }),
                 scroll.clip.bounds.scale(scale),
             );
         }

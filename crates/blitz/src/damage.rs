@@ -31,7 +31,7 @@ impl DamageShare {
         let (physical, magic, true_damage) =
             (physical.max(0.0), magic.max(0.0), true_damage.max(0.0));
         let total = physical + magic + true_damage;
-        (total > 0.0).then(|| DamageShare {
+        (total > 0.0).then_some(DamageShare {
             physical: physical / total,
             magic: magic / total,
             true_damage: true_damage / total,

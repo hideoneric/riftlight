@@ -2515,8 +2515,10 @@ impl Interactivity {
                         ScrollDelta::Pixels(_) => false,
                     };
                     let mut scroll_offset = scroll_offset.borrow_mut();
-                    let scrolling = window.scrolling(&smooth);
+                    let recorded = window.scrolling(&smooth);
                     let mut smooth = smooth.borrow_mut();
+                    // A running animation has already asked for a frame.
+                    let scrolling = recorded && smooth.running();
                     let from = smooth.target.unwrap_or(*scroll_offset);
                     let to = smooth.clamp(point(from.x + delta_x, from.y + delta_y));
                     if to == from {
@@ -2681,6 +2683,8 @@ pub(crate) struct SmoothScroll {
     moved_at: Option<Instant>,
     /// The largest offset from the last layout.
     max: Size<Pixels>,
+    /// The scrollbar is being dragged.
+    dragged: bool,
 }
 
 impl SmoothScroll {
@@ -2708,6 +2712,12 @@ impl SmoothScroll {
 
     pub(crate) fn running(&self) -> bool {
         self.target.is_some()
+    }
+
+    /// Whether the offset is about to change again, so that recording the
+    /// area for the next frames pays off.
+    pub(crate) fn moving(&self) -> bool {
+        self.running() || self.dragged
     }
 
     pub(crate) fn advance(&mut self, offset: &mut Point<Pixels>) {
@@ -3449,6 +3459,22 @@ impl ScrollHandle {
         *state.offset.borrow_mut() = position;
         // Riftlight patch: an explicit offset ends a wheel animation.
         state.smooth.borrow_mut().stop();
+    }
+
+    /// Riftlight patch: `set_offset` for a scrollbar drag. See
+    /// `Window::drag_scroll`.
+    pub(crate) fn drag_to(&self, position: Point<Pixels>) {
+        self.set_offset(position);
+        self.0.borrow().smooth.borrow_mut().dragged = true;
+    }
+
+    /// Riftlight patch: ends a scrollbar drag.
+    pub fn end_drag(&self) {
+        self.0.borrow().smooth.borrow_mut().dragged = false;
+    }
+
+    pub(crate) fn smooth_scroll(&self) -> Rc<RefCell<SmoothScroll>> {
+        self.0.borrow().smooth.clone()
     }
 
     /// Riftlight patch: ends a running wheel animation where it is.

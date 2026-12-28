@@ -341,13 +341,16 @@ fn scrollbar(handle: ScrollHandle, grab: Rc<Cell<Option<Pixels>>>) -> impl IntoE
                 return;
             };
             let track_top = bounds.top() + SCROLLBAR_ARROW;
-            window.paint_quad(fill(
-                Bounds::new(
-                    point(bounds.left(), track_top + thumb_top),
-                    size(SCROLLBAR_WIDTH, thumb_height),
-                ),
-                theme::MENU_HOVER,
-            ));
+            let ratio = -((track - thumb_height) / hidden);
+            window.paint_scroll_thumb(&handle, ratio, |window| {
+                window.paint_quad(fill(
+                    Bounds::new(
+                        point(bounds.left(), track_top + thumb_top),
+                        size(SCROLLBAR_WIDTH, thumb_height),
+                    ),
+                    theme::MENU_HOVER,
+                ));
+            });
             // The arrows: rows of 1, 3 and 5 pixels.
             let center = bounds.left() + SCROLLBAR_WIDTH / 2.;
             for row in 0..3 {
@@ -362,12 +365,22 @@ fn scrollbar(handle: ScrollHandle, grab: Rc<Cell<Option<Pixels>>>) -> impl IntoE
             }
 
             // Moves the thumb's top to `top` below the track's top.
+            let view_id = window.current_view();
             let scroll_to = {
                 let handle = handle.clone();
-                move |top: Pixels, window: &mut Window| {
+                move |top: Pixels, window: &mut Window, cx: &mut App| {
                     let part = (top / (track - thumb_height)).clamp(0., 1.);
-                    handle.set_offset(point(handle.offset().x, -hidden * part));
-                    window.refresh();
+                    let offset = point(handle.offset().x, -hidden * part);
+                    window.drag_scroll(&handle, offset, view_id, cx);
+                }
+            };
+            let end_drag = {
+                let (handle, grab) = (handle.clone(), grab.clone());
+                move |cx: &mut App| {
+                    if grab.take().is_some() {
+                        handle.end_drag();
+                        cx.notify(view_id);
+                    }
                 }
             };
             window.on_mouse_event({
@@ -379,33 +392,40 @@ fn scrollbar(handle: ScrollHandle, grab: Rc<Cell<Option<Pixels>>>) -> impl IntoE
                     {
                         return;
                     }
+                    // The thumb may have moved since this layout.
+                    handle.stop_wheel_scroll();
+                    let Some((thumb_top, _)) =
+                        scrollbar_thumb(track, view, hidden, -handle.offset().y)
+                    else {
+                        return;
+                    };
                     let y = event.position.y - track_top;
                     if y >= thumb_top && y <= thumb_top + thumb_height {
                         grab.set(Some(y - thumb_top));
                     } else {
                         // A click beside the thumb brings it to the pointer.
                         grab.set(Some(thumb_height / 2.));
-                        scroll_to(y - thumb_height / 2., window);
+                        scroll_to(y - thumb_height / 2., window, cx);
                     }
                     cx.stop_propagation();
                 }
             });
             window.on_mouse_event({
-                let grab = grab.clone();
+                let end_drag = end_drag.clone();
                 move |event: &MouseMoveEvent, phase, window, cx| {
                     let Some(grabbed) = grab.get().filter(|_| phase == DispatchPhase::Capture)
                     else {
                         return;
                     };
                     if event.pressed_button == Some(MouseButton::Left) {
-                        scroll_to(event.position.y - track_top - grabbed, window);
+                        scroll_to(event.position.y - track_top - grabbed, window, cx);
                         cx.stop_propagation();
                     } else {
-                        grab.set(None);
+                        end_drag(cx);
                     }
                 }
             });
-            window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| grab.set(None));
+            window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| end_drag(cx));
         },
     )
     .absolute()
