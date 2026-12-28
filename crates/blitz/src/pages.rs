@@ -65,13 +65,11 @@ impl DamageSplit {
     /// when no damage was recorded.
     pub fn shares(&self) -> Option<[f64; 3]> {
         let total = self.physical + self.magic + self.true_damage;
-        (total > 0.0).then(|| {
-            [
-                self.physical / total,
-                self.magic / total,
-                self.true_damage / total,
-            ]
-        })
+        (total > 0.0).then_some([
+            self.physical / total,
+            self.magic / total,
+            self.true_damage / total,
+        ])
     }
 }
 
@@ -1027,7 +1025,7 @@ pub fn build_options(raw: &RawBuild, refs: &StaticRefs, ranking: Ranking) -> Bui
         runes: RuneStats::from_raw(raw),
         item_orders,
         win_rate_change: (raw.games > 0.0 && raw.previous_patch_stats.games > 0.0)
-            .then(|| raw.wins / raw.games - raw.previous_patch_stats.win_rate),
+            .then_some(raw.wins / raw.games - raw.previous_patch_stats.win_rate),
     }
 }
 

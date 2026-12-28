@@ -569,7 +569,7 @@ pub fn bench_rows(
     let target = roster.and_then(|r| r.benchmark.as_ref());
     let minutes = data.game_data.game_time / 60.0;
     let me = me(data);
-    let per_min = |v: f64| (minutes >= 1.0).then(|| v / minutes);
+    let per_min = |v: f64| (minutes >= 1.0).then_some(v / minutes);
     let scores = me.map(|p| p.scores.clone()).unwrap_or_default();
     let gold = data.active_player.as_ref().map_or(0.0, |a| a.current_gold)
         + me.map_or(0.0, |p| {
