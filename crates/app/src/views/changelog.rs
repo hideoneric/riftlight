@@ -97,6 +97,36 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.13",
+        date: Some((2026, 12, 28)),
+        sections: &[Section {
+            title: "General",
+            icon: icons::LOGO,
+            color: theme::PRIMARY,
+            notes: &[
+                Note {
+                    heading: "One click to update",
+                    body: "When a new version is out, a green Update button shows beside the \
+                           logo. Click it once and Riftlight downloads the update, installs it \
+                           and restarts. The popup about new versions is gone.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Tidier messages",
+                    body: "Messages have a new look and show at the top right. Long ones wrap, \
+                           so the close button stays inside the box.",
+                    bullets: &[],
+                },
+                Note {
+                    heading: "Smooth scrollbar",
+                    body: "The scrollbar moves along while you scroll. Before, it stood still \
+                           and then jumped to its place.",
+                    bullets: &[],
+                },
+            ],
+        }],
+    },
+    Release {
         version: "v0.1.12",
         date: Some((2026, 12, 23)),
         sections: &[Section {
