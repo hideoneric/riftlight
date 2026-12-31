@@ -14,7 +14,7 @@ use rl_engine::lcu::models::{ChampSelectPlayer, ChampSelectSession, GameflowPlay
 use rl_engine::live_game::{LiveMode, RosterRequest, load_roster};
 use rl_engine::stats::{Skill, TierGrade};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 
 fn fixture(name: &str) -> String {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -346,10 +346,13 @@ async fn other_modes_do_not_ask_for_arena_data() {
 
 #[tokio::test]
 async fn a_failed_arena_page_leaves_a_note() {
-    // Nothing listens on this port, so every request fails.
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    drop(listener);
+    // Nothing listens on this port, so every request fails. The socket stays
+    // bound, or the server of another test could get the port.
+    let socket = TcpSocket::new_v4().expect("socket");
+    socket
+        .bind("127.0.0.1:0".parse().expect("address"))
+        .expect("bind");
+    let addr = socket.local_addr().expect("addr");
     let url = format!("http://{addr}/api/v1/query_objects/prod/lol");
     let roster = load_roster(request(LiveMode::Arena, &url))
         .await
