@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyWindowHandle, App, Bounds, Global, IntoElement, MouseMoveEvent, Pixels, PlatformInput,
-    Point, Size, Styled, Task, Window, WindowId, canvas, point,
+    Point, Size, Styled, Task, Window, WindowId, canvas,
 };
 
 use crate::views::overlay_widgets::Widget;
@@ -297,7 +297,7 @@ fn pointer(window: &Window) -> Option<(Point<Pixels>, bool)> {
             .any(|key| GetAsyncKeyState(key.0.into()) < 0)
     };
     let scale = window.scale_factor();
-    let at = point(
+    let at = gpui::point(
         Pixels::from(at.x as f32 / scale),
         Pixels::from(at.y as f32 / scale),
     );
@@ -320,7 +320,7 @@ fn pointer(window: &Window) -> Option<(Point<Pixels>, bool)> {
         (at, buttons)
     };
     // AppKit counts from the bottom of the window.
-    let at = point(
+    let at = gpui::point(
         Pixels::from(at.x as f32),
         window.viewport_size().height - Pixels::from(at.y as f32),
     );
@@ -335,7 +335,7 @@ fn pointer(_window: &Window) -> Option<(Point<Pixels>, bool)> {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{px, size};
+    use gpui::{point, px, size};
 
     use super::*;
 
