@@ -97,7 +97,9 @@ impl Card {
                 "Compare your CS, gold and KDA with players of your rank as you play."
             }
             Card::JunglePathing => "Follow a clear route through your jungle camps.",
-            Card::ItemValue => "Compare the gold value of both teams' items.",
+            Card::ItemValue => {
+                "Compare the gold value of both teams' items on the open scoreboard."
+            }
             Card::LoadingScreen => {
                 "See ranks, champion stats and matchups of every player while the game loads."
             }
@@ -447,11 +449,11 @@ impl SettingsPage {
                 "Duration",
                 stepper(
                     "overlay-duration",
-                    o.duration_secs,
+                    o.show_secs,
                     112.,
                     &self.state,
                     Rc::new(|s: &mut Settings, up: bool| {
-                        let d = &mut s.overlays.objective_notifications.duration_secs;
+                        let d = &mut s.overlays.objective_notifications.show_secs;
                         *d = step(*d, up, 1, DURATION_RANGE);
                     }),
                 ),
@@ -871,8 +873,8 @@ fn preview(card: Card, state: &AppState) -> Div {
             center(div())
                 .flex_col()
                 .gap(px(10.))
-                .child(timer_pill("Baron", "48s", theme::AP))
-                .child(timer_pill("Dragon", "31s", theme::ACCENT)),
+                .child(timer_pill("Baron", "59s", theme::AP))
+                .child(timer_pill("Dragon", "57s", theme::ACCENT)),
         ),
         Card::AramHealth => base
             .bg(gpui::linear_gradient(
@@ -1112,7 +1114,7 @@ fn preview(card: Card, state: &AppState) -> Div {
     }
 }
 
-/// "Baron 48s" timer row.
+/// "Baron 59s" timer row.
 fn timer_pill(name: &'static str, time: &'static str, color: gpui::Rgba) -> Div {
     div()
         .w(px(190.))

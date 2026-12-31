@@ -119,6 +119,12 @@ window
               toggle_on from the left. The version then needs 1400px. Under
               1300px the button takes the wordmark's place, without the icon
               and with only "<n>%" while it downloads
+              On macOS the system's window buttons sit at the left end,
+              12px from the left and top of the bar, and the mark starts at
+              84px instead of 16px (Riftlight's own). The widths above are
+              then 136px larger, and under 1140px the wordmark is left out
+              without an update too. In full screen macOS hides the buttons
+              and the bar is laid out as on Windows
     middle    search field 448x28, radius 8, title_field fill, 21px icon,
               placeholder 12 medium shade2, 19px "Ctrl" and "K" chips;
               centered in the window
@@ -644,7 +650,10 @@ reason and "Retry".
    top right, "41,003 GAMES" `micro` under it. Every chip has the `shade5`
    fill without a visible border; the selected one gets a 1px lighter
    border. Clicking a chip swaps the page.
-3. Two tree columns side by side, 28px apart:
+3. Two tree columns side by side, 28px apart (439px in all). They never
+   stack: in a window under about 1088px wide, Riftlight shrinks the runes,
+   shards and gaps together until both columns fit beside the build list and
+   the items (about 70% at the 960px minimum).
    - Primary tree (253px wide): a row of five 16px tree icons (active one in
      its tree color), then the keystone row 22px below (52px icons, 67px
      pitch, the chosen one lit and the others dimmed), then 22px lower three
@@ -1133,38 +1142,60 @@ widgets keep their distance to the screen center, and everything scales with
 the screen height and the UI scale setting. Widget windows are transparent;
 panels use a dark fill (#17191E) whose opacity follows the BG transparency
 setting. Widgets that follow the minimap are placed for `MinimapScale=2.25`;
-they scale with the minimap's size and corner instead of the UI scale.
+they scale with the minimap's size and corner instead of the UI scale. The
+loading screen cards lie on League's cards and the item differences on its
+scoreboard, so the UI scale does not apply to them either.
 
 | Widget | Place (x, y, w, h) | Shows |
 |---|---|---|
-| Loading screen | 140, 55, 1720 x 1015 | while the game loads |
+| Loading screen | 247, 36, 1643 x 1064, no UI scale | while the game loads, never again once it has started; not in Arena |
 | Benchmark box | 1872, 62, 126 x (33 + 18.5 per row) | always, or while dead |
 | Settings panel | 1825, 62, 172 x 528 | gear in the benchmark box |
-| Objective alert | 840, 143, 146 x 31, 30 more for its close button | 90 s before an epic monster spawns |
-| Item difference | 965, 335, 70 x 372 | while dead |
+| Objective alert | 840, 143, 146 x 31, 30 more for its close button | for 5 s, from 1 minute before an epic monster spawns; its settings change the size, time and number of reminders |
+| Item difference per row | 976, 342, 48 x 357, no UI scale | while the scoreboard is open |
+| Item difference of the teams | 974, 226, 52 x 47, no UI scale | with the rows |
 | Skill order | 842, 970, 174 x 18 | while a skill point is unspent |
 | Trinket reminder | 1219, 1017, 24 x 18 | level 9+ with a Stealth Ward |
 | Ultimate ranks | 1650, 640, 340 x 26, follows the minimap | Summoner's Rift and ARAM, unless the portraits are on the left |
 | ARAM relic timers | 1730, 880, 180 x 135, follows the minimap | ARAM, before 2:30 |
 | Augments / Arena items | 540, 682, 920 x 68 (Mayhem 548, 695, 904 x 67) | while cards with known tiers are on screen |
-| Timer panel | 24, 180, 300 x 380 px, not scaled | Summoner's Rift |
+| Timer panel | 24, 180, 300 x 515 px, not scaled; 323 px high with only the camps, 234 px with only the objectives | Summoner's Rift |
 
 ### Loading screen
 
-Ten cards of 253x462 in two rows (allies on top, 14px gaps, "vs" between the
-rows) with the Live Game card layout at loading screen size: division at 16,
-W - L at 30, name at 142 (16px), champion at 160, portrait at 216, mastery at
-290, stats at 312 and 328, damage bars 17px tall 13px from the bottom. The
-local player's name has the Riftlight mark in front. Cards have radius 10
+The cards lie exactly on League's own cards, which differs from the
+reference (owner's choice, 2026-12-31): same rows, columns and player order.
+There is no panel behind them. Measured on two 2560x1440 loading screens:
+cards of 264x480, 308.6px apart and centered on x 996.5, with the rows at y 71
+and 617.5. League scales them with the screen height, so they stay centered at
+16:10 and 21:9. A team with fewer than five players is centered too.
+
+The blue team (100) is always on top, whichever team the local player is on.
+Within a team the cards go by position, top to support. In modes without
+positions (ARAM) they follow the game's own player list
+(`LiveRoster::players`).
+
+Cards use the Live Game card layout at loading screen size: division at 10,
+W - L under it, name at 132 (16px), champion under it, portrait at 196,
+mastery at 282, stats under it, damage bars 17px tall 13px from the bottom.
+The local player's name has the Riftlight mark in front. Cards have radius 10
 and a 2px dark ring between the border and the picture.
 
-Right column, 330px wide: "Your Team" (cyan) and "Enemy Team" (orange red)
-panels of 193px with the title in 16px, "Damage Mix N/10" with ten small
-blocks, a Physical / Magic / True legend and a damage donut of 124px with
-"NN% AD" in its center (physical, magic and true damage clockwise from the
-top). Under them five lane rows of 37px: ally portrait, a bar filled to
-the lane win rate with the rate in 13.5px bold, enemy portrait. A "Click to
-Hide" button closes the overlay for that game.
+The gap between the rows holds the five lane rows, one per column, 37px tall
+at y 566: ally portrait, a bar filled to the lane win rate with the rate in
+13.5px bold, enemy portrait. They pair players by position, so in role queue
+games each one sits between the two cards it compares.
+
+Beside each row, 8px right of the last card, is the panel of that team, "Your
+Team" (cyan) or "Enemy Team" (orange red), 136x266: the title in 15px,
+"Damage Mix N/10" with ten small blocks, a Physical / Magic / True legend and
+a damage donut of 108px with "NN% AD" in its center (physical, magic and true
+damage clockwise from the top). It fits the free space of a 16:10 screen. A
+4:3 screen has no space beside the cards, so the window ends at the screen's
+edge and the panels are cut off.
+
+A "Click to Hide" button of 120x24 above the last column closes the overlay
+for that game.
 
 ### Benchmark box and settings
 
@@ -1172,27 +1203,46 @@ The box shows the RIFTLIGHT wordmark in a darker 28px strip; on hover (or
 always, with "Hide Settings" off) the Riftlight mark, a lock and a gear. The
 panel under the pointer uses the Hover Transparency setting. Rows are 18.5px: label (10.5px bold) and "value / target" (11px),
 the value teal at or over the target, gray within 10% under it and red
-further under. The lock lets the overlay windows be dragged; the gear opens
-the settings panel.
+further under. The player's value is a number from the first second ("0.0",
+"0%", level 1); only an unknown target prints "--". CSM uses the exact creep
+score from the game's HUD, or the API's value, which counts in tens, when the
+HUD cannot be read. GPM counts the gold in hand and the full cost of the
+items. CSM and GPM divide by at least one minute. The value stays gray for the
+first two minutes, KP also until the team has a kill, and KDA until the player
+has a kill, death or assist. The lock lets the overlay windows be dragged; the
+gear opens the settings panel.
 
 Settings panel: RIFTLIGHT wordmark with a close button, then BENCHMARKING
 (CSM, GPM, KP, KDA, LVL, Always Visible), OTHER OVERLAYS (Item Difference,
 Jungle Path, Objective Alerts, Minimap Timers, Ultimate Timers, Skill Order, Trinket
 Reminder) and GENERAL (Hide Settings, then the UI Scale, BG Transparency and
 Hover Transparency sliders). The reference's "Click Through UI" is left out:
-gpui has no windows that let clicks through. Rows are 19.5px
+widgets always let clicks through, except on their controls. Rows are 19.5px
 with 25x14 switches; sliders are 14px dark blue bars with a blue thumb and the
 value centered.
 
 ### Small widgets
 
 - Objective alert: monster icon, name and "57s" in 11.5px bold, with a 2.5px
-  bar in the monster's color along the bottom that shrinks with the time left
-  over a dim track. The X beside it closes the alert for this spawn.
-- Item difference: one 29px diamond per lane (tinted with its color, brown
-  edge), 77.5px apart, with one arrow (or
-  two at 3000 gold and over) pointing to the side with more item gold and the
-  difference under it; blue when the ally leads, red when the enemy leads.
+  bar in the monster's color along the bottom that runs out over a dim track
+  in the 5 s the alert shows. From over a minute the time reads "1:30". Alerts
+  due at the same time show one after the other. The X beside it closes this
+  reminder. Small is 0.8 and Large 1.25 times the size of Medium.
+- Item difference: one 29px diamond per scoreboard row, 79px apart like the
+  rows, in the gap between the teams. Dark blue (#0B2033) when the ally
+  leads, dark red (#371616) when the enemy leads, with a 1.7px olive edge
+  (#3B392E). One arrow (6 x 9.4px, #52B3FA or #D6374F; two at 3000 and over)
+  points to the side with more item value. The difference is under it in 10px
+  bold (#6A9DCA or #B3524D) with a dark edge. The blue side is always on the
+  left, so on the red side the allies are on the right. A row with a player
+  on one side only has no diamond.
+- Item difference of the teams: the same diamond at 32px with a 12px number,
+  on the top edge of the scoreboard's header, just above the sword between
+  the kill scores. It counts every player and has two arrows from 15,000.
+  The reference also shows each team's own total beside it; Riftlight leaves
+  them out, so the window covers less of the game.
+- Both compare the full cost of the items players hold, not their gold: the
+  game reports no gold for other players.
 - Skill order: a white down chevron (24x15, dark outline) above the level-up
   button of the next ability. The reference also frames the button in gold;
   Riftlight leaves the button uncovered so it stays clickable.
@@ -1208,9 +1258,10 @@ value centered.
 
 ### Timer panel
 
-The objective and camp timer panel is a 300x380 window on the left (layout
-below). It shows on Summoner's Rift when either timer setting is on; its close
-button turns both off.
+The objective and camp timer panel is a 300px wide window on the left, high
+enough for five objectives and every camp (layout below). It shows on
+Summoner's Rift when either timer setting is on; its close button turns both
+off. Inhibitors can make it scroll; then its right edge takes the mouse too.
 
 ## Overlays and timers
 

@@ -166,13 +166,18 @@ Choose **Return to game** on another page to get back to the roster.
 - For overlays, set League to **Borderless** or **Windowed**. Turn on
   **Enable overlays** in **App Settings**, then open **Overlays** under
   **League of Legends**. Choose objective alerts, skill reminders or
-  performance benchmarks. Each widget intercepts clicks inside its window.
+  performance benchmarks. Clicks on a widget go through to the game, except
+  on its buttons, the timer panel's camp rows and header, and the overlay
+  settings panel.
 - In Arena, Blitz.gg supplies item and augment tiers for your champion.
   Arena builds are for reference only.
 - When ARAM Mayhem or Arena offers you three augments or items, Riftlight
   reads their names from the screen and shows their tiers under the cards.
   Windows needs the language pack of your game's language. macOS asks for
   the Screen Recording permission.
+- The CSM benchmark reads your creep score from the top right corner of the
+  screen, because the game's API counts it in tens. On macOS it does so only
+  when Riftlight has the Screen Recording permission.
 
 <details>
 <summary>Live Game and overlay screenshots</summary>

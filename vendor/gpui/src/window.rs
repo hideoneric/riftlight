@@ -1286,9 +1286,13 @@ impl Window {
     }
 }
 
+// Riftlight patch: public, so an application can call `Window::dispatch_event`.
+/// What the handlers of an event asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct DispatchEventResult {
+pub struct DispatchEventResult {
+    /// No handler stopped the event.
     pub propagate: bool,
+    /// A handler prevented the default action.
     pub default_prevented: bool,
 }
 

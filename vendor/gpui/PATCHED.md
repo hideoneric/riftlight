@@ -1,8 +1,9 @@
 # Patched gpui 0.2.2
 
-This is gpui 0.2.2 from crates.io with four changes: Windows idle CPU
+This is gpui 0.2.2 from crates.io with five changes: Windows idle CPU
 (the vsync thread), browser-like wheel scrolling, shaped text kept
-across frames, and the alignment of wrapped lines. The root `Cargo.toml` applies it with `[patch.crates-io]`.
+across frames, the alignment of wrapped lines, and a public
+`DispatchEventResult`. The root `Cargo.toml` applies it with `[patch.crates-io]`.
 The `examples/` and `tests/` folders of the crate are left out, and their
 `[[example]]` and `[[test]]` entries are removed from `Cargo.toml`. Nothing
 else differs from the published crate.
@@ -126,12 +127,20 @@ every centered line but the last sat about 2px too far left, and right
 aligned lines ended early. `aligned_origin_x` in `src/text_system/line.rs`
 leaves those spaces out. It gets the line's text to find them.
 
+## Public `DispatchEventResult`
+
+`Window::dispatch_event` is public, but stock gpui keeps its return type
+private, so an application cannot call it. The type is public here
+(`src/window.rs`). The overlay windows use it to pass on the mouse moves
+they miss while clicks go through them (`crates/app/src/overlay/mouse.rs`).
+
 ## Updating gpui
 
 When moving to a newer gpui, copy the new crate here and apply the
 changes again (search for "Riftlight patch"). Drop the vsync change if the
 Windows vsync thread no longer redraws every window on every vblank, the
 wheel change if gpui eases wheel steps itself, the text change if
-`LineLayoutCache` keeps lines longer than two frames, and the alignment
-change if gpui trims wrapped lines itself. Once none is needed,
+`LineLayoutCache` keeps lines longer than two frames, the alignment
+change if gpui trims wrapped lines itself, and the `DispatchEventResult`
+change if the type is public. Once none is needed,
 delete this folder and the `gpui` line under `[patch.crates-io]`.

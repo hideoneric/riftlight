@@ -425,6 +425,17 @@ pub enum OverlaySize {
     Large,
 }
 
+impl OverlaySize {
+    /// Factor on the size at [`OverlaySize::Medium`].
+    pub fn scale(self) -> f32 {
+        match self {
+            OverlaySize::Small => 0.8,
+            OverlaySize::Medium => 1.0,
+            OverlaySize::Large => 1.25,
+        }
+    }
+}
+
 /// How much an overlay shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DisplayMode {
@@ -526,8 +537,10 @@ impl BenchmarkDivision {
 pub struct ObjectiveNotifications {
     /// Size of the notification.
     pub size: OverlaySize,
-    /// How long a notification stays, in seconds.
-    pub duration_secs: u32,
+    /// How long a notification stays, in seconds. Files from before 0.1.14
+    /// have a `duration_secs` instead. It had no effect and its default was
+    /// 10, so it is not read.
+    pub show_secs: u32,
     /// Remind this many seconds before an objective spawns, one entry per
     /// reminder.
     pub reminders_secs: Vec<u32>,
@@ -537,7 +550,7 @@ impl Default for ObjectiveNotifications {
     fn default() -> Self {
         ObjectiveNotifications {
             size: OverlaySize::Medium,
-            duration_secs: 10,
+            show_secs: 5,
             reminders_secs: vec![60],
         }
     }

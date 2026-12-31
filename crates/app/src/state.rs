@@ -226,8 +226,8 @@ pub struct OverlayUi {
     pub settings_open: bool,
     /// Game id whose loading screen overlay the user hid.
     pub hidden_loading: Option<u64>,
-    /// Objective alert the user closed: the monster and its spawn time in
-    /// game seconds.
+    /// Objective alert the user closed: the monster and when the reminder
+    /// was due, in game seconds.
     pub closed_alert: Option<(rl_engine::live_client::ObjectiveKind, f64)>,
     /// Overlay windows can be dragged (lock in the benchmark box).
     pub unlocked: bool,
@@ -237,6 +237,11 @@ pub struct OverlayUi {
     /// Tiers of the augment or Arena item cards on screen (set by
     /// `crate::offer_reader`).
     pub offers: Option<crate::offer_reader::Offers>,
+    /// The player's creep score as last read from the game's HUD (set by
+    /// `crate::cs_reader`, which also decides when it still counts).
+    pub creep_score: Option<u32>,
+    /// League's scoreboard is open (set by `crate::scoreboard`).
+    pub scoreboard_open: bool,
 }
 
 /// How long a requested image counts as still loading (see
@@ -304,6 +309,8 @@ pub struct AppState {
     pub benchmarks: HashMap<BenchmarkKey, BenchmarkState>,
     /// End of game stats of the last game.
     pub end_of_game: Option<Box<EogStatsBlock>>,
+    /// The game is on its loading screen.
+    pub game_loading: bool,
     /// Live game data, objective timers and manual camp timers while a game
     /// runs.
     pub live_game: Option<LiveGameSnapshot>,
@@ -318,6 +325,8 @@ pub struct AppState {
     pub overlay_ui: OverlayUi,
     /// Where the game draws the minimap.
     pub hud: rl_engine::HudSettings,
+    /// The keys that open the scoreboard.
+    pub scoreboard_keys: rl_engine::ScoreboardKeys,
     /// Data Dragon static data, once loaded.
     pub static_data: Option<Arc<StaticData>>,
     /// Crawler progress, once the crawler has reported. A change does not
@@ -406,11 +415,13 @@ impl AppState {
             selected_match: MatchState::default(),
             benchmarks: HashMap::new(),
             end_of_game: None,
+            game_loading: false,
             live_game: None,
             live_roster: None,
             live_build: ChampionState::default(),
             overlay_ui: OverlayUi::default(),
             hud: rl_engine::HudSettings::default(),
+            scoreboard_keys: rl_engine::ScoreboardKeys::default(),
             static_data: None,
             crawler: None,
             found_profiles: VecDeque::new(),
@@ -460,6 +471,11 @@ impl AppState {
         // appears or goes away.
         if let EngineEvent::LiveGame(snapshot) = event {
             let started_or_ended = self.live_game.is_some() != snapshot.is_some();
+            if snapshot.is_none() {
+                self.overlay_ui.creep_score = None;
+                // The next game has the same first spawns.
+                self.overlay_ui.closed_alert = None;
+            }
             self.live_game = snapshot;
             cx.emit(LiveUpdated);
             if started_or_ended {
@@ -545,7 +561,15 @@ impl AppState {
                 self.benchmarks.insert(key, state);
             }
             EngineEvent::EndOfGame(eog) => self.end_of_game = Some(eog),
+            EngineEvent::GameLoading(loading) => {
+                self.game_loading = loading;
+                if !loading {
+                    // Custom games can share the id 0.
+                    self.overlay_ui.hidden_loading = None;
+                }
+            }
             EngineEvent::Hud(hud) => self.hud = hud,
+            EngineEvent::ScoreboardKeys(keys) => self.scoreboard_keys = keys,
             EngineEvent::LiveRoster(roster) => self.live_roster = roster,
             EngineEvent::StaticDataReady(data) => {
                 let version_changed = self
@@ -1450,7 +1474,9 @@ pub struct CrawlerUpdated;
 impl EventEmitter<CrawlerUpdated> for AppState {}
 
 /// Emitted by [`AppState`] instead of a notify when only `live_game`
-/// changed (see [`AppState::apply`]). The overlay views subscribe to it.
+/// (see [`AppState::apply`]), the creep score read from the screen
+/// (`crate::cs_reader`) or the scoreboard (`crate::scoreboard`) changed. The
+/// overlay views subscribe to it.
 #[derive(Debug, Clone, Copy)]
 pub struct LiveUpdated;
 

@@ -520,7 +520,7 @@ impl ChampSelectPage {
 }
 
 impl Render for ChampSelectPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(view) = self.state.read(cx).champ_select.clone() else {
             return div().flex().flex_col().child(panel().child(empty_state(
                 "Not in champion select. This page fills in when your next draft starts.",
@@ -553,7 +553,7 @@ impl Render for ChampSelectPage {
                     .child(team::damage_row(self, &view, cx))
                     .child(team::cards(self, &view, cx));
             }
-            (_, Tab::Builds) => builds::body(self, &view, cx),
+            (_, Tab::Builds) => builds::body(self, &view, window.viewport_size().width, cx),
             (_, Tab::Suggestions) => suggestions::body(self, &view, cx),
         };
         div()

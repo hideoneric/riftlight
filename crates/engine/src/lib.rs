@@ -18,7 +18,9 @@ pub mod champion_page;
 pub mod content;
 mod error;
 pub mod events;
+mod game_load;
 pub mod hud;
+pub mod keybinds;
 pub mod last_profile;
 pub mod live_game;
 pub mod lp_history;
@@ -45,6 +47,7 @@ pub use events::{
     ImportReport, LiveGameSnapshot, MemberRank, Notification, NotificationLevel, RankView,
 };
 pub use hud::HudSettings;
+pub use keybinds::{KeyChord, ScoreboardKeys};
 pub use live_game::{
     ArenaBuild, AugmentTier, ChampionRecord, LiveMode, LiveRoster, RosterPlayer, TieredItem,
 };

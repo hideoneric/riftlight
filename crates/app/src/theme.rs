@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use gpui::{FontFeatures, FontWeight, Pixels, Rgba, px};
+use gpui::{FontFeatures, FontWeight, Pixels, Point, Rgba, px};
 use rl_engine::stats::TierGrade;
 
 /// Builds an opaque color from `0xRRGGBB`.
@@ -568,6 +568,16 @@ pub const RADIUS_CONTROL: Pixels = px(8.);
 
 /// Title bar height (wordmark, search, window controls).
 pub const TITLE_BAR_HEIGHT: Pixels = px(40.);
+/// Top left corner of the macOS window buttons (close, minimize, zoom) in the
+/// title bar. AppKit's buttons are 16px tall, so this centers them.
+pub const MAC_WINDOW_BUTTONS: Point<Pixels> = Point {
+    x: px(12.),
+    y: px(12.),
+};
+/// Where the title bar's content starts beside the macOS window buttons.
+/// They end 54 to 60px after their left edge, depending on the macOS
+/// version.
+pub const MAC_WINDOW_BUTTONS_INSET: Pixels = px(84.);
 /// Nav row height (profile switcher and menus).
 pub const NAV_ROW_HEIGHT: Pixels = px(40.);
 /// Width of the page column.

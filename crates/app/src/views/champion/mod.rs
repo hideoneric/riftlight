@@ -164,6 +164,8 @@ pub(super) struct Ctx<'a> {
     build_rank: RankFilter,
     name: String,
     detail: Option<&'a ChampionDetail>,
+    /// Width of the window.
+    viewport: gpui::Pixels,
 }
 
 impl<'a> Ctx<'a> {
@@ -680,7 +682,7 @@ impl ChampionPage {
 }
 
 impl Render for ChampionPage {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (tab, selected, view_role) = {
             let state = self.state.read(cx);
             let tab = state
@@ -743,6 +745,7 @@ impl Render for ChampionPage {
                 .champion_name(id)
                 .map_or_else(|| format!("Champion {id}"), str::to_owned),
             detail,
+            viewport: window.viewport_size().width,
         };
         let content = match tab {
             ChampionTab::Build(GameMode::Ranked) => self.ranked_build(&ctx, false, cx),

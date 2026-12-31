@@ -7,7 +7,9 @@
 //! reference pixels through [`u`], a rem length. The window sets its rem size
 //! to `16px * screen height / 1125 * UI scale`, so a widget keeps its look at
 //! any resolution. Widgets that sit on the minimap follow its size and
-//! corner instead ([`Place::minimap`]).
+//! corner instead ([`Place::minimap`]), and the loading screen cards and the
+//! item differences lie on the game's own cards and scoreboard
+//! ([`Place::pinned`]).
 //!
 //! Data comes from the Live Client Data API snapshot (`state.live_game`),
 //! the roster (`state.live_roster`) and the build of the local champion
@@ -25,19 +27,23 @@ use gpui::{
     point, prelude::*, px, rems, svg,
 };
 use rl_engine::blitz::DamageShare;
-use rl_engine::live_client::models::{AllGameData, Player};
+use rl_engine::ddragon::StaticData;
+use rl_engine::live_client::models::{AllGameData, Player, Team};
 use rl_engine::live_client::{ObjectiveKind, ObjectiveTimer, TimerState};
-use rl_engine::settings::{BenchmarkingOverlay, OverlaySettings, Settings};
-use rl_engine::stats::Skill;
+use rl_engine::settings::{BenchmarkingOverlay, ObjectiveNotifications, OverlaySettings, Settings};
+use rl_engine::stats::{Role, Skill};
 use rl_engine::{HudSettings, LiveMode, LiveRoster, RosterPlayer};
 
 use crate::assets::icons;
 use crate::components::{rank_crest, tabular, truncate_chars};
+use crate::cs_reader::creep_score;
 use crate::offer_reader::Offers;
+use crate::overlay::mouse;
 use crate::sized_image::sized_img;
 use crate::state::{AppState, LiveUpdated};
 use crate::theme;
 use crate::views::live_game::{party_label, roman, tier_letter};
+use crate::views::overlay::panel_height;
 
 /// Width of the reference screen.
 pub const REF_W: f32 = 2000.0;
@@ -57,16 +63,20 @@ const LABEL: Rgba = theme::hex(0xC5C7CC);
 const GRAY: Rgba = theme::hex(0x999CA3);
 /// Magic damage in the loading screen donut and legend.
 const DONUT_MAGIC: Rgba = theme::hex(0x41518B);
-/// Ally blue of the item difference.
-const ALLY: Rgba = theme::hex(0x52A8F0);
-/// Enemy red of the item difference.
-const ENEMY: Rgba = theme::hex(0xFF5A5A);
+/// Ally blue of the item difference: arrow, number and diamond.
+const ALLY: Rgba = theme::hex(0x52B3FA);
+const ALLY_NUMBER: Rgba = theme::hex(0x6A9DCA);
+const ALLY_FILL: Rgba = theme::hex(0x0B2033);
+/// Enemy red of the item difference: arrow, number and diamond.
+const ENEMY: Rgba = theme::hex(0xD6374F);
+const ENEMY_NUMBER: Rgba = theme::hex(0xB3524D);
+const ENEMY_FILL: Rgba = theme::hex(0x371616);
 /// Ally cyan of the loading screen.
 const LOADING_ALLY: Rgba = theme::hex(0x17ACF0);
 /// Enemy orange red of the loading screen.
 const LOADING_ENEMY: Rgba = theme::hex(0xE93D0C);
 /// Edge of the item difference diamonds.
-const DIAMOND_EDGE: Rgba = theme::hex(0x5B4A2C);
+const DIAMOND_EDGE: Rgba = theme::hex(0x3B392E);
 /// Pick rate of an offer from which it counts as popular.
 const POPULAR_OFFER: f64 = 0.15;
 /// Toggle track and knob when on.
@@ -80,8 +90,6 @@ const SLIDER: (Rgba, Rgba) = (theme::hex(0x1D3557), theme::hex(0x3B82F6));
 const STEALTH_WARD: i64 = 3340;
 /// Level from which the trinket reminder shows.
 const TRINKET_LEVEL: u32 = 9;
-/// An objective alert shows this many seconds before the spawn.
-const ALERT_LEAD: f64 = 90.0;
 /// First health relic spawns on Howling Abyss (game seconds): the inner
 /// pair, then the outer pair.
 const RELIC_SPAWNS: [f64; 2] = [105.0, 150.0];
@@ -99,10 +107,14 @@ pub enum Widget {
     Benchmark,
     /// Overlay settings, opened from the benchmark box.
     Settings,
-    /// "Dragon 57s" before an objective spawns.
+    /// "Dragon 57s", for a few seconds one minute before an epic monster
+    /// spawns.
     ObjectiveAlert,
-    /// Item gold difference per lane while the player is dead.
+    /// Item value difference on each row of the open scoreboard.
     ItemDifference,
+    /// Item value difference of the whole teams, over the kill score. Shows
+    /// together with [`Widget::ItemDifference`].
+    TeamDifference,
     /// Marker over the ability to level next.
     SkillOrder,
     /// Chevron over the trinket slot: swap to Oracle Lens.
@@ -150,6 +162,12 @@ pub struct Place {
     /// it follows the minimap's size and corner. The UI scale does not
     /// apply, because it would move the widget's parts off their spots.
     pub minimap: bool,
+    /// The widget lies on something the game draws at the center of the
+    /// screen, so the UI scale does not apply either. On a narrow screen
+    /// the window ends at the screen's right edge.
+    pub pinned: bool,
+    /// Extra factor on the UI scale, for a widget with its own size setting.
+    pub scale: f32,
 }
 
 const fn place(x: f32, y: f32, w: f32, h: f32, anchor: HAnchor, bottom: bool) -> Place {
@@ -162,6 +180,8 @@ const fn place(x: f32, y: f32, w: f32, h: f32, anchor: HAnchor, bottom: bool) ->
         bottom,
         fixed: false,
         minimap: false,
+        pinned: false,
+        scale: 1.0,
     }
 }
 
@@ -174,13 +194,14 @@ fn minimap_side(scale: f32) -> f32 {
 
 impl Widget {
     /// Every widget, in window stacking order.
-    pub const ALL: [Widget; 12] = [
+    pub const ALL: [Widget; 13] = [
         Widget::Timers,
         Widget::Loading,
         Widget::Benchmark,
         Widget::Settings,
         Widget::ObjectiveAlert,
         Widget::ItemDifference,
+        Widget::TeamDifference,
         Widget::SkillOrder,
         Widget::Trinket,
         Widget::Ultimates,
@@ -196,9 +217,19 @@ impl Widget {
         match self {
             Widget::Timers => Place {
                 fixed: true,
-                ..place(24.0, 180.0, 300.0, 380.0, Left, false)
+                ..place(
+                    24.0,
+                    180.0,
+                    300.0,
+                    panel_height(&settings.overlay),
+                    Left,
+                    false,
+                )
             },
-            Widget::Loading => place(140.0, 55.0, 1720.0, 1015.0, Center, false),
+            Widget::Loading => Place {
+                pinned: true,
+                ..place(LOADING_X, LOADING_Y, 1643.0, 1064.0, Center, false)
+            },
             Widget::Benchmark => {
                 let rows = bench_switches(&settings.overlays.benchmarking)
                     .iter()
@@ -208,8 +239,19 @@ impl Widget {
             }
             Widget::Settings => place(1825.0, 62.0, 172.0, 528.0, Right, false),
             // The pill and its close button.
-            Widget::ObjectiveAlert => place(840.0, 143.0, 176.0, 31.0, Center, false),
-            Widget::ItemDifference => place(965.0, 335.0, 70.0, 372.0, Center, false),
+            Widget::ObjectiveAlert => Place {
+                scale: settings.overlays.objective_notifications.size.scale(),
+                ..place(840.0, 143.0, 176.0, 31.0, Center, false)
+            },
+            Widget::ItemDifference => Place {
+                pinned: true,
+                ..place(976.0, 342.0, 48.0, 357.0, Center, false)
+            },
+            // Ends above the kill score, whose digits start at 274.
+            Widget::TeamDifference => Place {
+                pinned: true,
+                ..place(974.0, 226.0, 52.0, 47.0, Center, false)
+            },
             Widget::SkillOrder => place(842.0, 970.0, 174.0, 18.0, Center, true),
             Widget::Trinket => place(1219.0, 1017.0, 24.0, 18.0, Center, true),
             Widget::Ultimates => Place {
@@ -244,7 +286,11 @@ pub fn screen_bounds(
     // Minimap widgets are measured at the reference minimap size. Another
     // size scales them and their distance to the minimap's corner.
     let ref_side = minimap_side(HudSettings::default().minimap_scale);
-    let ui_scale = if place.minimap { 1.0 } else { ui_scale };
+    let ui_scale = if place.minimap || place.pinned {
+        1.0
+    } else {
+        ui_scale * place.scale
+    };
     if place.minimap {
         k0 *= minimap_side(hud.minimap_scale) / ref_side;
     }
@@ -268,6 +314,11 @@ pub fn screen_bounds(
     } else {
         top + place.y * k0
     };
+    let w = if place.pinned {
+        w.min(left + sw - x)
+    } else {
+        w
+    };
     (
         Bounds {
             origin: point(px(x.round()), px(y.round())),
@@ -280,7 +331,7 @@ pub fn screen_bounds(
 // ---------------------------------------------------------------- visibility
 
 /// The local player's entry in the Live Client player list.
-fn me(data: &AllGameData) -> Option<&Player> {
+pub(crate) fn me(data: &AllGameData) -> Option<&Player> {
     let active = data.active_player.as_ref()?;
     data.all_players.iter().find(|p| {
         (!active.riot_id.is_empty() && p.riot_id == active.riot_id)
@@ -341,9 +392,11 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
             Widget::Timers => classic && (o.objective_timers || o.camp_timers),
             Widget::Loading => {
                 v.loading_screen
-                    && state.in_game()
-                    && time < 1.0
-                    && roster.is_some_and(|r| state.overlay_ui.hidden_loading != Some(r.game_id))
+                    && state.game_loading
+                    && roster.is_some_and(|r| {
+                        r.mode != LiveMode::Arena
+                            && state.overlay_ui.hidden_loading != Some(r.game_id)
+                    })
             }
             Widget::Benchmark => {
                 classic
@@ -356,16 +409,18 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
                 classic
                     && o.objective_timers
                     && live
-                        .and_then(|l| alert(&l.objectives, time))
-                        .is_some_and(|(kind, left)| {
-                            // Closed with its X: this spawn only.
-                            state
-                                .overlay_ui
-                                .closed_alert
-                                .is_none_or(|(k, at)| k != kind || (time + left - at).abs() > 5.0)
+                        .and_then(|l| alert(&l.objectives, &v.objective_notifications, time))
+                        .is_some_and(|a| {
+                            // Closed with its X: this reminder only.
+                            state.overlay_ui.closed_alert.is_none_or(|(kind, at)| {
+                                kind != a.kind || (a.due - at).abs() >= 5.0
+                            })
                         })
             }
-            Widget::ItemDifference => classic && v.item_value_difference && dead,
+            // `crate::scoreboard` watches the scoreboard.
+            Widget::ItemDifference | Widget::TeamDifference => {
+                classic && v.item_value_difference && state.overlay_ui.scoreboard_open
+            }
             Widget::SkillOrder => {
                 v.skill_order && live.is_some() && next_skill_for(state).is_some()
             }
@@ -396,7 +451,11 @@ pub fn scene_widgets(scene: &str) -> Vec<Widget> {
         "objective_alert" => vec![Widget::Benchmark, Widget::ObjectiveAlert],
         "benchmarking" => vec![Widget::Benchmark],
         "benchmarking_settings" => vec![Widget::Settings],
-        "item_difference" => vec![Widget::Benchmark, Widget::ItemDifference],
+        "item_difference" => vec![
+            Widget::Benchmark,
+            Widget::ItemDifference,
+            Widget::TeamDifference,
+        ],
         "skill_order" => vec![Widget::Benchmark, Widget::SkillOrder, Widget::Trinket],
         "ultimate_timers" => vec![Widget::Benchmark, Widget::Ultimates],
         "aram_health" | "aram_health_timers" => vec![Widget::Relics],
@@ -426,10 +485,14 @@ pub fn render(
         },
         Widget::Benchmark => match live {
             Some(l) => benchmark_box(
-                &l.data,
-                roster(state),
+                bench_rows(
+                    &l.data,
+                    state.overlay_ui.creep_score,
+                    state.static_data.as_deref(),
+                    roster(state),
+                    &state.settings.overlays.benchmarking,
+                ),
                 o,
-                &state.settings.overlays.benchmarking,
                 entity,
                 hovered,
                 !o.hide_controls || hovered || state.overlay_ui.unlocked,
@@ -439,16 +502,19 @@ pub fn render(
         },
         Widget::Settings => settings_panel(&state.settings, entity).into_any_element(),
         Widget::ObjectiveAlert => {
-            match live.and_then(|l| alert(&l.objectives, l.data.game_data.game_time)) {
-                Some((kind, left)) => {
-                    let now = live.map_or(0.0, |l| l.data.game_data.game_time);
-                    alert_pill(kind, left, now + left, o, entity).into_any_element()
-                }
+            let now = live.map_or(0.0, |l| l.data.game_data.game_time);
+            let n = &state.settings.overlays.objective_notifications;
+            match live.and_then(|l| alert(&l.objectives, n, now)) {
+                Some(alert) => alert_pill(alert, now, n.show_secs, o, entity).into_any_element(),
                 None => empty(),
             }
         }
         Widget::ItemDifference => match live {
-            Some(l) => item_difference(&l.data).into_any_element(),
+            Some(l) => item_difference(&l.data, state.static_data.as_deref()).into_any_element(),
+            None => empty(),
+        },
+        Widget::TeamDifference => match live {
+            Some(l) => team_total(&l.data, state.static_data.as_deref()).into_any_element(),
             None => empty(),
         },
         Widget::SkillOrder => match next_skill_for(state) {
@@ -538,15 +604,21 @@ fn bench_switches(b: &BenchmarkingOverlay) -> [bool; 5] {
 pub struct BenchRow {
     /// "CSM", "GPM", "KP", "KDA" or "LVL".
     pub label: &'static str,
-    /// The player's value, `None` in the first minute.
-    pub value: Option<f64>,
+    /// The player's value. Always a number, 0 when nothing happened yet.
+    pub value: f64,
     /// The target rank's average, `None` without Blitz.gg data.
     pub target: Option<f64>,
     /// Decimals to print.
     pub decimals: usize,
     /// Print as a percentage.
     pub percent: bool,
+    /// The value says enough to be colored against the target.
+    pub judged: bool,
 }
+
+/// Minutes before the benchmark values get a color. The first minions only
+/// reach the lanes during this time, so a 0 is normal.
+const BENCH_GRACE_MINUTES: f64 = 2.0;
 
 /// Total experience needed to reach each level, from level 1.
 fn xp_to_level(level: u32) -> f64 {
@@ -560,24 +632,25 @@ pub fn level_for_xp(xp: f64) -> u32 {
     (1..=18).rev().find(|&l| xp >= xp_to_level(l)).unwrap_or(1)
 }
 
-/// The benchmark rows for the local player.
+/// The benchmark rows for the local player. `reading` is the creep score
+/// read from the screen (see `crate::cs_reader`). `items` gives the full
+/// cost of the player's items.
 pub fn bench_rows(
     data: &AllGameData,
+    reading: Option<u32>,
+    items: Option<&StaticData>,
     roster: Option<&LiveRoster>,
     b: &BenchmarkingOverlay,
 ) -> Vec<BenchRow> {
     let target = roster.and_then(|r| r.benchmark.as_ref());
     let minutes = data.game_data.game_time / 60.0;
     let me = me(data);
-    let per_min = |v: f64| (minutes >= 1.0).then_some(v / minutes);
+    // The first minute counts as a whole one: 1 CS at 0:05 is 1 per minute,
+    // not 12, and the value does not jump at 1:00.
+    let per_min = |v: f64| v / minutes.max(1.0);
     let scores = me.map(|p| p.scores.clone()).unwrap_or_default();
     let gold = data.active_player.as_ref().map_or(0.0, |a| a.current_gold)
-        + me.map_or(0.0, |p| {
-            p.items
-                .iter()
-                .map(|i| (i.price * i64::from(i.count.max(1))) as f64)
-                .sum()
-        });
+        + me.map_or(0.0, |p| item_value(p, items) as f64);
     let team_kills: u32 = me.map_or(0, |m| {
         data.all_players
             .iter()
@@ -585,18 +658,20 @@ pub fn bench_rows(
             .map(|p| p.scores.kills)
             .sum()
     });
-    let kp = (team_kills > 0 && minutes >= 1.0)
-        .then(|| f64::from(scores.kills + scores.assists) / f64::from(team_kills));
-    let kda = (me.is_some() && minutes >= 1.0)
-        .then(|| f64::from(scores.kills + scores.assists) / f64::from(scores.deaths.max(1)));
-    let level = data.active_player.as_ref().map(|a| f64::from(a.level));
+    let takedowns = scores.kills + scores.assists;
+    let kp = f64::from(takedowns) / f64::from(team_kills.max(1));
+    let kda = f64::from(takedowns) / f64::from(scores.deaths.max(1));
+    // Champions start at level 1.
+    let level = data.active_player.as_ref().map_or(1, |a| a.level.max(1));
+    let judged = me.is_some() && minutes >= BENCH_GRACE_MINUTES;
     let rows = [
         BenchRow {
             label: "CSM",
-            value: per_min(f64::from(scores.creep_score)),
+            value: per_min(f64::from(creep_score(scores.creep_score, reading))),
             target: target.map(|b| b.cs_per_min),
             decimals: 1,
             percent: false,
+            judged,
         },
         BenchRow {
             label: "GPM",
@@ -604,6 +679,7 @@ pub fn bench_rows(
             target: target.map(|b| b.gold_per_min),
             decimals: 0,
             percent: false,
+            judged,
         },
         BenchRow {
             label: "KP",
@@ -611,6 +687,7 @@ pub fn bench_rows(
             target: target.and_then(|b| b.kill_participation),
             decimals: 0,
             percent: true,
+            judged: judged && team_kills > 0,
         },
         BenchRow {
             label: "KDA",
@@ -618,13 +695,15 @@ pub fn bench_rows(
             target: target.map(|b| b.kda),
             decimals: 1,
             percent: false,
+            judged: judged && takedowns + scores.deaths > 0,
         },
         BenchRow {
             label: "LVL",
-            value: level.filter(|_| minutes >= 1.0),
+            value: f64::from(level),
             target: target.map(|b| f64::from(level_for_xp(b.xp_per_min * minutes))),
             decimals: 0,
             percent: false,
+            judged,
         },
     ];
     rows.into_iter()
@@ -634,7 +713,7 @@ pub fn bench_rows(
 }
 
 /// Value color: teal at or over the target, gray within 10% under it,
-/// red further under.
+/// red further under. Gray without a value to judge or a target.
 pub fn bench_color(value: Option<f64>, target: Option<f64>) -> Rgba {
     match (value, target) {
         (Some(v), Some(t)) if v >= t => theme::WIN,
@@ -653,10 +732,8 @@ fn bench_text(row: &BenchRow, v: Option<f64>) -> String {
 }
 
 fn benchmark_box(
-    data: &AllGameData,
-    roster: Option<&LiveRoster>,
+    rows: Vec<BenchRow>,
     o: &OverlaySettings,
-    bench: &BenchmarkingOverlay,
     entity: &Entity<AppState>,
     hovered: bool,
     controls: bool,
@@ -669,6 +746,7 @@ fn benchmark_box(
                 .id("bench-lock")
                 .cursor_pointer()
                 .child(glyph(icons::LOCK_OPEN, 16.0, theme::SHADE0))
+                .child(mouse::control())
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |s, cx| {
                         s.update_overlay_ui(|ui| ui.unlocked = !ui.unlocked, cx)
@@ -681,6 +759,7 @@ fn benchmark_box(
                 .id("bench-gear")
                 .cursor_pointer()
                 .child(glyph(icons::GEAR, 19.0, theme::SHADE1))
+                .child(mouse::control())
                 .on_click(move |_, _, cx| {
                     entity.update(cx, |s, cx| {
                         s.update_overlay_ui(|ui| ui.settings_open = !ui.settings_open, cx)
@@ -726,8 +805,8 @@ fn benchmark_box(
         .bg(if hovered { hover_bg(o) } else { panel_bg(o) })
         .font_family(theme::FONT_FAMILY)
         .child(header)
-        .children(bench_rows(data, roster, bench).into_iter().map(|row| {
-            let color = bench_color(row.value, row.target);
+        .children(rows.into_iter().map(|row| {
+            let color = bench_color(row.judged.then_some(row.value), row.target);
             div()
                 .flex()
                 .items_center()
@@ -747,7 +826,11 @@ fn benchmark_box(
                         .text_size(u(11.0))
                         .font_weight(theme::SEMIBOLD)
                         .text_color(LABEL)
-                        .child(div().text_color(color).child(bench_text(&row, row.value)))
+                        .child(
+                            div()
+                                .text_color(color)
+                                .child(bench_text(&row, Some(row.value))),
+                        )
                         .child(format!(" / {}", bench_text(&row, row.target))),
                 )
         }))
@@ -1042,27 +1125,78 @@ fn settings_panel(settings: &Settings, entity: &Entity<AppState>) -> Div {
 
 // ---------------------------------------------------------------- objective alert
 
-/// The next epic monster spawning within [`ALERT_LEAD`] seconds, with the
-/// seconds left.
-pub fn alert(objectives: &[ObjectiveTimer], now: f64) -> Option<(ObjectiveKind, f64)> {
-    objectives
+/// An objective alert on screen. Times are game seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Alert {
+    /// The monster.
+    pub kind: ObjectiveKind,
+    /// When it spawns.
+    pub spawns_at: f64,
+    /// When its reminder was due. It shows later when others came first.
+    pub due: f64,
+    /// When the alert goes away.
+    pub until: f64,
+}
+
+/// The objective alert to show at `now`. Each epic monster gets one per
+/// reminder time in `n`, for `n.show_secs` or until it spawns. When two are
+/// due close together, the later one waits for the first to finish. Live
+/// data arrives about once a second, so a poll can start one a little late.
+pub fn alert(objectives: &[ObjectiveTimer], n: &ObjectiveNotifications, now: f64) -> Option<Alert> {
+    let mut leads = n.reminders_secs.clone();
+    leads.sort_unstable();
+    leads.dedup();
+    // Monster, spawn time, and when the reminder is due.
+    let mut reminders: Vec<(ObjectiveKind, f64, f64)> = objectives
         .iter()
         .filter(|t| !matches!(t.kind, ObjectiveKind::Inhibitor { .. }))
-        .filter(|t| {
-            matches!(
-                t.state,
-                TimerState::NotSpawned { .. } | TimerState::Respawning { .. }
-            )
+        .filter_map(|t| match t.state {
+            TimerState::NotSpawned { spawns_at: at } | TimerState::Respawning { at } => {
+                Some((t.kind, at))
+            }
+            TimerState::Alive | TimerState::Gone => None,
         })
-        .filter_map(|t| t.remaining(now).map(|left| (t.kind, left)))
-        .filter(|(_, left)| *left > 0.0 && *left <= ALERT_LEAD)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .flat_map(|(kind, at)| {
+            leads
+                .iter()
+                .map(move |lead| (kind, at, at - f64::from(*lead)))
+        })
+        .collect();
+    reminders.sort_by(|a, b| a.2.total_cmp(&b.2));
+    let mut free_from = f64::NEG_INFINITY;
+    for (kind, spawns_at, due) in reminders {
+        let from = free_from.max(due);
+        let until = (from + f64::from(n.show_secs)).min(spawns_at);
+        if from >= until {
+            continue;
+        }
+        if (from..until).contains(&now) {
+            return Some(Alert {
+                kind,
+                spawns_at,
+                due,
+                until,
+            });
+        }
+        free_from = until;
+    }
+    None
+}
+
+/// Time left until a spawn: "57s", or "1:30" from a minute up.
+fn alert_time(left: f64) -> String {
+    let secs = left.ceil().max(0.0) as u32;
+    if secs > 60 {
+        format!("{}:{:02}", secs / 60, secs % 60)
+    } else {
+        format!("{secs}s")
+    }
 }
 
 fn objective_name(kind: ObjectiveKind) -> &'static str {
     match kind {
         ObjectiveKind::Dragon => "Dragon",
-        ObjectiveKind::Elder => "Elder Dragon",
+        ObjectiveKind::Elder => "Elder",
         ObjectiveKind::Baron => "Baron",
         ObjectiveKind::Herald => "Rift Herald",
         ObjectiveKind::Voidgrubs => "Voidgrubs",
@@ -1081,17 +1215,24 @@ fn objective_color(kind: ObjectiveKind) -> Rgba {
     }
 }
 
-/// "Dragon 57s" with a bar that runs out, and an X that closes the alert
-/// for this spawn at `spawns_at` (game seconds).
+/// "Dragon 57s" with a bar that runs out when the alert goes away, and an X
+/// that closes this reminder.
 fn alert_pill(
-    kind: ObjectiveKind,
-    left: f64,
-    spawns_at: f64,
+    alert: Alert,
+    now: f64,
+    show_secs: u32,
     o: &OverlaySettings,
     entity: &Entity<AppState>,
 ) -> Div {
+    let Alert {
+        kind,
+        spawns_at,
+        due,
+        until,
+    } = alert;
     let color = objective_color(kind);
-    let fill = (left / ALERT_LEAD).clamp(0.0, 1.0) as f32;
+    let left = spawns_at - now;
+    let fill = ((until - now) / f64::from(show_secs)).clamp(0.0, 1.0) as f32;
     let art = match kind {
         ObjectiveKind::Dragon | ObjectiveKind::Elder => icons::DRAGON_HEAD,
         _ => icons::OBJECTIVE,
@@ -1106,9 +1247,10 @@ fn alert_pill(
         .justify_center()
         .cursor_pointer()
         .child(glyph(icons::CLOSE, 20.0, theme::alpha(theme::SHADE0, 0.8)))
+        .child(mouse::control())
         .on_click(move |_, _, cx| {
             entity.update(cx, |s, cx| {
-                s.update_overlay_ui(|ui| ui.closed_alert = Some((kind, spawns_at)), cx)
+                s.update_overlay_ui(|ui| ui.closed_alert = Some((kind, due)), cx)
             });
         });
     let pill = div()
@@ -1141,7 +1283,7 @@ fn alert_pill(
                         .text_size(u(11.5))
                         .font_weight(theme::BOLD)
                         .text_color(theme::hex(0xE4E4E6))
-                        .child(format!("{:.0}s", left.ceil())),
+                        .child(alert_time(left)),
                 ),
         )
         .child(
@@ -1159,110 +1301,200 @@ fn alert_pill(
 
 // ---------------------------------------------------------------- item difference
 
-/// Item gold of a player (Live Client prices).
-fn item_value(p: &Player) -> i64 {
+/// Full cost of a player's items. The Live Client's `price` is only the last
+/// step of an item's recipe (250 for a Lich Bane), so the cost comes from
+/// Data Dragon; `price` stands in for items it does not know.
+fn item_value(p: &Player, items: Option<&StaticData>) -> i64 {
     p.items
         .iter()
-        .map(|i| i.price * i64::from(i.count.max(1)))
+        .map(|i| {
+            let cost = items
+                .and_then(|d| d.item(i.item_id))
+                .map_or(i.price, |item| item.gold.total);
+            cost * i64::from(i.count.max(1))
+        })
         .sum()
 }
 
-/// Ally minus enemy item gold for each lane, in lane order. Players pair
-/// by position, or by list order when positions are missing.
-pub fn lane_differences(data: &AllGameData) -> Vec<i64> {
-    let Some(me) = me(data) else {
-        return Vec::new();
-    };
-    let allies: Vec<&Player> = data
-        .all_players
-        .iter()
-        .filter(|p| p.team == me.team)
-        .collect();
-    let enemies: Vec<&Player> = data
-        .all_players
-        .iter()
-        .filter(|p| p.team != me.team)
-        .collect();
+/// The players of the local player's team and of the other one, each in
+/// the order of the scoreboard's rows: by position, or as listed when a
+/// player of the team has none (custom games).
+fn scoreboard_teams(data: &AllGameData) -> Option<[Vec<&Player>; 2]> {
     const LANES: [&str; 5] = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
-    fn by_lane<'a>(team: &[&'a Player], lane: &str) -> Option<&'a Player> {
-        team.iter().find(|p| p.position == lane).copied()
+    let lane = |p: &&Player| LANES.iter().position(|lane| p.position == *lane);
+    let team = me(data)?.team;
+    let (mut allies, mut enemies): (Vec<&Player>, Vec<&Player>) =
+        data.all_players.iter().partition(|p| p.team == team);
+    for side in [&mut allies, &mut enemies] {
+        if side.iter().all(|p| lane(p).is_some()) {
+            side.sort_by_key(lane);
+        }
     }
-    let positioned = LANES
-        .iter()
-        .all(|lane| by_lane(&allies, lane).is_some() && by_lane(&enemies, lane).is_some());
-    if positioned {
-        LANES
-            .iter()
-            .filter_map(|lane| {
-                Some(item_value(by_lane(&allies, lane)?) - item_value(by_lane(&enemies, lane)?))
-            })
-            .collect()
-    } else {
-        allies
-            .iter()
-            .zip(&enemies)
-            .map(|(a, e)| item_value(a) - item_value(e))
-            .collect()
-    }
+    Some([allies, enemies])
 }
 
-/// Item difference that gets a double arrow.
-const BIG_DIFFERENCE: i64 = 3000;
+/// Ally minus enemy item value on each row of the scoreboard. A row with a
+/// player on one side only has nobody to compare and is left out.
+pub fn lane_differences(data: &AllGameData, items: Option<&StaticData>) -> Vec<i64> {
+    let Some([allies, enemies]) = scoreboard_teams(data) else {
+        return Vec::new();
+    };
+    allies
+        .iter()
+        .zip(&enemies)
+        .map(|(a, e)| item_value(a, items) - item_value(e, items))
+        .collect()
+}
 
-fn item_difference(data: &AllGameData) -> Div {
+/// Ally minus enemy item value of the whole teams. Counts every player,
+/// also those without an opponent. `None` without the local player.
+pub fn team_difference(data: &AllGameData, items: Option<&StaticData>) -> Option<i64> {
+    let [allies, enemies] =
+        scoreboard_teams(data)?.map(|team| team.iter().map(|p| item_value(p, items)).sum::<i64>());
+    Some(allies - enemies)
+}
+
+/// True when an arrow for `diff` points left. The scoreboard has the blue
+/// side on the left, also when the local player is on the red side.
+fn points_left(data: &AllGameData, diff: i64) -> bool {
+    let allies_right = me(data).is_some_and(|p| p.team == Team::Chaos);
+    (diff > 0) != allies_right
+}
+
+/// Item difference of a row that gets a double arrow.
+const BIG_DIFFERENCE: i64 = 3000;
+/// Item difference of the teams that gets a double arrow.
+const BIG_TEAM_DIFFERENCE: i64 = 5 * BIG_DIFFERENCE;
+/// Distance between two rows of the scoreboard.
+const SCOREBOARD_ROW: f32 = 79.0;
+
+/// One diamond per row of the scoreboard.
+fn item_difference(data: &AllGameData, items: Option<&StaticData>) -> Div {
     div()
         .size_full()
         .relative()
         .font_family(theme::FONT_FAMILY)
         .children(
-            lane_differences(data)
+            lane_differences(data, items)
                 .into_iter()
                 .take(5)
                 .enumerate()
                 .map(|(i, diff)| {
-                    let color = match diff {
-                        d if d > 0 => ALLY,
-                        d if d < 0 => ENEMY,
-                        _ => GRAY,
-                    };
                     let arrows = if diff.abs() >= BIG_DIFFERENCE { 2 } else { 1 };
-                    let left = diff > 0;
-                    div()
+                    difference_mark(diff, arrows, points_left(data, diff), DIAMOND, 10.0)
                         .absolute()
-                        .top(u(7.5 + i as f32 * 77.5))
+                        .top(u(0.5 + i as f32 * SCOREBOARD_ROW))
                         .left_0()
-                        .w_full()
-                        .h(u(58.5))
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .child(
-                            div().size(u(29.0)).child(
-                                canvas(
-                                    |_, _, _| {},
-                                    move |bounds, _, window, _| {
-                                        paint_diamond(
-                                            bounds,
-                                            color,
-                                            arrows,
-                                            left,
-                                            diff == 0,
-                                            window,
-                                        );
-                                    },
-                                )
-                                .size_full(),
-                            ),
-                        )
-                        .child(
-                            tabular(div())
-                                .text_size(u(9.0))
-                                .font_weight(theme::BOLD)
-                                .text_color(color)
-                                .child(diff.abs().to_string()),
-                        )
                 }),
         )
+}
+
+/// The diamond of the whole teams, a little larger than those of the rows.
+fn team_total(data: &AllGameData, items: Option<&StaticData>) -> Div {
+    div()
+        .size_full()
+        .font_family(theme::FONT_FAMILY)
+        .children(team_difference(data, items).map(|diff| {
+            let arrows = if diff.abs() >= BIG_TEAM_DIFFERENCE {
+                2
+            } else {
+                1
+            };
+            difference_mark(diff, arrows, points_left(data, diff), 32.0, 12.0)
+        }))
+}
+
+/// A diamond of `size` with the difference under it.
+fn difference_mark(diff: i64, arrows: usize, left: bool, size: f32, text: f32) -> Div {
+    let color = match diff {
+        d if d > 0 => ALLY,
+        d if d < 0 => ENEMY,
+        _ => GRAY,
+    };
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(
+            div().size(u(size)).child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        paint_diamond(bounds, color, arrows, left, diff == 0, window);
+                    },
+                )
+                .size_full(),
+            ),
+        )
+        .child(difference_label(diff.abs().to_string(), color, text))
+}
+
+/// The number under a diamond, `size` large.
+fn difference_label(text: String, color: Rgba, size: f32) -> Div {
+    let color = if color == ALLY {
+        ALLY_NUMBER
+    } else if color == ENEMY {
+        ENEMY_NUMBER
+    } else {
+        color
+    };
+    let layer = |dx: f32, dy: f32, color: Rgba| {
+        tabular(div())
+            .absolute()
+            .left(u(dx))
+            .top(u(dy))
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(color)
+            .child(text.clone())
+    };
+    // gpui has no text shadow. The dark copies keep the number readable
+    // over the scoreboard's divider and the pictures beside it.
+    let shadow = theme::alpha(theme::hex(0x000000), 0.45);
+    div()
+        .relative()
+        .w_full()
+        .h(u(size * 1.15))
+        .text_size(u(size))
+        .line_height(u(size * 1.15))
+        .font_weight(theme::BOLD)
+        .children(
+            [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+                .map(|(dx, dy)| layer(dx, dy, shadow)),
+        )
+        .child(layer(0.0, 0.0, color))
+}
+
+/// Side of the box the diamond's measures are for, in reference pixels.
+const DIAMOND: f32 = 29.0;
+
+/// The corners of the arrows in a diamond of [`DIAMOND`] size, from its
+/// center. The second arrow is cut out where the first one ends.
+fn arrow_corners(arrows: usize, left: bool) -> Vec<Vec<(f32, f32)>> {
+    let mut corners = if arrows == 2 {
+        vec![
+            vec![(-4.9, -4.7), (1.2, 0.0), (-4.9, 4.7)],
+            vec![
+                (0.4, -4.7),
+                (6.5, 0.0),
+                (0.4, 4.7),
+                (0.4, 1.9),
+                (2.6, 0.0),
+                (0.4, -1.9),
+            ],
+        ]
+    } else {
+        vec![vec![(-1.5, -4.7), (4.6, 0.0), (-1.5, 4.7)]]
+    };
+    if left {
+        for (x, _) in corners.iter_mut().flatten() {
+            *x = -*x;
+        }
+    }
+    corners
 }
 
 /// A diamond with one or two arrows pointing at the richer side.
@@ -1275,59 +1507,33 @@ fn paint_diamond(
     window: &mut Window,
 ) {
     let c = bounds.center();
-    let r = bounds.size.width / 2.0;
-    let mut fill = PathBuilder::fill();
-    fill.add_polygon(
-        &[
-            point(c.x, c.y - r),
-            point(c.x + r, c.y),
-            point(c.x, c.y + r),
-            point(c.x - r, c.y),
-        ],
-        true,
-    );
-    if let Ok(path) = fill.build() {
-        let tint = if even { 0. } else { 0.16 };
-        window.paint_path(
-            path,
-            theme::alpha(theme::mix(theme::hex(0x101319), color, tint), 0.92),
-        );
-    }
-    let mut edge = PathBuilder::stroke(px(1.));
-    edge.add_polygon(
-        &[
-            point(c.x, c.y - r),
-            point(c.x + r, c.y),
-            point(c.x, c.y + r),
-            point(c.x - r, c.y),
-        ],
-        true,
-    );
-    if let Ok(path) = edge.build() {
-        window.paint_path(path, DIAMOND_EDGE);
-    }
+    // Window pixels per reference pixel.
+    let k = bounds.size.width / DIAMOND;
+    let at = |(x, y): (f32, f32)| point(c.x + k * x, c.y + k * y);
+    let mut paint = |mut path: PathBuilder, points: &[gpui::Point<Pixels>], color: Rgba| {
+        path.add_polygon(points, true);
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    };
+    let fill = if even {
+        PANEL
+    } else if color == ALLY {
+        ALLY_FILL
+    } else {
+        ENEMY_FILL
+    };
+    // The middle of the edge, whose outside reaches the sides of the box.
+    let r = 13.5;
+    let sides = [(0.0, -r), (r, 0.0), (0.0, r), (-r, 0.0)].map(at);
+    paint(PathBuilder::fill(), &sides, theme::alpha(fill, 0.96));
+    paint(PathBuilder::stroke(k * 1.7), &sides, DIAMOND_EDGE);
     if even {
         return;
     }
-    let h = r * 0.35;
-    let w = r * 0.35;
-    let dir = if left { -1.0 } else { 1.0 };
-    let offsets: &[f32] = if arrows == 2 { &[-0.2, 0.2] } else { &[0.0] };
-    for off in offsets {
-        let tip_x = c.x + r * (off + 0.17) * dir;
-        let back_x = tip_x - w * dir;
-        let mut tri = PathBuilder::fill();
-        tri.add_polygon(
-            &[
-                point(tip_x, c.y),
-                point(back_x, c.y - h),
-                point(back_x, c.y + h),
-            ],
-            true,
-        );
-        if let Ok(path) = tri.build() {
-            window.paint_path(path, color);
-        }
+    for corners in arrow_corners(arrows, left) {
+        let corners: Vec<_> = corners.into_iter().map(at).collect();
+        paint(PathBuilder::fill(), &corners, color);
     }
 }
 
@@ -1707,10 +1913,71 @@ fn offer_boxes(offers: Offers, state: &AppState) -> Div {
 
 // ---------------------------------------------------------------- loading screen
 
-const CARD_W: f32 = 253.0;
-const CARD_H: f32 = 462.0;
-const CARD_STEP: f32 = 267.0;
+// League's own cards, measured on 2560x1440 loading screens. League scales
+// them with the screen height and centers each team.
+
+/// Size of a card.
+const CARD_W: f32 = 264.0;
+const CARD_H: f32 = 480.0;
+/// Distance between the left edges of two cards.
+const CARD_STEP: f32 = 308.6;
+/// Center of a team's cards on the reference screen.
+const CARDS_CENTER: f32 = 996.5;
+/// Top edges of the two rows on the reference screen.
+const ROW_TOPS: [f32; 2] = [71.0, 617.5];
+/// Teams of the two rows: League draws the blue team on top, whichever
+/// team the local player is on.
+const ROW_TEAMS: [i64; 2] = [100, 200];
+/// Top edge of the lane rows, in the gap between the two rows of cards.
+const LANES_TOP: f32 = 566.0;
+/// Top left corner of the overlay window on the reference screen.
+const LOADING_X: f32 = 247.0;
+const LOADING_Y: f32 = 36.0;
 const CARD_BG: Rgba = theme::SHADE8;
+
+/// Left edge of card `i` of a team of `n`, on the reference screen.
+fn card_left(i: usize, n: usize) -> f32 {
+    CARDS_CENTER + (i as f32 - (n as f32 - 1.0) / 2.0) * CARD_STEP - CARD_W / 2.0
+}
+
+/// An ally and the enemy on the same lane.
+type Lane<'a> = (Option<&'a RosterPlayer>, Option<&'a RosterPlayer>);
+
+/// Pairs the teams by position, top to support. Players without a position,
+/// or with one a teammate already has, fill the open spots in roster order.
+fn lane_pairs<'a>(allies: &[&'a RosterPlayer], enemies: &[&'a RosterPlayer]) -> Vec<Lane<'a>> {
+    let mut left = (allies.to_vec(), enemies.to_vec());
+    let mut pairs = Vec::new();
+    for role in [
+        Role::Top,
+        Role::Jungle,
+        Role::Middle,
+        Role::Bottom,
+        Role::Utility,
+    ] {
+        let take = |team: &mut Vec<&'a RosterPlayer>| {
+            let i = team.iter().position(|p| p.position == Some(role))?;
+            Some(team.remove(i))
+        };
+        let pair = (take(&mut left.0), take(&mut left.1));
+        if pair != (None, None) {
+            pairs.push(pair);
+        }
+    }
+    for ally in left.0 {
+        match pairs.iter_mut().find(|(a, _)| a.is_none()) {
+            Some(pair) => pair.0 = Some(ally),
+            None => pairs.push((Some(ally), None)),
+        }
+    }
+    for enemy in left.1 {
+        match pairs.iter_mut().find(|(_, e)| e.is_none()) {
+            Some(pair) => pair.1 = Some(enemy),
+            None => pairs.push((None, Some(enemy))),
+        }
+    }
+    pairs
+}
 
 fn loading_bars(split: Option<DamageShare>) -> Div {
     let Some(split) = split else {
@@ -1833,7 +2100,7 @@ fn loading_card(p: &RosterPlayer, roster: &LiveRoster, state: &AppState) -> Div 
     };
 
     div()
-        .absolute()
+        .relative()
         .w(u(CARD_W))
         .h(u(CARD_H))
         .rounded(u(10.0))
@@ -2064,6 +2331,8 @@ fn paint_donut(bounds: Bounds<Pixels>, split: DamageShare, window: &mut Window) 
     }
 }
 
+/// Damage split of a team, in the free space beside its cards. Slim enough
+/// for the space a 16:10 screen leaves there.
 fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
     let (title, accent, fill) = if ally {
         ("Your Team", LOADING_ALLY, theme::hex(0x0E2030))
@@ -2099,16 +2368,16 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
     };
     div()
         .relative()
-        .w(u(330.0))
-        .h(u(193.0))
+        .w(u(136.0))
+        .h(u(266.0))
         .rounded(u(8.0))
         .bg(theme::alpha(fill, 0.95))
         .child(
             div()
                 .absolute()
-                .left(u(20.0))
-                .top(u(16.0))
-                .text_size(u(16.0))
+                .left(u(14.0))
+                .top(u(10.0))
+                .text_size(u(15.0))
                 .font_weight(theme::SEMIBOLD)
                 .text_color(accent)
                 .child(title),
@@ -2116,8 +2385,8 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
         .child(
             div()
                 .absolute()
-                .left(u(20.0))
-                .top(u(68.0))
+                .left(u(14.0))
+                .top(u(42.0))
                 .flex()
                 .flex_col()
                 .child(
@@ -2159,9 +2428,9 @@ fn team_panel(ally: bool, split: Option<DamageShare>) -> Div {
         .child(
             div()
                 .absolute()
-                .left(u(187.0))
-                .top(u(50.0))
-                .size(u(124.0))
+                .left(u(14.0))
+                .top(u(144.0))
+                .size(u(108.0))
                 .child(
                     canvas(
                         |_, _, _| {},
@@ -2270,22 +2539,51 @@ fn matchup_row(
         ))
 }
 
+/// Riftlight's cards over League's own: same rows, columns and player
+/// order. The lane rows fill the gap between the two rows of cards.
 fn loading_screen(roster: &LiveRoster, state: &AppState, entity: &Entity<AppState>) -> Div {
     let ally = roster.local_team;
     let enemy = if ally == 200 { 100 } else { 200 };
-    let allies: Vec<&RosterPlayer> = roster.team(ally).collect();
-    let enemies: Vec<&RosterPlayer> = roster.team(enemy).collect();
-    let o = &state.settings.overlay;
+    let at = |x: f32, y: f32| {
+        div()
+            .absolute()
+            .left(u(x - LOADING_X))
+            .top(u(y - LOADING_Y))
+    };
+    let team = |team: i64| roster.team(team).take(5).collect::<Vec<_>>();
+    let cards_right = card_left(4, 5) + CARD_W;
+
+    let rows = ROW_TEAMS.into_iter().zip(ROW_TOPS).flat_map(|(id, top)| {
+        let players = team(id);
+        let n = players.len();
+        let cards = players
+            .into_iter()
+            .enumerate()
+            .map(move |(i, p)| at(card_left(i, n), top).child(loading_card(p, roster, state)));
+        let panel =
+            at(cards_right + 8.0, top).child(team_panel(id == ally, roster.team_damage(id)));
+        cards.chain([panel])
+    });
+    let pairs = lane_pairs(&team(ally), &team(enemy));
+    let n = pairs.len();
+    let lanes = pairs.into_iter().enumerate().map(|(i, (a, e))| {
+        let rate = a.zip(e).and_then(|(a, e)| {
+            roster
+                .lane_win_rates
+                .get(&(a.champion_id, e.champion_id))
+                .copied()
+        });
+        at(card_left(i, n), LANES_TOP)
+            .w(u(CARD_W))
+            .child(matchup_row(a, e, rate, state))
+    });
     let hide = {
         let entity = entity.clone();
         let game = roster.game_id;
-        div()
+        at(cards_right - 120.0, 38.0)
             .id("loading-hide")
-            .absolute()
-            .left(u(1368.0))
-            .top(u(958.0))
-            .w(u(330.0))
-            .h(u(37.0))
+            .w(u(120.0))
+            .h(u(24.0))
             .flex()
             .items_center()
             .justify_center()
@@ -2293,95 +2591,24 @@ fn loading_screen(roster: &LiveRoster, state: &AppState, entity: &Entity<AppStat
             .bg(theme::hex(0x24272E))
             .hover(|s| s.bg(theme::hex(0x2E323A)))
             .cursor_pointer()
-            .text_size(u(14.5))
+            .text_size(u(12.0))
             .font_weight(theme::SEMIBOLD)
             .text_color(theme::hex(0xA5A8AE))
             .child("Click to Hide")
+            .child(mouse::control())
             .on_click(move |_, _, cx| {
                 entity.update(cx, |s, cx| {
                     s.update_overlay_ui(|ui| ui.hidden_loading = Some(game), cx)
                 });
             })
     };
-    let row = |players: &[&RosterPlayer], top: f32| {
-        players
-            .iter()
-            .take(5)
-            .enumerate()
-            .map(|(i, p)| {
-                loading_card(p, roster, state)
-                    .left(u(23.0 + i as f32 * CARD_STEP))
-                    .top(u(top))
-            })
-            .collect::<Vec<_>>()
-    };
-    let vs_line = |left: f32, w: f32| {
-        div()
-            .absolute()
-            .top(u(507.0))
-            .left(u(left))
-            .w(u(w))
-            .h(px(1.))
-            .bg(theme::hex(0x2A2D33))
-    };
     div()
         .size_full()
         .relative()
-        .rounded(u(8.0))
-        .bg(theme::alpha(theme::hex(0x121317), o.bg_opacity().max(0.9)))
+        .overflow_hidden()
         .font_family(theme::FONT_FAMILY)
-        .children(row(&allies, 22.0))
-        .child(vs_line(25.0, 640.0))
-        .child(
-            div()
-                .absolute()
-                .top(u(500.0))
-                .left(u(665.0))
-                .w(u(38.0))
-                .flex()
-                .justify_center()
-                .text_size(u(10.0))
-                .font_weight(theme::SEMIBOLD)
-                .text_color(theme::TEXT_HINT)
-                .child("vs"),
-        )
-        .child(vs_line(703.0, 640.0))
-        .children(row(&enemies, 533.0))
-        .child(
-            div()
-                .absolute()
-                .left(u(1368.0))
-                .top(u(20.0))
-                .child(team_panel(true, roster.team_damage(ally))),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(u(1368.0))
-                .top(u(228.0))
-                .child(team_panel(false, roster.team_damage(enemy))),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(u(1378.0))
-                .top(u(430.0))
-                .w(u(312.0))
-                .flex()
-                .flex_col()
-                .gap(u(6.0))
-                .children((0..5).map(|i| {
-                    let a = allies.get(i).copied();
-                    let e = enemies.get(i).copied();
-                    let rate = a.zip(e).and_then(|(a, e)| {
-                        roster
-                            .lane_win_rates
-                            .get(&(a.champion_id, e.champion_id))
-                            .copied()
-                    });
-                    matchup_row(a, e, rate, state)
-                })),
-        )
+        .children(rows)
+        .children(lanes)
         .child(hide)
 }
 
@@ -2451,6 +2678,8 @@ impl Render for OverlayScene {
 mod tests {
     use super::*;
 
+    use rl_engine::settings::OverlaySize;
+
     #[test]
     fn offer_overlays_follow_the_cards_and_settings() {
         use crate::offer_reader::Offer;
@@ -2481,6 +2710,378 @@ mod tests {
         assert!(visible(&state).is_empty());
     }
 
+    fn spawn(kind: ObjectiveKind, at: f64) -> ObjectiveTimer {
+        ObjectiveTimer {
+            kind,
+            team_side: None,
+            state: TimerState::Respawning { at },
+            label: String::new(),
+        }
+    }
+
+    #[test]
+    fn objective_alert_shows_five_seconds_at_one_minute() {
+        let n = ObjectiveNotifications::default();
+        let dragon = [spawn(ObjectiveKind::Dragon, 300.0)];
+        let shows = |now| alert(&dragon, &n, now).is_some();
+        assert!(!shows(239.9));
+        assert!(shows(240.0));
+        assert!(shows(244.9));
+        assert!(!shows(245.0));
+        // The screenshot of the bug: 11 seconds before the spawn.
+        assert!(!shows(289.0));
+        assert_eq!(
+            alert(&dragon, &n, 241.0),
+            Some(Alert {
+                kind: ObjectiveKind::Dragon,
+                spawns_at: 300.0,
+                due: 240.0,
+                until: 245.0,
+            })
+        );
+
+        // Polls up to 4.9 seconds apart cannot step over it.
+        for offset in 0..49 {
+            let first = 230.0 + f64::from(offset) / 10.0;
+            assert!((0..5).any(|i| shows(first + 4.9 * f64::from(i))));
+        }
+
+        // Monsters that are up or gone, and inhibitors, get no alert.
+        let mut others = vec![
+            spawn(ObjectiveKind::Baron, 300.0),
+            spawn(ObjectiveKind::Herald, 300.0),
+            spawn(
+                ObjectiveKind::Inhibitor {
+                    lane: rl_engine::live_client::timers::Lane::Mid,
+                },
+                300.0,
+            ),
+        ];
+        others[0].state = TimerState::Alive;
+        others[1].state = TimerState::Gone;
+        assert_eq!(alert(&others, &n, 241.0), None);
+    }
+
+    #[test]
+    fn objective_alerts_close_together_take_turns() {
+        use ObjectiveKind::{Baron, Dragon};
+        let n = ObjectiveNotifications::default();
+        let kinds = |dragon: f64, baron: f64| -> Vec<Option<ObjectiveKind>> {
+            // Baron first in the list: the spawn time decides the order.
+            let both = [spawn(Baron, baron), spawn(Dragon, dragon)];
+            (239..=251)
+                .map(|now| alert(&both, &n, f64::from(now)).map(|a| a.kind))
+                .collect()
+        };
+        let turns = |first, second| {
+            let mut all = vec![None];
+            all.extend([Some(first); 5]);
+            all.extend([Some(second); 5]);
+            all.extend([None; 2]);
+            all
+        };
+        assert_eq!(kinds(300.0, 302.0), turns(Dragon, Baron));
+        // At the same moment, the order in the list decides.
+        assert_eq!(kinds(300.0, 300.0), turns(Baron, Dragon));
+        // Exactly one alert apart: no wait and no gap.
+        assert_eq!(kinds(300.0, 305.0), turns(Dragon, Baron));
+    }
+
+    #[test]
+    fn objective_alerts_follow_their_settings() {
+        use ObjectiveKind::Dragon;
+        let mut n = ObjectiveNotifications {
+            show_secs: 8,
+            // Out of order and with a double, as the settings allow.
+            reminders_secs: vec![30, 90, 30],
+            ..ObjectiveNotifications::default()
+        };
+        let shown = |n: &ObjectiveNotifications| -> Vec<i32> {
+            (200..=310)
+                .filter(|now| alert(&[spawn(Dragon, 300.0)], n, f64::from(*now)).is_some())
+                .collect()
+        };
+        let twice: Vec<i32> = (210..218).chain(270..278).collect();
+        assert_eq!(shown(&n), twice);
+        // It never outlives the spawn.
+        n.show_secs = 30;
+        n.reminders_secs = vec![10];
+        assert_eq!(shown(&n), (290..300).collect::<Vec<i32>>());
+        n.reminders_secs.clear();
+        assert!(shown(&n).is_empty());
+
+        assert_eq!(alert_time(56.2), "57s");
+        assert_eq!(alert_time(60.0), "60s");
+        assert_eq!(alert_time(89.5), "1:30");
+    }
+
+    #[test]
+    fn objective_alert_size_scales_its_window() {
+        let screen = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: gpui::size(px(2560.), px(1440.)),
+        };
+        let at = |size: OverlaySize, widget: Widget| {
+            let mut settings = Settings::default();
+            settings.overlays.objective_notifications.size = size;
+            let place = widget.place(&settings, LiveMode::Classic);
+            screen_bounds(place, screen, 1.0, HudSettings::default())
+        };
+        let (medium, k) = at(OverlaySize::Medium, Widget::ObjectiveAlert);
+        let (large, large_k) = at(OverlaySize::Large, Widget::ObjectiveAlert);
+        assert!((large_k / k - 1.25).abs() < 1e-4);
+        assert_eq!(large.origin.y, medium.origin.y);
+        assert!((f32::from(large.center().x - medium.center().x)).abs() <= 1.0);
+        assert_eq!(
+            at(OverlaySize::Large, Widget::Benchmark),
+            at(OverlaySize::Medium, Widget::Benchmark)
+        );
+    }
+
+    #[test]
+    fn closing_an_objective_alert_hides_only_that_reminder() {
+        use ObjectiveKind::{Baron, Dragon};
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut settings = Settings::default();
+        settings.overlay.enabled = true;
+        let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
+        let mut shows = |closed, now, dragon| {
+            let mut data = AllGameData::default();
+            data.game_data.map_number = 11;
+            data.game_data.game_time = now;
+            state.overlay_ui.closed_alert = closed;
+            state.live_game = Some(rl_engine::LiveGameSnapshot {
+                data: std::sync::Arc::new(data),
+                objectives: vec![spawn(Dragon, dragon), spawn(Baron, 302.0)],
+                camps: Vec::new(),
+            });
+            visible(&state).contains(&Widget::ObjectiveAlert)
+        };
+        assert!(shows(None, 241.0, 300.0));
+        let closed = Some((Dragon, 240.0));
+        assert!(!shows(closed, 241.0, 300.0));
+        // Baron still gets its turn, and so does the next dragon.
+        assert!(shows(closed, 246.0, 300.0));
+        assert!(shows(closed, 541.0, 600.0));
+        assert!(!shows(closed, 546.0, 600.0));
+    }
+
+    /// A game of (team, position, item prices). The first player is the
+    /// local one.
+    fn game(players: &[(Team, &str, &[i64])]) -> AllGameData {
+        use rl_engine::live_client::models::{ActivePlayer, Item};
+        let all_players = players
+            .iter()
+            .enumerate()
+            .map(|(i, (team, position, prices))| Player {
+                riot_id: format!("Player{i}#TEST"),
+                team: *team,
+                position: (*position).to_owned(),
+                items: prices
+                    .iter()
+                    .map(|price| Item {
+                        price: *price,
+                        count: 1,
+                        ..Item::default()
+                    })
+                    .collect(),
+                ..Player::default()
+            })
+            .collect();
+        AllGameData {
+            active_player: Some(ActivePlayer {
+                riot_id: "Player0#TEST".to_owned(),
+                ..ActivePlayer::default()
+            }),
+            all_players,
+            ..AllGameData::default()
+        }
+    }
+
+    #[test]
+    fn differences_follow_the_scoreboard_rows() {
+        use Team::{Chaos, Order};
+        // Listed out of order: each team is sorted by position.
+        let full = game(&[
+            (Order, "MIDDLE", &[1000, 200]),
+            (Order, "TOP", &[500]),
+            (Order, "UTILITY", &[50]),
+            (Order, "BOTTOM", &[4000]),
+            (Order, "JUNGLE", &[900]),
+            (Chaos, "TOP", &[700]),
+            (Chaos, "JUNGLE", &[900]),
+            (Chaos, "MIDDLE", &[1000]),
+            (Chaos, "BOTTOM", &[500]),
+            (Chaos, "UTILITY", &[150]),
+        ]);
+        assert_eq!(lane_differences(&full, None), [-200, 0, 200, 3500, -100]);
+        assert_eq!(team_difference(&full, None), Some(3400));
+
+        // A team with a missing position keeps the order of the list.
+        let custom = game(&[
+            (Order, "", &[300]),
+            (Order, "TOP", &[100]),
+            (Chaos, "JUNGLE", &[20]),
+            (Chaos, "TOP", &[10]),
+        ]);
+        assert_eq!(lane_differences(&custom, None), [290, 80]);
+
+        let duel = game(&[(Chaos, "", &[1050]), (Order, "", &[1100])]);
+        assert_eq!(lane_differences(&duel, None), [-50]);
+        assert_eq!(team_difference(&duel, None), Some(-50));
+    }
+
+    #[test]
+    fn team_total_counts_players_without_an_opponent() {
+        use Team::{Chaos, Order};
+        let uneven = game(&[
+            (Order, "", &[1000]),
+            (Chaos, "", &[800]),
+            (Chaos, "", &[12_000]),
+        ]);
+        assert_eq!(lane_differences(&uneven, None), [200]);
+        assert_eq!(team_difference(&uneven, None), Some(-11_800));
+
+        let alone = game(&[(Order, "", &[1000])]);
+        assert!(lane_differences(&alone, None).is_empty());
+        assert_eq!(team_difference(&alone, None), Some(1000));
+
+        // Without the local player the sides are unknown.
+        let mut spectated = uneven;
+        spectated.active_player = None;
+        assert!(lane_differences(&spectated, None).is_empty());
+        assert_eq!(team_difference(&spectated, None), None);
+    }
+
+    #[test]
+    fn item_value_is_the_full_cost() {
+        let mut data = game(&[(Team::Order, "", &[250, 60])]);
+        data.all_players[0].items[0].item_id = 3100;
+        data.all_players[0].items[1].count = 2;
+        let none = br#"{"data":{}}"#;
+        let item = br#"{"data":{"3100":{"gold":{"base":250,"total":2900}}}}"#;
+        let items = StaticData::from_json("1.1.1", none, item, b"[]", none).unwrap();
+        // The second item is not in Data Dragon and keeps its price.
+        assert_eq!(item_value(&data.all_players[0], Some(&items)), 3020);
+        assert_eq!(item_value(&data.all_players[0], None), 370);
+    }
+
+    #[test]
+    fn arrows_point_at_the_richer_side() {
+        use Team::{Chaos, Order};
+        let blue = game(&[(Order, "", &[]), (Chaos, "", &[])]);
+        assert!(points_left(&blue, 50));
+        assert!(!points_left(&blue, -50));
+        // On the red side the allies are on the right.
+        let red = game(&[(Chaos, "", &[]), (Order, "", &[])]);
+        assert!(!points_left(&red, 50));
+        assert!(points_left(&red, -50));
+    }
+
+    #[test]
+    fn scoreboard_widgets_ignore_the_ui_scale() {
+        let screen = Bounds {
+            origin: point(px(0.), px(0.)),
+            size: gpui::size(px(2560.), px(1440.)),
+        };
+        for widget in [Widget::ItemDifference, Widget::TeamDifference] {
+            let place = widget.place(&Settings::default(), LiveMode::Classic);
+            let at = |scale| screen_bounds(place, screen, scale, HudSettings::default());
+            assert_eq!(at(1.0), at(2.0));
+            let center = f32::from(at(1.0).0.center().x);
+            assert!((center - 1280.0).abs() <= 1.0, "{center}");
+        }
+    }
+
+    #[test]
+    fn loading_screen_shows_only_while_the_game_loads() {
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut settings = Settings::default();
+        settings.overlay.enabled = true;
+        let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
+        let roster = crate::demo::live_game::roster();
+        let game_id = roster.game_id;
+        state.live_roster = Some(Ok(std::sync::Arc::new(roster)));
+        state.game_loading = true;
+        assert_eq!(visible(&state), [Widget::Loading]);
+        state.overlay_ui.hidden_loading = Some(game_id);
+        assert!(visible(&state).is_empty());
+        state.overlay_ui.hidden_loading = None;
+
+        // Arena's loading screen lays its cards out differently.
+        let mut arena = crate::demo::live_game::roster();
+        arena.mode = LiveMode::Arena;
+        let classic = state.live_roster.replace(Ok(std::sync::Arc::new(arena)));
+        assert!(visible(&state).is_empty());
+        state.live_roster = classic;
+        assert_eq!(visible(&state), [Widget::Loading]);
+
+        // A running game without live data, for example after missed polls.
+        state.game_loading = false;
+        state.phase = rl_engine::lcu::GameflowPhase::InProgress;
+        assert!(state.live_game.is_none());
+        assert!(visible(&state).is_empty());
+    }
+
+    #[test]
+    fn item_difference_follows_the_scoreboard() {
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut settings = Settings::default();
+        settings.overlay.enabled = true;
+        let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
+        let set_game = |state: &mut AppState, map_number: u32, is_dead: bool| {
+            let mut data = AllGameData::default();
+            data.game_data.map_number = map_number;
+            data.game_data.game_time = 600.0;
+            data.active_player = Some(rl_engine::live_client::models::ActivePlayer {
+                riot_id: "Me#1".to_owned(),
+                ..Default::default()
+            });
+            data.all_players = vec![Player {
+                riot_id: "Me#1".to_owned(),
+                is_dead,
+                ..Default::default()
+            }];
+            state.live_game = Some(rl_engine::LiveGameSnapshot {
+                objectives: Vec::new(),
+                data: std::sync::Arc::new(data),
+                camps: Vec::new(),
+            });
+        };
+        let shows = |state: &AppState| visible(state).contains(&Widget::ItemDifference);
+
+        // Dead or alive, it needs the scoreboard.
+        for is_dead in [true, false] {
+            set_game(&mut state, 11, is_dead);
+            state.overlay_ui.scoreboard_open = false;
+            assert!(!shows(&state));
+            state.overlay_ui.scoreboard_open = true;
+            assert!(shows(&state));
+        }
+        state.overlay_ui.game_in_background = true;
+        assert!(!shows(&state));
+        state.overlay_ui.game_in_background = false;
+        state.settings.overlays.item_value_difference = false;
+        assert!(!shows(&state));
+        state.settings.overlays.item_value_difference = true;
+        set_game(&mut state, 12, false);
+        assert!(!shows(&state), "no lanes on this map");
+    }
+
+    #[test]
+    fn arrow_tips_point_outward() {
+        for (arrows, tip) in [(1, 4.6), (2, 6.5)] {
+            let xs = |left: bool| -> Vec<f32> {
+                let corners = arrow_corners(arrows, left);
+                assert_eq!(corners.len(), arrows);
+                corners.into_iter().flatten().map(|(x, _)| x).collect()
+            };
+            // The corner farthest from the center is the last arrow's tip.
+            assert_eq!(xs(false).into_iter().fold(0.0, f32::max), tip);
+            assert_eq!(xs(true).into_iter().fold(0.0, f32::min), -tip);
+        }
+    }
+
     #[test]
     fn next_skill_follows_the_order() {
         use Skill::{E, Q, R, W};
@@ -2509,6 +3110,174 @@ mod tests {
         assert_eq!(bench_color(Some(6.7), Some(7.1)), GRAY);
         assert_eq!(bench_color(Some(0.7), Some(3.8)), theme::LOSS);
         assert_eq!(bench_color(None, Some(3.8)), GRAY);
+    }
+
+    /// A game at `time` seconds with the local player at level 1, a teammate
+    /// and no kills.
+    fn bench_game(time: f64) -> AllGameData {
+        use rl_engine::live_client::models::ActivePlayer;
+        let player = |name: &str| Player {
+            riot_id: name.to_owned(),
+            ..Player::default()
+        };
+        let mut data = AllGameData {
+            active_player: Some(ActivePlayer {
+                riot_id: "Me#TEST".to_owned(),
+                level: 1,
+                current_gold: 500.0,
+                ..ActivePlayer::default()
+            }),
+            all_players: vec![player("Me#TEST"), player("Mate#TEST")],
+            ..AllGameData::default()
+        };
+        data.game_data.game_time = time;
+        data
+    }
+
+    /// The printed value and its color per row, against a target that every
+    /// 0 is far under.
+    fn bench_values(data: &AllGameData) -> Vec<(String, Rgba)> {
+        let roster = LiveRoster {
+            benchmark: Some(rl_engine::blitz::Benchmark {
+                champion_id: 103,
+                role: None,
+                games: 100,
+                cs_per_min: 7.2,
+                gold_per_min: 400.0,
+                xp_per_min: 560.0,
+                kda: 1.6,
+                kill_participation: Some(0.5),
+            }),
+            ..LiveRoster::default()
+        };
+        bench_rows(data, None, None, Some(&roster), &all_bench_rows())
+            .iter()
+            .map(|row| {
+                let color = bench_color(row.judged.then_some(row.value), row.target);
+                (bench_text(row, Some(row.value)), color)
+            })
+            .collect()
+    }
+
+    fn all_bench_rows() -> BenchmarkingOverlay {
+        BenchmarkingOverlay {
+            cs_per_minute: true,
+            gold_per_minute: true,
+            kill_participation: true,
+            kda: true,
+            champion_level: true,
+            ..BenchmarkingOverlay::default()
+        }
+    }
+
+    fn texts(values: &[(String, Rgba)]) -> Vec<&str> {
+        values.iter().map(|(text, _)| text.as_str()).collect()
+    }
+
+    #[test]
+    fn bench_values_are_numbers_from_second_0() {
+        let values = bench_values(&bench_game(0.0));
+        assert_eq!(texts(&values), ["0.0", "500", "0%", "0.0", "1"]);
+        assert!(values.iter().all(|(_, color)| *color == GRAY));
+
+        // An unknown target stays unknown.
+        let rows = bench_rows(&bench_game(0.0), None, None, None, &all_bench_rows());
+        assert!(rows.iter().all(|r| bench_text(r, r.target) == "--"));
+    }
+
+    #[test]
+    fn bench_values_stay_calm_in_the_first_minute() {
+        let csm = |time: f64| {
+            let mut data = bench_game(time);
+            data.all_players[0].scores.creep_score = 1;
+            bench_rows(&data, None, None, None, &all_bench_rows())[0].value
+        };
+        assert_eq!(csm(5.0), 1.0);
+        // No jump when the first minute ends.
+        assert_eq!(csm(59.9), 1.0);
+        assert_eq!(csm(60.0), 1.0);
+        assert!((csm(60.1) - 1.0).abs() < 0.01);
+        assert_eq!(csm(120.0), 0.5);
+    }
+
+    #[test]
+    fn bench_kills_without_team_kills() {
+        // Nothing happened yet: 0, but not in red.
+        let mut data = bench_game(300.0);
+        let values = bench_values(&data);
+        assert_eq!(values[2], ("0%".to_owned(), GRAY));
+        assert_eq!(values[3], ("0.0".to_owned(), GRAY));
+        // No CS after five minutes is.
+        assert_eq!(values[0], ("0.0".to_owned(), theme::LOSS));
+
+        // A death counts against the KDA, a teammate's kill against KP.
+        data.all_players[0].scores.deaths = 1;
+        data.all_players[1].scores.kills = 1;
+        let values = bench_values(&data);
+        assert_eq!(values[2], ("0%".to_owned(), theme::LOSS));
+        assert_eq!(values[3], ("0.0".to_owned(), theme::LOSS));
+    }
+
+    #[test]
+    fn bench_values_without_a_matching_player() {
+        let mut data = bench_game(300.0);
+        data.all_players.remove(0);
+        if let Some(active) = &mut data.active_player {
+            active.level = 4;
+        }
+        let values = bench_values(&data);
+        assert_eq!(texts(&values), ["0.0", "100", "0%", "0.0", "4"]);
+        assert!(values.iter().all(|(_, color)| *color == GRAY));
+
+        data.active_player = None;
+        let values = bench_values(&data);
+        assert_eq!(texts(&values), ["0.0", "0", "0%", "0.0", "1"]);
+    }
+
+    #[test]
+    fn gpm_counts_the_full_cost_of_items() {
+        use rl_engine::live_client::models::Item;
+        let mut data = bench_game(600.0);
+        data.all_players[0].items = vec![Item {
+            item_id: 3100,
+            price: 250,
+            count: 1,
+            ..Item::default()
+        }];
+        let none = br#"{"data":{}}"#;
+        let item = br#"{"data":{"3100":{"gold":{"base":250,"total":2900}}}}"#;
+        let items = StaticData::from_json("1.1.1", none, item, b"[]", none).unwrap();
+        let gpm = |items| bench_rows(&data, None, items, None, &all_bench_rows())[1].value;
+        assert_eq!(gpm(Some(&items)), 340.0);
+        assert_eq!(gpm(None), 75.0);
+    }
+
+    #[test]
+    fn csm_uses_the_creep_score_on_screen() {
+        use rl_engine::live_client::models::{ActivePlayer, Scores};
+        let mut data = AllGameData::default();
+        data.game_data.game_time = 600.0;
+        data.active_player = Some(ActivePlayer {
+            riot_id: "Me#1".to_owned(),
+            ..ActivePlayer::default()
+        });
+        data.all_players = vec![Player {
+            riot_id: "Me#1".to_owned(),
+            scores: Scores {
+                creep_score: 60,
+                ..Scores::default()
+            },
+            ..Player::default()
+        }];
+        let bench = BenchmarkingOverlay::default();
+        let csm = |reading| {
+            let rows = bench_rows(&data, reading, None, None, &bench);
+            rows.iter().find(|r| r.label == "CSM").unwrap().value
+        };
+        assert_eq!(csm(None), 6.0);
+        assert_eq!(csm(Some(68)), 6.8);
+        // From before the API's last step.
+        assert_eq!(csm(Some(59)), 6.0);
     }
 
     #[test]
@@ -2573,6 +3342,97 @@ mod tests {
         // alert's box is the 146px pill and its 30px close button.
         let center = f32::from(b.origin.x) + f32::from(b.size.width) / 2.0;
         assert!((center - (1720.0 + (928.0 - 1000.0) * 1.28)).abs() < 1.0);
+    }
+
+    /// League's card edges, measured on two 2560x1440 loading screens.
+    #[test]
+    fn loading_cards_lie_on_the_cards_of_the_game() {
+        let place = Widget::Loading.place(&Settings::default(), LiveMode::Classic);
+        let window = |w: f32, h: f32| {
+            let screen = Bounds {
+                origin: point(px(0.), px(0.)),
+                size: gpui::size(px(w), px(h)),
+            };
+            // The UI scale must not move the cards.
+            let (b, k) = screen_bounds(place, screen, 1.3, HudSettings::default());
+            let (x, y) = (f32::from(b.origin.x), f32::from(b.origin.y));
+            let right = x + f32::from(b.size.width);
+            let bottom = y + f32::from(b.size.height);
+            (x, y, right, bottom, k)
+        };
+        let (x, y, _, bottom, k) = window(2560.0, 1440.0);
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 3.0, "{a} {b}");
+        for (i, center) in [485.0, 881.0, 1275.0, 1670.0, 2065.0].iter().enumerate() {
+            near(
+                x + (card_left(i, 5) + CARD_W / 2.0 - LOADING_X) * k,
+                *center,
+            );
+        }
+        near(y + (ROW_TOPS[0] - LOADING_Y) * k, 91.0);
+        near(y + (ROW_TOPS[1] - LOADING_Y) * k, 791.0);
+        assert!(y + (ROW_TOPS[1] + CARD_H - LOADING_Y) * k <= bottom);
+        // The lane rows fit between the rows of cards.
+        const { assert!(ROW_TOPS[0] + CARD_H < LANES_TOP && LANES_TOP + 37.0 < ROW_TOPS[1]) };
+
+        // 16:10, 21:9, 4:3 and 5:4: centered and scaled by the height.
+        for (w, h) in [
+            (1680.0, 1050.0),
+            (3440.0, 1440.0),
+            (1600.0, 1200.0),
+            (1280.0, 1024.0),
+        ] {
+            let (x, _, right, _, k) = window(w, h);
+            assert!(right <= w, "{w}x{h}: {right}");
+            let middle = x + (card_left(2, 5) + CARD_W / 2.0 - LOADING_X) * k;
+            assert!((middle - w / 2.0).abs() < 6.0, "{w}x{h}: {middle}");
+        }
+        // The team panels fit beside the cards at 16:10.
+        let (x, _, right, _, k) = window(1680.0, 1050.0);
+        assert!(right - x >= (place.w - 1.0) * k);
+    }
+
+    #[test]
+    fn small_teams_are_centered() {
+        let center = |i, n| card_left(i, n) + CARD_W / 2.0;
+        assert_eq!(center(0, 1), CARDS_CENTER);
+        assert_eq!(center(1, 3), CARDS_CENTER);
+        assert_eq!(center(0, 2) + center(1, 2), 2.0 * CARDS_CENTER);
+        assert!((center(1, 4) - center(0, 4) - CARD_STEP).abs() < 1e-3);
+    }
+
+    #[test]
+    fn lanes_pair_players_by_position() {
+        let player = |champion_id: i64, position: Option<Role>| RosterPlayer {
+            champion_id,
+            position,
+            ..RosterPlayer::default()
+        };
+        let pairs = |a: &[RosterPlayer], e: &[RosterPlayer]| -> Vec<(i64, i64)> {
+            let id = |p: Option<&RosterPlayer>| p.map_or(0, |p| p.champion_id);
+            lane_pairs(&a.iter().collect::<Vec<_>>(), &e.iter().collect::<Vec<_>>())
+                .into_iter()
+                .map(|(a, e)| (id(a), id(e)))
+                .collect()
+        };
+        // Any order of the cards, and a lane without an enemy.
+        let allies = [
+            player(1, Some(Role::Utility)),
+            player(2, Some(Role::Top)),
+            player(3, Some(Role::Middle)),
+        ];
+        let enemies = [
+            player(11, Some(Role::Middle)),
+            player(12, Some(Role::Utility)),
+        ];
+        assert_eq!(pairs(&allies, &enemies), [(2, 0), (3, 11), (1, 12)]);
+        // ARAM has no lanes: the cards above each other.
+        let allies = [player(1, None), player(2, None)];
+        let enemies = [player(11, None), player(12, None), player(13, None)];
+        assert_eq!(pairs(&allies, &enemies), [(1, 11), (2, 12), (0, 13)]);
+        // Two players on one position: the second one goes last, and an
+        // enemy without a position takes the open spot.
+        let allies = [player(1, Some(Role::Top)), player(2, Some(Role::Top))];
+        assert_eq!(pairs(&allies, &enemies[..1]), [(1, 11), (2, 0)]);
     }
 
     /// Relic spots measured by hand in a 2560x1440 game with

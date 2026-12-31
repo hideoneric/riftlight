@@ -262,6 +262,13 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 - The offer overlays read the cards from the screen (`offer_reader.rs`).
   Card positions are measured on 16:9 screenshots. The macOS code has never
   run.
+- CSM reads the creep score from the game's HUD (`cs_reader.rs`), at a place
+  measured on 16:9 screenshots. It has not been checked in a live game, and
+  the macOS code has never run.
+- The item difference follows the scoreboard (`scoreboard.rs`). The place of
+  the scoreboard, and of the line that shows it is open, is measured at one
+  HUD scale. Not yet checked in a live game, and the macOS code has never
+  run.
 - If Blitz.gg fails, champ select can use local builds after a crawl.
   Champion page tabs and the main stats and tier list tables have no
   equivalent local fallback.
@@ -270,8 +277,14 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 
 - Check long names and item or rune text for clipping. Some views use
   `truncate_chars`. Rich tooltips now wrap in a fixed-width box.
-- Each overlay widget intercepts clicks inside its bounds. gpui 0.2.2
-  lacks text shadows for the overlay outline.
+- Overlay clicks go through to the game except on controls
+  (`overlay/mouse.rs`). The macOS code has not run on a Mac: check that a
+  click on a widget reaches the game and that a click on a control does not
+  take the player out of it.
+- The lock in the benchmark box does nothing on Windows and macOS. gpui
+  0.2.2 implements `Window::start_window_move` only on Linux. The timer
+  panel's header does move its window on Windows.
+- gpui 0.2.2 lacks text shadows for the overlay outline.
 - `TextInput` has a fixed 36px height.
 - The champion page's Classic tab shows mastery initials. The separate
   League Classic calculator already loads icons from CommunityDragon.

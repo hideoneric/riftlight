@@ -65,8 +65,11 @@ crates/app/             riftlight: gpui binary
   src/demo/             demo mode fixtures and stand-in backend
   src/format.rs         number, percent and platform formatting
   src/overlay.rs        overlay window open and close
+  src/overlay/mouse.rs  lets clicks on the overlays through to the game
   src/game_focus.rs     hides the overlays while the game is not in front
   src/offer_reader.rs   reads the offered augments and items from the screen
+  src/cs_reader.rs      reads the player's creep score from the screen
+  src/scoreboard.rs     knows when League's scoreboard is open
   src/sized_image.rs    images decoded at the size they are drawn
   src/window_image.rs   copies a part of the app's window for the Share button
   assets/icons/         Riftlight's own SVG icons
@@ -111,8 +114,9 @@ Tests live in `crates/<name>/tests/`, fixtures in `tests/fixtures/`.
 - In the app, `EngineBridge` applies events to the `AppState` entity. Views
   read `AppState` in `render` and send commands. Never call `block_on`, never
   use tokio, and never do I/O in the UI. The only UI timer is the one-second
-  ticker in `AppState`, apart from two loops that look at the screen during
-  a game: `offer_reader.rs`, and on macOS `game_focus.rs`.
+  ticker in `AppState`, apart from the loops that run during a game:
+  `offer_reader.rs`, `cs_reader.rs`, `scoreboard.rs`, `overlay/mouse.rs`, and
+  on macOS `game_focus.rs`.
 - Demo mode replaces the engine with `demo::start_backend`, which speaks the
   same channels.
 
@@ -381,7 +385,8 @@ browser in every scroll area (`src/elements/div.rs`): steps ease out,
 inner lists and the page never scroll together, and quick steps stay on
 one area. Its text layout cache keeps shaped lines beyond the previous
 frame, so a page that comes back is not shaped again. Centered lines leave
-the space at a wrap point out of their width. Each change is
+the space at a wrap point out of their width. `DispatchEventResult` is
+public, so the overlays can call `Window::dispatch_event`. Each change is
 marked "Riftlight patch". The
 compiler warns twice about `f32` fallback in `vendor/gpui/src/taffy.rs`;
 that is upstream code, left as it is. Details and how to update:
