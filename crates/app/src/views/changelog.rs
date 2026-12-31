@@ -97,6 +97,74 @@ const RELEASES: &[Release] = &[
         ],
     },
     Release {
+        version: "v0.1.14",
+        date: Some((2026, 12, 31)),
+        sections: &[
+            Section {
+                title: "Overlays",
+                icon: icons::GAME_LEAGUE,
+                color: theme::ACCENT,
+                notes: &[
+                    Note {
+                        heading: "Clicks reach the game",
+                        body: "Clicking on an overlay no longer takes you out of the game. Only \
+                               its buttons and handles still react to the mouse.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Shorter objective alerts",
+                        body: "The alert shows for 5 seconds when an objective is one minute \
+                               away. Its size, duration and reminder times can be changed in \
+                               the overlay settings, and now take effect.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Gold difference",
+                        body: "The item gold difference shows whenever the scoreboard is open, \
+                               has a new look, and compares the whole teams as well as each \
+                               lane.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Exact CS per minute",
+                        body: "Riftlight reads your creep score from the screen, so the number \
+                               follows every minion instead of every tenth.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Loading screen",
+                        body: "The cards lie on the game's own champion cards, and they are \
+                               gone once the game starts. Arena has no loading overlay.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "Smaller fixes",
+                        body: "Benchmarks show numbers from the first second, and the timer \
+                               panel has room for every monster and camp.",
+                        bullets: &[],
+                    },
+                ],
+            },
+            Section {
+                title: "General",
+                icon: icons::LOGO,
+                color: theme::PRIMARY,
+                notes: &[
+                    Note {
+                        heading: "Narrow windows",
+                        body: "Rune trees stay next to each other and shrink to fit.",
+                        bullets: &[],
+                    },
+                    Note {
+                        heading: "macOS title bar",
+                        body: "The logo no longer sits under the window buttons.",
+                        bullets: &[],
+                    },
+                ],
+            },
+        ],
+    },
+    Release {
         version: "v0.1.13",
         date: Some((2026, 12, 28)),
         sections: &[Section {
