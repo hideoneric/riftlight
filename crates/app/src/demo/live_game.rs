@@ -51,8 +51,14 @@ pub fn scene_time() -> Option<f64> {
     })
 }
 
+/// True for the scene that stands for an open scoreboard.
+pub fn scoreboard_open() -> bool {
+    scene().is_some_and(|scene| scene == "item_difference")
+}
+
 /// Adjusts the demo game for the mode and scene: the map, whether the
-/// player is dead (item difference shows then), and the ability levels.
+/// player is dead (the respawn screen in the reference picture of the item
+/// difference), and the ability levels.
 pub fn adapt(data: &mut AllGameData) {
     match mode() {
         LiveMode::Aram => {
@@ -71,7 +77,8 @@ pub fn adapt(data: &mut AllGameData) {
     let dead = scene == "item_difference";
     let minutes = data.game_data.game_time / 60.0;
     for (i, p) in data.all_players.iter_mut().enumerate() {
-        // Invented item prices, so the item difference has numbers.
+        // Invented item prices, so the item difference has numbers without
+        // Data Dragon too.
         for item in &mut p.items {
             item.price = 300 + (item.item_id * 37 + i as i64 * 211) % 2_700;
         }

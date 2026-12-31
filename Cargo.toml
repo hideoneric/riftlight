@@ -46,9 +46,11 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 
 # Platform
 # Windows calls for the overlay windows, the foreground watch
-# (crates/app/src/game_focus.rs) and reading the augment cards on screen
-# (offer_reader.rs). Same versions as gpui's, so they are built once.
-windows = { version = "0.61", features = ["Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
+# (crates/app/src/game_focus.rs), reading the augment cards and the creep
+# score on screen (offer_reader.rs, cs_reader.rs), the scoreboard keys
+# (scoreboard.rs) and the pointer over the overlays (overlay/mouse.rs). Same
+# versions as gpui's, so they are built once.
+windows = { version = "0.61", features = ["Globalization", "Graphics_Imaging", "Media_Ocr", "Storage_Streams", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_Threading", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # The same on macOS. gpui already depends on both.
 objc = "0.2"
 core-graphics = "0.24"

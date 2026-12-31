@@ -96,18 +96,18 @@ the Windows demo checks and remaining live tests.
 | Live Game build panel | Partial | Champion and role build request | Changing the opponent does not fetch matchup builds. Changing the build tier reloads the selected build. |
 | Live Game banner | Built | LCU gameflow phase | "Return to game" opens Live Game from other pages during a game. |
 | Arena item and augment tiers in Live Game | Built | Blitz.gg `arena_champion` for your champion, augment names and icons from the Arena augment list | Your champion only; the champion menu shows a note for other players. ARAM Mayhem live games show no augment tiers. |
-| Loading screen overlay | Partial | Live Game roster | Lane matchup win rates show "--". Click to hide the overlay. |
+| Loading screen overlay | Partial | Live Game roster, LCU gameflow phase, Live Client Data API game clock | Shows only until the game starts, and never in Arena, whose loading screen has other places for its cards. Cards lie on League's own cards, in the same order. Lane matchup win rates show "--". Click to hide the overlay. |
 | Objective timers (dragon, baron, herald, voidgrubs, Atakhan, inhibitors) | Built | Live Client Data API events and game clock | Durations checked against patch 26.1 notes and the League wiki |
-| Objective alerts | Built | Same as objective timers | 90 s before a spawn |
+| Objective alerts | Built | Same as objective timers | For 5 s, from 1 minute before a spawn. The size, the duration and up to 5 reminder times can be changed. |
 | Jungle camp timers | Partial | Manual | Click when a camp dies. Both sides share one timer per camp type. |
 | Jungle pathing | Partial | Settings only | You can select a mode, but no overlay draws a route. |
-| Benchmarking overlay and its settings panel | Built | Live Client Data API, Blitz.gg postmatch averages | CSM, GPM, KP, KDA and LVL against the target tier |
-| Item value difference | Built | Live Client Data API item prices | Shown while dead, since a held Tab key cannot be detected |
+| Benchmarking overlay and its settings panel | Built | Live Client Data API, creep score read from the screen, Data Dragon item costs, Blitz.gg postmatch averages | CSM, GPM, KP, KDA and LVL against the target tier, as numbers from the first second. The API rounds CS down to tens, so CSM uses the number in the game's HUD when it can be read. macOS needs the Screen Recording permission for that. Not yet checked in a live game. |
+| Item value difference | Built | Live Client Data API items, Data Dragon item costs, League's key bindings, the screen | One diamond per scoreboard row and one for the whole teams above the kill score. Compares item cost, since the API has no gold for other players. Shown while the scoreboard is open. A scoreboard opened with the toggle key is found on the screen, which on macOS needs the Screen Recording permission. Needs a check in a live game. |
 | Skill order and trinket reminders | Built | Live Client Data API, build of the current champion | The skill marker sits above the level-up button so the button stays clickable |
 | Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment and Arena item offer overlays | Built | Card titles read from the screen, Blitz.gg tiers | Windows needs text recognition for the game's language. macOS needs the Screen Recording permission and is untested. |
-| Overlay windows | Partial | gpui pop-ups, Windows window flags and the macOS window level | Use Borderless or Windowed mode. Each widget intercepts clicks inside it. The Windows and macOS visibility fixes need a live retest. |
+| Overlay windows | Partial | gpui pop-ups, Windows window flags and the macOS window level | Use Borderless or Windowed mode. Clicks go through to the game, except on controls and the settings panel. The Windows and macOS visibility and click fixes need a live retest. |
 
 ## App
 

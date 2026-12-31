@@ -281,6 +281,7 @@ fn overlay_options_and_accounts_round_trip() {
     let mut settings = Settings::default();
     settings.overlays.objective_notifications.size = OverlaySize::Large;
     settings.overlays.objective_notifications.reminders_secs = vec![30, 90];
+    settings.overlays.objective_notifications.show_secs = 8;
     settings.overlays.benchmarking.division = BenchmarkDivision::Diamond;
     settings.overlays.benchmarking.gold_per_minute = true;
     settings.overlays.jungle_pathing_mode = DisplayMode::Compact;
@@ -298,7 +299,8 @@ fn partial_overlay_table_keeps_other_defaults() {
     let file = dir.join("settings.toml");
     std::fs::write(
         &file,
-        "[overlays]\ntrinket_reminder = false\n\n[overlays.benchmarking]\nkda = false\n",
+        "[overlays]\ntrinket_reminder = false\n\n[overlays.benchmarking]\nkda = false\n\n\
+         [overlays.objective_notifications]\nduration_secs = 10\n",
     )
     .expect("write");
     let settings = Settings::load(&file).expect("load");
@@ -309,6 +311,8 @@ fn partial_overlay_table_keeps_other_defaults() {
         settings.overlays.objective_notifications.reminders_secs,
         [60]
     );
+    // The old duration never had an effect, so it does not count now.
+    assert_eq!(settings.overlays.objective_notifications.show_secs, 5);
 }
 
 fn account(puuid: &str, name: &str, last_seen: u64) -> SeenAccount {

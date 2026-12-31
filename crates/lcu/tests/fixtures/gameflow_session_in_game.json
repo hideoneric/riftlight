@@ -13,7 +13,11 @@
       {"championId": 86, "puuid": "puuid-enemy-1", "selectedPosition": "TOP", "summonerId": 2001, "summonerName": "Moss Giant", "teamParticipantId": 21},
       {"championId": 412, "puuid": "puuid-enemy-2", "selectedPosition": "UTILITY", "summonerId": 2002, "summonerName": "Lamp Oil", "teamParticipantId": 21}
     ],
-    "playerChampionSelections": []
+    "playerChampionSelections": [
+      {"championId": 222, "puuid": "puuid-ally-3", "selectedSkinIndex": 0, "spell1Id": 4, "spell2Id": 7},
+      {"championId": 122, "puuid": "puuid-ally-1", "selectedSkinIndex": 2, "spell1Id": 4, "spell2Id": 12},
+      7
+    ]
   },
   "map": {"id": 11, "gameMode": "CLASSIC", "name": "Summoner's Rift"},
   "phase": "InProgress"

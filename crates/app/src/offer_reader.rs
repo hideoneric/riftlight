@@ -31,7 +31,7 @@ use rl_engine::{ChampionPart, Command, PartKey, PartRequest};
 
 use crate::content::Slot;
 use crate::state::{AppState, PartState};
-use crate::views::overlay_widgets::my_champion;
+use crate::views::overlay_widgets::{HAnchor, REF_W, my_champion};
 
 /// Time between two looks at the screen.
 const READ_EVERY: Duration = Duration::from_millis(400);
@@ -381,15 +381,42 @@ fn similarity(a: &[char], b: &[char]) -> f32 {
     1.0 - row[b.len()] as f32 / longest as f32
 }
 
-/// A copy of the strip of the screen that holds the card titles.
+/// A copy of a part of the screen, such as the strip that holds the card
+/// titles.
 #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
-struct Strip {
+pub(crate) struct Strip {
     /// Four bytes per pixel: blue, green, red and one unused.
-    bgrx: Vec<u8>,
+    pub bgrx: Vec<u8>,
     /// Bytes per row.
-    stride: usize,
+    pub stride: usize,
     /// Pixels per reference pixel.
-    scale: f32,
+    pub scale: f32,
+}
+
+/// A part of the reference screen to copy.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) struct Area {
+    /// Left, top, width and height in reference pixels.
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// Edge the area follows on screens of another aspect ratio.
+    pub anchor: HAnchor,
+}
+
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+impl Area {
+    /// The left edge on a screen `width` wide with `k` units per reference
+    /// pixel.
+    fn left(self, width: f32, k: f32) -> f32 {
+        match self.anchor {
+            HAnchor::Left => self.x * k,
+            HAnchor::Center => width / 2.0 + (self.x - REF_W / 2.0) * k,
+            HAnchor::Right => width - (REF_W - self.x) * k,
+        }
+    }
 }
 
 #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
@@ -400,12 +427,16 @@ impl Strip {
         (left, centers[2] + CARD_HALF - left)
     }
 
-    /// True when the pixel at (`x`, `y`), counted from the strip's corner,
-    /// is dark. Pixels outside are not.
-    fn is_dark(&self, x: usize, y: usize) -> bool {
+    /// Blue, green and red of the pixel at (`x`, `y`), counted from the
+    /// strip's corner. `None` outside.
+    pub fn pixel(&self, x: usize, y: usize) -> Option<[u8; 3]> {
         let at = y * self.stride + x * 4;
-        self.bgrx
-            .get(at..at + 3)
+        self.bgrx.get(at..at + 3)?.try_into().ok()
+    }
+
+    /// True when the pixel at (`x`, `y`) is dark. Pixels outside are not.
+    fn is_dark(&self, x: usize, y: usize) -> bool {
+        self.pixel(x, y)
             .is_some_and(|p| p.iter().all(|c| *c <= DARK))
     }
 }
@@ -430,7 +461,7 @@ fn cards_shown(strip: &Strip, centers: [f32; 3]) -> bool {
 }
 
 #[cfg(windows)]
-mod screen {
+pub(crate) mod screen {
     use windows::Globalization::Language;
     use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
     use windows::Media::Ocr::OcrEngine;
@@ -443,14 +474,14 @@ mod screen {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     use windows::core::HSTRING;
 
-    use super::{CARD_HALF, STRIP, Strip, cards_shown};
-    use crate::views::overlay_widgets::{REF_H, REF_W};
+    use super::{Area, CARD_HALF, STRIP, Strip, cards_shown};
+    use crate::views::overlay_widgets::{HAnchor, REF_H};
 
     /// Screens lower than this are read at twice their size, because the
     /// titles are too small for text recognition below it.
     const FULL_SIZE_HEIGHT: i32 = 1300;
 
-    /// Reads the card titles with Windows' text recognition.
+    /// Reads text with Windows' text recognition.
     pub struct Reader(OcrEngine);
 
     impl Reader {
@@ -464,7 +495,7 @@ mod screen {
             match engine {
                 Ok(engine) => Some(Reader(engine)),
                 Err(e) => {
-                    tracing::warn!(error = %e, "Windows text recognition is unavailable; augment tiers stay hidden");
+                    tracing::warn!(error = %e, "Windows text recognition is unavailable; augment tiers stay hidden and CSM counts in tens");
                     None
                 }
             }
@@ -489,17 +520,32 @@ mod screen {
         /// The text on the card that starts `x` pixels into the strip.
         fn lines(&self, strip: &Strip, x: usize) -> windows::core::Result<Vec<String>> {
             let width = ((2.0 * CARD_HALF * strip.scale) as usize).min(strip.stride / 4 - x);
+            let card: Vec<u8> = strip
+                .bgrx
+                .chunks_exact(strip.stride)
+                .flat_map(|row| &row[x * 4..(x + width) * 4])
+                .copied()
+                .collect();
+            self.recognize(&card, width)
+        }
+
+        /// The lines of text in a picture `width` pixels wide, with four
+        /// bytes per pixel. Empty when recognition fails.
+        pub fn text(&self, bgrx: Vec<u8>, width: usize) -> Vec<String> {
+            self.recognize(&bgrx, width).unwrap_or_else(|e| {
+                tracing::debug!(error = %e, "text recognition failed");
+                Vec::new()
+            })
+        }
+
+        fn recognize(&self, bgrx: &[u8], width: usize) -> windows::core::Result<Vec<String>> {
             let writer = DataWriter::new()?;
-            let mut height = 0;
-            for row in strip.bgrx.chunks_exact(strip.stride) {
-                writer.WriteBytes(&row[x * 4..(x + width) * 4])?;
-                height += 1;
-            }
+            writer.WriteBytes(bgrx)?;
             let bitmap = SoftwareBitmap::CreateCopyFromBuffer(
                 &writer.DetachBuffer()?,
                 BitmapPixelFormat::Bgra8,
                 width as i32,
-                height,
+                (bgrx.len() / 4 / width.max(1)) as i32,
             )?;
             let text = self.0.RecognizeAsync(&bitmap)?.get()?;
             text.Lines()?
@@ -509,21 +555,40 @@ mod screen {
         }
     }
 
-    /// Copies the strip from the primary screen, which the overlays use too.
+    /// Windows lets every program copy the screen.
+    pub fn allowed() -> bool {
+        true
+    }
+
+    /// Copies the strip with the card titles.
     fn capture(centers: [f32; 3]) -> Option<Strip> {
+        let (x, w) = Strip::span(centers);
+        let area = Area {
+            x,
+            y: STRIP.0,
+            w,
+            h: STRIP.1 - STRIP.0,
+            anchor: HAnchor::Center,
+        };
+        // SAFETY: a plain query without pointers.
+        let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+        copy(area, if height < FULL_SIZE_HEIGHT { 2 } else { 1 })
+    }
+
+    /// Copies `area` from the primary screen, which the overlays use too,
+    /// `zoom` times as large.
+    pub fn copy(area: Area, zoom: i32) -> Option<Strip> {
         // SAFETY: plain GDI calls. Every object made here is released below,
         // and `bgrx` has room for the rows `GetDIBits` writes.
         unsafe {
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let k = sh as f32 / REF_H;
-            let (left, width) = Strip::span(centers);
-            let x = (sw as f32 / 2.0 + (left - REF_W / 2.0) * k) as i32;
-            let y = (STRIP.0 * k) as i32;
-            let (w, h) = ((width * k) as i32, ((STRIP.1 - STRIP.0) * k) as i32);
+            let x = area.left(sw as f32, k) as i32;
+            let y = (area.y * k) as i32;
+            let (w, h) = ((area.w * k) as i32, (area.h * k) as i32);
             if w <= 0 || h <= 0 {
                 return None;
             }
-            let zoom = if sh < FULL_SIZE_HEIGHT { 2 } else { 1 };
             let (out_w, out_h) = (w * zoom, h * zoom);
 
             let screen = GetDC(None);
@@ -583,10 +648,16 @@ mod screen {
 }
 
 #[cfg(target_os = "macos")]
-mod screen {
+pub(crate) mod screen {
     use std::ffi::{CStr, CString, c_char, c_void};
+    use std::sync::Arc;
 
     use core_graphics::access::ScreenCaptureAccess;
+    use core_graphics::base::{
+        kCGBitmapByteOrder32Little, kCGImageAlphaNoneSkipFirst, kCGRenderingIntentDefault,
+    };
+    use core_graphics::color_space::CGColorSpace;
+    use core_graphics::data_provider::CGDataProvider;
     use core_graphics::display::CGDisplay;
     use core_graphics::geometry::{CGPoint, CGRect, CGSize};
     use core_graphics::image::{CGImage, CGImageRef};
@@ -594,13 +665,13 @@ mod screen {
     use objc::runtime::{BOOL, NO, Object};
     use objc::{class, msg_send, sel, sel_impl};
 
-    use super::{CARD_HALF, STRIP, Strip, cards_shown};
+    use super::{Area, CARD_HALF, STRIP, Strip, cards_shown};
     use crate::views::overlay_widgets::{REF_H, REF_W};
 
     #[link(name = "Vision", kind = "framework")]
     unsafe extern "C" {}
 
-    /// Reads the card titles with Apple's Vision framework.
+    /// Reads text with Apple's Vision framework.
     pub struct Reader {
         /// Language to read, as Vision names it (`en-US`).
         language: CString,
@@ -661,6 +732,28 @@ mod screen {
             }))
         }
 
+        /// The lines of text in a picture `width` pixels wide, with four
+        /// bytes per pixel.
+        pub fn text(&self, bgrx: Vec<u8>, width: usize) -> Vec<String> {
+            let height = bgrx.len() / 4 / width.max(1);
+            if height == 0 {
+                return Vec::new();
+            }
+            let image = CGImage::new(
+                width,
+                height,
+                8,
+                32,
+                width * 4,
+                &CGColorSpace::create_device_rgb(),
+                kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little,
+                &CGDataProvider::from_buffer(Arc::new(bgrx)),
+                false,
+                kCGRenderingIntentDefault,
+            );
+            self.lines(&image)
+        }
+
         fn lines(&self, image: &CGImage) -> Vec<String> {
             let image: *const CGImageRef = &**image;
             // SAFETY: standard Vision calls. `image` outlives them, objects
@@ -705,13 +798,41 @@ mod screen {
         }
     }
 
+    /// True when Riftlight has the Screen Recording permission. Does not
+    /// ask for it.
+    pub fn allowed() -> bool {
+        ScreenCaptureAccess.preflight()
+    }
+
+    /// Copies `area` from the main screen. Retina screens give more pixels
+    /// than points, so `_zoom` is not needed.
+    pub fn copy(area: Area, _zoom: i32) -> Option<Strip> {
+        let screen = CGDisplay::main();
+        let bounds = screen.bounds();
+        // Points per reference pixel.
+        let k = (bounds.size.height / f64::from(REF_H)) as f32;
+        let image = screen.image_for_rect(rect(
+            bounds.origin.x + f64::from(area.left(bounds.size.width as f32, k)),
+            bounds.origin.y + f64::from(area.y * k),
+            f64::from(area.w * k),
+            f64::from(area.h * k),
+        ))?;
+        (image.bits_per_pixel() == 32).then(|| Strip {
+            bgrx: image.data().bytes().to_vec(),
+            stride: image.bytes_per_row(),
+            scale: image.width() as f32 / area.w,
+        })
+    }
+
     fn rect(x: f64, y: f64, width: f64, height: f64) -> CGRect {
         CGRect::new(&CGPoint::new(x, y), &CGSize::new(width, height))
     }
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-mod screen {
+pub(crate) mod screen {
+    use super::{Area, Strip};
+
     /// League does not run here, so nothing is read.
     pub struct Reader;
 
@@ -723,6 +844,18 @@ mod screen {
         pub fn titles(&self, _centers: [f32; 3]) -> Option<[Vec<String>; 3]> {
             None
         }
+
+        pub fn text(&self, _bgrx: Vec<u8>, _width: usize) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    pub fn allowed() -> bool {
+        false
+    }
+
+    pub fn copy(_area: Area, _zoom: i32) -> Option<Strip> {
+        None
     }
 }
 
@@ -778,6 +911,22 @@ mod tests {
         assert!(items(["Warmog's Armor", "Goliath", "Goredrinker"]));
         assert!(!items(["Goliath", "Dual Wield", "Twilight's Edge"]));
         assert!(!items(["", "", ""]));
+    }
+
+    #[test]
+    fn areas_follow_their_edge() {
+        let area = |anchor| Area {
+            x: 1900.0,
+            y: 0.0,
+            w: 50.0,
+            h: 20.0,
+            anchor,
+        };
+        // 2560x1080: wider than the reference screen.
+        let left = |anchor| area(anchor).left(2560.0, 0.96).round();
+        assert_eq!(left(HAnchor::Left), 1824.0);
+        assert_eq!(left(HAnchor::Center), 2144.0);
+        assert_eq!(left(HAnchor::Right), 2464.0);
     }
 
     #[test]

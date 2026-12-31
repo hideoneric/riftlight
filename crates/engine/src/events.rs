@@ -508,11 +508,17 @@ pub enum EngineEvent {
     Profile(Box<ProfileView>),
     /// End of game stats of the last game.
     EndOfGame(Box<EogStatsBlock>),
+    /// True while a game shows its loading screen. Sent on a change. Once a
+    /// game has started it is never true again for that game.
+    GameLoading(bool),
     /// Live game update; `None` when the game ended.
     LiveGame(Option<LiveGameSnapshot>),
     /// Where the game draws the minimap, from League's settings. Sent in a
     /// game when it differs from the last one sent.
     Hud(crate::hud::HudSettings),
+    /// Which keys open the scoreboard, from League's settings. Sent in a
+    /// game when they differ from the last ones sent.
+    ScoreboardKeys(crate::keybinds::ScoreboardKeys),
     /// Players of the current game with rank, mastery and records (see
     /// [`crate::live_game`]); `None` when the game ended. `Err` says why
     /// no source listed the players.

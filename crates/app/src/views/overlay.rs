@@ -36,9 +36,11 @@ use rl_engine::Command;
 use rl_engine::live_client::models::Team;
 use rl_engine::live_client::timers::Seconds;
 use rl_engine::live_client::{CampKind, CampTimer, ObjectiveKind, ObjectiveTimer, TimerState};
+use rl_engine::settings::OverlaySettings;
 
 use crate::assets::icons;
 use crate::components::{empty_state, icon, icon_button, scroll_container, tabular, tooltip};
+use crate::overlay::mouse;
 use crate::state::{AppState, Commands, LiveUpdated};
 use crate::theme;
 use crate::views::overlay_widgets::{Widget, render};
@@ -59,6 +61,9 @@ const ROW_HEIGHT: gpui::Pixels = px(32.);
 /// window is 380px tall, so rows are tighter to fit objectives and all
 /// seven camps.
 const CAMP_ROW_HEIGHT: gpui::Pixels = px(30.);
+/// Rows the panel has room for in the objectives section: every epic monster.
+/// Inhibitors come on top and make it scroll.
+const OBJECTIVE_ROWS: usize = 5;
 
 /// Width of the camp panel's time and respawn columns.
 const CAMP_COLUMN: gpui::Pixels = px(64.);
@@ -125,7 +130,8 @@ impl OverlayView {
 }
 
 impl Render for OverlayView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        mouse::clear_controls(window, cx);
         // Own image caches: the window's images are freed when it closes,
         // instead of staying in gpui's default cache for the app's life.
         // `retain_all` holds `img()` images, the scope `sized_img()` ones.
@@ -173,8 +179,12 @@ impl OverlayView {
         let settings = &state.settings.overlay;
         let Some(live) = &state.live_game else {
             self.reset();
-            return panel(header(None, close), empty_state("Waiting for a game"))
-                .into_any_element();
+            return panel(
+                header(None, close),
+                empty_state("Waiting for a game"),
+                false,
+            )
+            .into_any_element();
         };
 
         let game = &live.data.game_data;
@@ -192,6 +202,7 @@ impl OverlayView {
         } else {
             Vec::new()
         };
+        let scrolls = objective_rows.len() > OBJECTIVE_ROWS;
         let show_camps = settings.camp_timers && game.map_number == SUMMONERS_RIFT;
 
         let body = if !settings.objective_timers && !settings.camp_timers {
@@ -209,7 +220,7 @@ impl OverlayView {
             body
         };
 
-        panel(header(Some(now), close), body).into_any_element()
+        panel(header(Some(now), close), body, scrolls).into_any_element()
     }
 }
 
@@ -289,9 +300,25 @@ fn format_clock(seconds: Seconds, round_up: bool) -> String {
 
 // ---------------------------------------------------------------- elements
 
-/// The translucent panel that fills the window.
-fn panel(header: impl IntoElement, body: impl IntoElement) -> gpui::Div {
+/// Height of the panel's window: the header, then the sections that are on.
+pub fn panel_height(o: &OverlaySettings) -> f32 {
+    // A section's title is 20px high. The camps have a summary and a divider.
+    let objectives = 20.0 + OBJECTIVE_ROWS as f32 * f32::from(ROW_HEIGHT);
+    let camps = 20.0 + 9.0 + (CampKind::ALL.len() + 1) as f32 * f32::from(CAMP_ROW_HEIGHT);
+    let sections = match (o.objective_timers, o.camp_timers) {
+        (true, true) => objectives + 12.0 + camps,
+        (false, true) => camps,
+        _ => objectives,
+    };
+    // The header, the border, the space under the body and a little to spare.
+    36.0 + 2.0 + 12.0 + sections + 4.0
+}
+
+/// The translucent panel that fills the window. When it `scrolls`, its right
+/// edge with the scrollbar takes the mouse, for the wheel and for drags.
+fn panel(header: impl IntoElement, body: impl IntoElement, scrolls: bool) -> gpui::Div {
     div()
+        .relative()
         .size_full()
         .flex()
         .flex_col()
@@ -307,6 +334,17 @@ fn panel(header: impl IntoElement, body: impl IntoElement) -> gpui::Div {
             "overlay-body",
             div().px(theme::SPACE_3).pb(theme::SPACE_3).child(body),
         )))
+        .when(scrolls, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top(px(36.))
+                    .right_0()
+                    .bottom_0()
+                    .w(theme::SPACE_3)
+                    .child(mouse::control()),
+            )
+        })
 }
 
 /// Header line: drag handle with label and game clock, then a close button
@@ -338,7 +376,10 @@ fn header(
                 .font_weight(theme::MEDIUM)
                 .text_color(theme::TEXT_SECONDARY)
                 .child(format_clock(t, false))
-        }));
+        }))
+        // gpui cannot move a window by its header on macOS, so clicks on it
+        // go to the game there.
+        .when(!cfg!(target_os = "macos"), |d| d.child(mouse::control()));
 
     div()
         .flex_none()
@@ -349,7 +390,11 @@ fn header(
         .items_center()
         .gap(theme::SPACE_2)
         .child(drag)
-        .child(icon_button("overlay-close", icons::CLOSE, px(20.)).on_click(on_close))
+        .child(
+            icon_button("overlay-close", icons::CLOSE, px(20.))
+                .on_click(on_close)
+                .child(mouse::control()),
+        )
 }
 
 /// A section: small uppercase title over its rows.
@@ -527,6 +572,7 @@ fn camp_section(camps: &[CampTimer], now: Seconds, commands: &Commands) -> gpui:
                 time,
                 at,
             ))
+            .child(mouse::control())
     });
 
     section("Camp timers")

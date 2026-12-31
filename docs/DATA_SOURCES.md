@@ -50,7 +50,7 @@ an event (404 counts as a delete).
 | Resource | Used for |
 | --- | --- |
 | `/lol-gameflow/v1/gameflow-phase` | Phase changes, page auto-navigation, live polling mode |
-| `/lol-gameflow/v1/session` | Map id and game mode for imports; the players of the current game for the Live Game page |
+| `/lol-gameflow/v1/session` | Map id and game mode for imports; the players of the current game for the Live Game page and the loading screen overlay (`teamOne`, `teamTwo`, and `playerChampionSelections` for their order) |
 | `/lol-champ-select/v1/session` | Champ select view and auto-import |
 | `/lol-lobby-team-builder/champ-select/v1/subset-champion-list` | The local player's ARAM Mayhem champion cards ("Pick a Champion"), an array of champion ids. Shown only while the session's `allowSubsetChampionPicks` is true |
 | `/lol-matchmaking/v1/ready-check` | Auto-accept |
@@ -113,18 +113,27 @@ Crate `rl-live-client`.
   no League client is connected, so a game is still noticed after a client
   crash. Not polled otherwise.
 - Connection refused, 404, 503 or a body with `errorCode` mean "no game
-  yet" (`Ok(None)`). Other failures are logged at debug and treated the
-  same way. When data stops, the engine sends `LiveGame(None)` and clears the
-  camp timers.
+  yet" (`Ok(None)`). Other failures are logged as a warning, once per kind.
+  The last data stays through one or two polls without data. After the third
+  in a row, or the first once the client says the game is over, the engine
+  sends `LiveGame(None)` and clears the camp timers.
 - Objective timers come from the kill events in the `events` list and the
   game clock. Camp timers are manual.
 - The overlay widgets read the same snapshot: CS, gold (current gold plus
-  item prices), K / D / A, level and ability ranks of the active player,
-  items, levels and death state of every player. The API has no ability
+  item costs), K / D / A, level and ability ranks of the active player,
+  items, levels and death state of every player. An item's `price` is only
+  the last step of its recipe, so GPM and the item value difference take the full
+  cost from Data Dragon's `gold.total`. The API has no ability
   cooldowns, no ability ranks of other players, no augment or item offers
   and no relic pickups, so the ultimate overlay shows ranks from levels and
   relic timers stop at the first spawn. The augment and Arena item offers
   come from the screen instead (see "Screen").
+- `creepScore` is rounded down to a multiple of ten. Riot does this on
+  purpose, so that tools cannot follow the enemy jungler by CS
+  (<https://github.com/RiotGames/developer-relations/issues/416>). The
+  benchmark box therefore reads the player's own exact CS from the screen
+  (see "Screen"). Polling faster would not help. No rounding is reported for
+  kills, deaths, assists, level or gold.
 
 Tested only with synthetic fixtures. Not yet checked against a running game.
 
@@ -136,7 +145,33 @@ of the primary screen that holds the three card titles, like a screenshot,
 and reads it with the system's text recognition. The pixels stay in memory:
 they are not saved or sent. It does not touch the game's process.
 
-## League's settings file
+`crates/app/src/cs_reader.rs`. While the benchmark box shows CSM, Riftlight
+copies the player's own creep score and the game clock from the top right
+corner of the primary screen twice a second, and reads them the same way. A
+reading counts only when the clock is the game's time, the number is at least
+the API's value and less than ten above it, and two readings in a row agree.
+A lower number than before must stay for six readings. Otherwise CSM uses the
+API's rounded value. It reads no other player's CS. On macOS it uses the Screen
+Recording permission when Riftlight has it and does not ask for it.
+
+`crates/app/src/scoreboard.rs`. While a Summoner's Rift game is in front and
+the item difference is on, a press of the scoreboard's toggle key makes
+Riftlight copy a strip of 620x26 (on a 2000x1125 screen) around the line under
+the scoreboard's header, to see whether the scoreboard is open. The same
+rules hold: the pixels stay in memory.
+
+## Keyboard
+
+`crates/app/src/scoreboard.rs`. In the same games Riftlight reads whether the
+scoreboard keys and their modifiers are down, with `GetAsyncKeyState` on
+Windows and `CGEventSourceKeyState` on macOS. It looks at no other keys,
+installs no hook, keeps no record and sends no input.
+
+## League's settings files
+
+`<install folder>/Config/input.ini`, read only. `evtHoldShowScoreBoard` (Tab
+by default) and `evtShowScoreBoard` (O) are the keys that open the scoreboard.
+A value is a list of combinations such as `[Ctrl][Tab],[<Unbound>]`.
 
 `<install folder>/Config/game.cfg`, read only. The `[HUD]` section gives the
 minimap's size (`MinimapScale`), its corner (`FlipMiniMap`) and the side of

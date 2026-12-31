@@ -51,7 +51,9 @@ use crate::events::{
     ChampSelectView, ChampionBuildView, Command, ConnectionState, EngineEvent, ImportReport,
     LiveGameSnapshot, MemberRank, PlayerCache, RankView,
 };
+use crate::game_load::{DataHold, GameLoad, PollAnswer, phase_in_game};
 use crate::hud::HudSettings;
+use crate::keybinds::ScoreboardKeys;
 use crate::live_game::{LiveMode, LiveRoster, RosterRequest, load_roster};
 use crate::lp_history::{LpHistory, assign_lp_changes};
 use crate::paths::Paths;
@@ -289,13 +291,6 @@ pub(crate) fn poll_interval(mode: PollMode, had_data: bool) -> Option<Duration> 
     }
 }
 
-fn phase_in_game(phase: &GameflowPhase) -> bool {
-    matches!(
-        phase,
-        GameflowPhase::GameStart | GameflowPhase::InProgress | GameflowPhase::Reconnect
-    )
-}
-
 /// When the countdown of a champ select session starts: `now` when its
 /// timer's phase or time left differs from the previous session's, else
 /// the previous start. Updates that change only players or picks keep the
@@ -316,27 +311,38 @@ pub(crate) fn timer_received_at(
     }
 }
 
+/// What one poll of the Live Client Data API gave.
+#[derive(Debug)]
+enum LivePoll {
+    Data(Box<AllGameData>),
+    /// No data, and why.
+    Missed(PollAnswer),
+}
+
 async fn live_poller(
     client: LiveClient,
     mut mode: watch::Receiver<PollMode>,
     tx: mpsc::UnboundedSender<Internal>,
 ) {
-    let mut had_data = false;
+    let mut hold = DataHold::default();
     // The last error, so a poll that keeps failing the same way (a payload
     // that does not parse, for example) warns once and not every second.
     let mut last_error: Option<String> = None;
     loop {
         let current = *mode.borrow_and_update();
-        let Some(interval) = poll_interval(current, had_data) else {
+        let Some(interval) = poll_interval(current, hold.holding()) else {
             if mode.changed().await.is_err() {
                 return;
             }
             continue;
         };
-        let snapshot = match client.all_game_data().await {
+        let poll = match client.all_game_data().await {
             Ok(data) => {
                 last_error = None;
-                data
+                match data {
+                    Some(data) => LivePoll::Data(Box::new(data)),
+                    None => LivePoll::Missed(PollAnswer::NotReady),
+                }
             }
             Err(e) => {
                 let error = e.to_string();
@@ -344,14 +350,22 @@ async fn live_poller(
                     tracing::warn!(%error, "live client poll failed; overlays get no game data");
                     last_error = Some(error);
                 }
-                None
+                LivePoll::Missed(match e {
+                    rl_live_client::Error::Json(_) => PollAnswer::Unreadable,
+                    _ => PollAnswer::Failed,
+                })
             }
         };
-        let has_data = snapshot.is_some();
-        if (has_data || had_data) && tx.send(Internal::Live(snapshot.map(Box::new))).is_err() {
+        // The phase may have changed during the request.
+        let now = *mode.borrow();
+        let gone = hold.poll(
+            matches!(poll, LivePoll::Data(_)),
+            now.lcu_connected && !now.in_game,
+        );
+        if tx.send(Internal::Live(poll)).is_err() || (gone && tx.send(Internal::LiveGone).is_err())
+        {
             return;
         }
-        had_data = has_data;
         tokio::select! {
             _ = tokio::time::sleep(interval) => {}
             changed = mode.changed() => if changed.is_err() { return },
@@ -1369,8 +1383,13 @@ enum Internal {
     /// A champion's Arena page from the Blitz.gg URL; `None` when Blitz.gg
     /// had none or failed.
     ArenaPage(String, i64, Option<Arc<ArenaPage>>),
-    Live(Option<Box<AllGameData>>),
+    /// One Live Client Data poll.
+    Live(LivePoll),
+    /// Polls have had no data for long enough that the last data is out of
+    /// date.
+    LiveGone,
     Hud(HudSettings),
+    ScoreboardKeys(ScoreboardKeys),
     GameLocale(String),
     /// Roster of the game with this id.
     Roster(u64, std::result::Result<Arc<LiveRoster>, String>),
@@ -1490,11 +1509,19 @@ struct Actor {
 
     poll_mode: watch::Sender<PollMode>,
     live: Option<Arc<AllGameData>>,
+    /// Tells the loading screen from the running game.
+    game_load: GameLoad,
+    /// The last [`EngineEvent::GameLoading`] sent.
+    game_loading: bool,
     /// The last HUD settings the UI got.
     /// HUD settings the app knows.
     hud: HudSettings,
     /// HUD settings of the last read.
     hud_read: HudSettings,
+    /// Scoreboard keys the app knows.
+    scoreboard_keys: ScoreboardKeys,
+    /// Scoreboard keys of the last read.
+    scoreboard_keys_read: ScoreboardKeys,
     /// The game's language, once the League client has told it.
     game_locale: Option<String>,
     camps: Vec<CampTimer>,
@@ -1587,8 +1614,12 @@ impl Actor {
             history_retry: None,
             poll_mode,
             live: None,
+            game_load: GameLoad::default(),
+            game_loading: false,
             hud: HudSettings::default(),
             hud_read: HudSettings::default(),
+            scoreboard_keys: ScoreboardKeys::default(),
+            scoreboard_keys_read: ScoreboardKeys::default(),
             game_locale: None,
             camps: Vec::new(),
             roster_game: None,
@@ -2001,6 +2032,8 @@ impl Actor {
                 self.events
                     .send(EngineEvent::Connection(ConnectionState::Disconnected));
                 self.update_poll_mode();
+                self.game_load.client_gone();
+                self.emit_game_loading();
             }
         }
     }
@@ -2069,6 +2102,9 @@ impl Actor {
                 } else {
                     session.map.game_mode.clone()
                 };
+                self.game_load
+                    .game(session.game_data.game_id, Instant::now());
+                self.emit_game_loading();
                 self.maybe_load_roster(&session);
             }
             uri::CHAMP_SELECT => {
@@ -2335,6 +2371,10 @@ impl Actor {
     }
 
     fn on_phase(&mut self, phase: GameflowPhase) {
+        // Also for the same phase: after a connect the client's first "None"
+        // says that no game runs.
+        self.game_load.phase(&phase, Instant::now());
+        self.emit_game_loading();
         if phase == self.phase {
             return;
         }
@@ -3461,8 +3501,15 @@ impl Actor {
                     self.emit_champ_select();
                 }
             }
-            Internal::Live(Some(data)) => {
-                self.read_hud();
+            Internal::Live(LivePoll::Missed(answer)) => {
+                self.game_load.poll(answer);
+                self.emit_game_loading();
+            }
+            Internal::Live(LivePoll::Data(data)) => {
+                self.game_load
+                    .poll(PollAnswer::Clock(data.game_data.game_time));
+                self.emit_game_loading();
+                self.read_game_settings();
                 // A paused game returns the same data every second.
                 if self.live.as_deref() == Some(&*data) {
                     return;
@@ -3470,7 +3517,7 @@ impl Actor {
                 self.live = Some(Arc::new(*data));
                 self.emit_live();
             }
-            Internal::Live(None) => {
+            Internal::LiveGone => {
                 if self.live.take().is_some() || !self.camps.is_empty() {
                     self.camps.clear();
                     self.events.send(EngineEvent::LiveGame(None));
@@ -3484,6 +3531,14 @@ impl Actor {
                     self.events.send(EngineEvent::Hud(hud));
                 }
                 self.hud_read = hud;
+            }
+            Internal::ScoreboardKeys(keys) => {
+                // From the second equal read, like the HUD settings.
+                if self.scoreboard_keys != keys && self.scoreboard_keys_read == keys {
+                    self.scoreboard_keys = keys.clone();
+                    self.events.send(EngineEvent::ScoreboardKeys(keys.clone()));
+                }
+                self.scoreboard_keys_read = keys;
             }
             Internal::GameLocale(locale) => self.game_locale = Some(locale),
             Internal::Roster(game_id, result) => {
@@ -3538,6 +3593,7 @@ impl Actor {
                 .unwrap_or_default(),
             team_one,
             team_two,
+            selections: session.game_data.selections(),
             lcu: self.lcu.clone(),
             riot: self.riot_api().ok(),
             blitz: (self.settings.build_source == BuildSource::Blitz)
@@ -3559,23 +3615,42 @@ impl Actor {
         });
     }
 
-    /// Reads League's HUD settings. Runs with every live snapshot, because
-    /// the player can resize the minimap during a game.
-    fn read_hud(&self) {
+    /// Reads League's HUD settings and scoreboard keys. Runs with every live
+    /// snapshot, because the player can change both during a game.
+    fn read_game_settings(&self) {
         let Some(dir) = self.lcu.as_ref().and_then(|c| c.install_dir()) else {
             return;
         };
-        let path = dir.join("Config").join("game.cfg");
+        let config = dir.join("Config");
         let tx = self.internal.clone();
-        tokio::task::spawn_blocking(move || match std::fs::read(&path) {
-            Ok(bytes) => {
-                let hud = HudSettings::parse(&String::from_utf8_lossy(&bytes));
-                Self::send_internal(&tx, Internal::Hud(hud));
+        tokio::task::spawn_blocking(move || {
+            let read = |name: &str| {
+                let path = config.join(name);
+                match std::fs::read(&path) {
+                    Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+                    Err(e) => {
+                        tracing::debug!(path = %path.display(), error = %e, "cannot read League's settings");
+                        None
+                    }
+                }
+            };
+            if let Some(text) = read("game.cfg") {
+                Self::send_internal(&tx, Internal::Hud(HudSettings::parse(&text)));
             }
-            Err(e) => {
-                tracing::debug!(path = %path.display(), error = %e, "cannot read the HUD settings");
+            if let Some(text) = read("input.ini") {
+                let keys = ScoreboardKeys::parse(&text);
+                Self::send_internal(&tx, Internal::ScoreboardKeys(keys));
             }
         });
+    }
+
+    /// Tells the UI when the loading screen appears or goes away.
+    fn emit_game_loading(&mut self) {
+        let loading = self.game_load.loading(Instant::now());
+        if loading != self.game_loading {
+            self.game_loading = loading;
+            self.events.send(EngineEvent::GameLoading(loading));
+        }
     }
 
     fn emit_live(&self) {
@@ -3910,6 +3985,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn missed_polls_keep_the_game_and_the_loading_screen_away() {
+        let (tx, events) = async_channel::unbounded();
+        let (internal, _internal_rx) = mpsc::unbounded_channel();
+        let root = std::env::temp_dir().join(format!("rl-live-actor-{}", std::process::id()));
+        let mut actor = Actor::new(
+            Settings::default(),
+            Paths::under(&root),
+            Events(tx),
+            internal,
+        );
+        let data = |time: f64| {
+            let mut data = AllGameData::default();
+            data.game_data.game_time = time;
+            Internal::Live(LivePoll::Data(Box::new(data)))
+        };
+        let missed = || Internal::Live(LivePoll::Missed(PollAnswer::NotReady));
+        // The loading and live game events since the last call: the loading
+        // state, or the number of camp timers in the snapshot.
+        let sent = || {
+            let mut out = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                match event {
+                    EngineEvent::GameLoading(on) => out.push(format!("loading {on}")),
+                    EngineEvent::LiveGame(Some(live)) => {
+                        out.push(format!("camps {}", live.camps.len()))
+                    }
+                    EngineEvent::LiveGame(None) => out.push("gone".to_owned()),
+                    _ => {}
+                }
+            }
+            out
+        };
+
+        actor.on_phase(GameflowPhase::ChampSelect);
+        actor.on_phase(GameflowPhase::InProgress);
+        assert_eq!(sent(), ["loading true"]);
+        actor.handle_internal(missed());
+        assert!(sent().is_empty());
+        actor.handle_internal(data(313.0));
+        actor.start_camp(CampKind::Blue);
+        assert_eq!(sent(), ["loading false", "camps 0", "camps 1"]);
+
+        // A hiccup changes nothing.
+        actor.handle_internal(missed());
+        assert!(sent().is_empty());
+        actor.handle_internal(data(315.0));
+        assert_eq!(sent(), ["camps 1"]);
+
+        // Data that stays away ends the snapshot, not the game.
+        actor.handle_internal(Internal::LiveGone);
+        assert_eq!(sent(), ["gone"]);
+        actor.handle_internal(missed());
+        assert!(sent().is_empty());
+
+        actor.on_phase(GameflowPhase::EndOfGame);
+        actor.on_phase(GameflowPhase::GameStart);
+        assert_eq!(sent(), ["loading true"]);
+    }
+
+    #[tokio::test]
     async fn the_last_profile_survives_failed_loads_and_a_restart() {
         fn games(puuid: &str, games: std::result::Result<&[u64], &str>) -> Internal {
             Internal::OwnGames {
@@ -4135,15 +4270,6 @@ mod tests {
         assert_eq!(poll_interval(in_game, false), Some(LIVE_POLL_INTERVAL));
         assert_eq!(poll_interval(no_client, false), Some(LIVE_PROBE_INTERVAL));
         assert_eq!(poll_interval(no_client, true), Some(LIVE_POLL_INTERVAL));
-    }
-
-    #[test]
-    fn in_game_phases() {
-        assert!(phase_in_game(&GameflowPhase::InProgress));
-        assert!(phase_in_game(&GameflowPhase::Reconnect));
-        assert!(phase_in_game(&GameflowPhase::GameStart));
-        assert!(!phase_in_game(&GameflowPhase::ChampSelect));
-        assert!(!phase_in_game(&GameflowPhase::EndOfGame));
     }
 
     #[test]

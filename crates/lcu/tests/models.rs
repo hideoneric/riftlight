@@ -330,6 +330,12 @@ fn gameflow_session_in_game_players() {
     assert_eq!(two[0].team_participant_id, Some(21));
     assert_eq!(two[1].team_participant_id, Some(21));
     assert_eq!(two[1].champion_id, 412);
+    let picks = s.game_data.selections();
+    assert_eq!(picks.len(), 2, "the number is skipped");
+    assert_eq!(
+        (picks[0].puuid.as_str(), picks[0].champion_id),
+        ("puuid-ally-3", 222)
+    );
 }
 
 #[test]

@@ -546,6 +546,17 @@ impl GameflowGameData {
         };
         (parse(&self.team_one), parse(&self.team_two))
     }
+
+    /// The picks of both teams (`playerChampionSelections`), team 100
+    /// first. Only the PUUID and the champion are set. In games without
+    /// assigned positions this is the order of the game's own player list,
+    /// which `teamOne` and `teamTwo` do not keep.
+    pub fn selections(&self) -> Vec<GameflowPlayer> {
+        self.player_champion_selections
+            .iter()
+            .filter_map(|v| serde_json::from_value(v.clone()).ok())
+            .collect()
+    }
 }
 
 // ---------------------------------------------------------------- mastery

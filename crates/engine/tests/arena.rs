@@ -284,6 +284,7 @@ fn request(mode: LiveMode, url: &str) -> RosterRequest {
         my_puuid: "me".into(),
         team_one: vec![player("me", 103), player("mate", 89)],
         team_two: vec![player("other", 25)],
+        selections: Vec::new(),
         lcu: None,
         riot: None,
         blitz: Some(BlitzClient::with_base_url(url).expect("client")),

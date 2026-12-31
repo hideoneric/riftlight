@@ -10,7 +10,7 @@
 
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, Div, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{AnyElement, Context, Div, IntoElement, Pixels, SharedString, div, prelude::*, px};
 use rl_engine::blitz::{BuildFilter, KeystoneOption, ProMatch, Queue};
 use rl_engine::builds::stat_shards_or_default;
 use rl_engine::champ_select::SelectMode;
@@ -30,8 +30,8 @@ use crate::components::{
 use crate::state::{AppState, Commands, PartState};
 use crate::theme;
 use crate::views::build_widget::{
-    BuildExtras, IndexHandler, build_list_row, item_groups, keystone_chips, rune_page,
-    skill_order_with, spell_rows, summoner_spells,
+    BuildExtras, IndexHandler, build_list_row, item_groups, keystone_chips, rune_page_scaled,
+    rune_scale, runes_width, skill_order_with, spell_rows, summoner_spells,
 };
 
 const PREFIX: &str = "cs-build";
@@ -388,10 +388,11 @@ fn extra_sections(
     sections
 }
 
-/// The tab body.
+/// The tab body. `viewport` is the width of the window.
 pub(super) fn body(
     page: &ChampSelectPage,
     view: &ChampSelectView,
+    viewport: Pixels,
     cx: &Context<ChampSelectPage>,
 ) -> Div {
     let state = page.state.read(cx);
@@ -428,7 +429,7 @@ pub(super) fn body(
                     spells: None,
                 }),
             };
-            build_columns(page, view, state, &shown, &choose)
+            build_columns(page, view, viewport, state, &shown, &choose)
         }
     };
     let shown_row = current
@@ -886,6 +887,7 @@ impl Chooser {
 fn build_columns(
     page: &ChampSelectPage,
     view: &ChampSelectView,
+    viewport: Pixels,
     state: &AppState,
     sourced: &SourcedBuild,
     choose: &Chooser,
@@ -968,9 +970,9 @@ fn build_columns(
                     .child(spell_list()),
             )
     } else {
-        // The shared rune page is 451px wide; the side column gives up room
-        // so it stays on one row. Blitz.gg keystone options sit between the
-        // title and the page; they only show the numbers here.
+        // The runes shrink in a narrow window, so the two trees and the side
+        // column stay on one row. Blitz.gg keystone options sit between the
+        // title and the page.
         let keystone = keystone_chip(&extras.keystones, &build.runes);
         let chips = (!extras.keystones.is_empty()).then(|| {
             keystone_chips(
@@ -984,7 +986,6 @@ fn build_columns(
         let rune_gap = if chips.is_some() { px(12.) } else { px(0.) };
         div()
             .flex()
-            .flex_wrap()
             .gap(theme::SPACE_4)
             .child(
                 div()
@@ -992,17 +993,18 @@ fn build_columns(
                     .flex_col()
                     .items_center()
                     .flex_1()
-                    .min_w(px(300.))
+                    .min_w(px(0.))
                     .gap(theme::SPACE_3)
                     .child(runes)
                     .children(chips)
                     .child(
-                        rune_page(
+                        rune_page_scaled(
                             PREFIX,
                             &build.runes,
                             extras.rune_stats.as_ref(),
                             true,
                             state,
+                            rune_scale(runes_width(viewport, theme::SPACE_6)),
                         )
                         .mt(rune_gap),
                     ),

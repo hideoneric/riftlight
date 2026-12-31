@@ -234,6 +234,9 @@ every caller and this document.
   both teams of the gameflow session (`puuid`, `summoner_id`,
   `champion_id`, `selected_position`, `team_participant_id` for premades).
   Entries that do not parse are skipped.
+- `GameflowGameData::selections() -> Vec<GameflowPlayer>`: the picks of both
+  teams (`puuid` and `champion_id` only), team 100 first, in the order of
+  the game's own player list when the mode has no positions.
 
 ### rl-ddragon
 
@@ -464,7 +467,7 @@ every caller and this document.
   | `build_source` | Blitz | `Blitz`, `LocalStats` or `OverridesOnly` |
   | `blitz_base_url` | the default endpoint | Blank means the default |
   | `blitz_build_tier` | Standard | `Standard` (Platinum+) or `Pro` (Master+) |
-  | `overlays.*` | every overlay on | Per-overlay switches and options from the Overlays list (`OverlayOptions`): `objective_notifications` (`size`, `duration_secs`, `reminders_secs`), `aram_health_timers`, `augment_stats`, `benchmarking` (`enabled`, `display_mode`, `division`, whose `blitz_tier()` is the `tier` of the benchmark targets, `always_visible`, `kda`, `cs_per_minute`, `gold_per_minute`, `kill_participation`, `champion_level`), `jungle_pathing`, `jungle_pathing_mode`, `item_value_difference`, `loading_screen`, `minimap_timers_always_visible`, `skill_order`, `skill_order_mode`, `trinket_reminder`. Objective notifications and minimap timers switch with `overlay.objective_timers` and `overlay.camp_timers` |
+  | `overlays.*` | every overlay on | Per-overlay switches and options from the Overlays list (`OverlayOptions`): `objective_notifications` (`size`, `show_secs`, 5 by default, `reminders_secs`), `aram_health_timers`, `augment_stats`, `benchmarking` (`enabled`, `display_mode`, `division`, whose `blitz_tier()` is the `tier` of the benchmark targets, `always_visible`, `kda`, `cs_per_minute`, `gold_per_minute`, `kill_participation`, `champion_level`), `jungle_pathing`, `jungle_pathing_mode`, `item_value_difference`, `loading_screen`, `minimap_timers_always_visible`, `skill_order`, `skill_order_mode`, `trinket_reminder`. Objective notifications and minimap timers switch with `overlay.objective_timers` and `overlay.camp_timers` |
   | `seen_accounts` | empty | League accounts that logged in on this computer, newest first, at most 12 (`SeenAccount`: PUUID, Riot ID, icon, level, last login). The engine adds the logged-in account on every summoner change (`Settings::remember_account`, which skips saving when only the time changed); the Account tab can remove one |
   | `champ_select.focus_window` | false | Bring the window to the front when champ select starts |
   | `champ_select.favorite_bans` / `.favorite_picks` / `.favorite_arena` | empty | Champions banned or picked with Riftlight open, newest first, at most 12 |
@@ -686,13 +689,25 @@ every caller and this document.
     loads and when the ranked standing changes. At startup it is the saved
     profile of the last account, if there is one (see `last_profile`).
   - `EndOfGame(Box<EogStatsBlock>)`.
+  - `GameLoading(bool)`: true while a game shows its loading screen, sent
+    on a change. The `game_load` module decides it from the gameflow phase,
+    the game id and the live data polls. Once a game has started it is
+    never true again for that game, also when polls fail, after a reconnect
+    or when the client restarts. A game that already ran when Riftlight
+    started counts as loading only after three "no game yet" answers in a
+    row or a game clock under 1 s, and no game counts as loading for more
+    than 5 minutes.
   - `LiveGame(Option<LiveGameSnapshot>)`: game data, objective timers and
     camp timers; `None` when the game ends. A poll that returns the same
-    data as the last one (a paused game) sends nothing.
+    data as the last one (a paused game) sends nothing, and neither do one
+    or two polls in a row without data during a game.
   - `Hud(HudSettings)`: minimap size and corner, and whether the ally
     portraits are on the left, from the `[HUD]` section of League's
     `Config/game.cfg`. Read with every live snapshot and sent when it
     changed.
+  - `ScoreboardKeys(ScoreboardKeys)`: the keys that open the scoreboard
+    (`hold` and `toggle`, each a list of `KeyChord`), from League's
+    `Config/input.ini`. Read and sent like `Hud`.
   - `LiveRoster(Option<Result<Arc<LiveRoster>, String>>)`: the players of
     the current game with rank, mastery, recent record on their champion and
     premade groups, plus Blitz.gg damage splits and benchmark targets. In
@@ -777,17 +792,38 @@ every caller and this document.
   runs, even if "Check for updates" is turned off.
 - In-game overlay windows (app id `riftlight-overlay`), one small window
   per widget, placed like the reference screenshots: loading screen,
-  benchmark box and its settings panel, objective alert, item difference,
-  skill order, trinket reminder, ultimate ranks, ARAM relic timers, augment
-  and Arena item offer tiers, and the objective and camp timer panel.
+  benchmark box and its settings panel, objective alert, item difference
+  per scoreboard row and of the whole teams, skill order, trinket reminder,
+  ultimate ranks, ARAM relic timers, augment and Arena item offer tiers,
+  and the objective and camp timer panel.
   The ultimate ranks and relic timers follow the minimap's size and corner
-  (`EngineEvent::Hud`). The overlays use the primary screen.
+  (`EngineEvent::Hud`). The item differences lie on League's scoreboard and
+  the loading screen cards on League's own cards (blue team on top, players
+  in `LiveRoster` order), at any UI scale. The overlays use the primary
+  screen.
   `overlay::sync` opens and closes them on every state change while
   `overlay.enabled` is on (`views/overlay_widgets.rs` decides what shows).
   They show only while the game window is in front: `game_focus.rs`
   watches the foreground window on Windows (`SetWinEventHook`) and the
   frontmost application on macOS, and closes the overlays while the player
   is tabbed out. Demo mode does not watch, so demo overlays always show.
+  Clicks go through them to the game (`overlay/mouse.rs`). Widgets with
+  controls (timer panel, loading screen, benchmark box, objective alert)
+  take the mouse only while the pointer is over one, which a loop checks
+  every 33 ms while such a widget is open. The settings panel takes every
+  click. An element becomes a control with `overlay::mouse::control()` as a
+  child, and its widget needs an entry in `mouse_mode`.
+- Scoreboard (`scoreboard.rs`): the item difference sits on League's
+  scoreboard, and no API reports when that is open. While a Summoner's Rift
+  game is in front and the widget is on, the app reads the state of the
+  scoreboard keys every 40 ms (`GetAsyncKeyState`; `CGEventSourceKeyState`
+  on macOS). The hold key (Tab) shows the widget while it is down. After a
+  press of the toggle key (O), which can also have gone to the chat, the app
+  looks at the screen for the golden line under the scoreboard's header,
+  every 120 ms for a second and then for as long as the line is there. The
+  result is `OverlayUi::scoreboard_open`; a change emits `LiveUpdated`, so
+  only the overlays update. On macOS the look at the screen needs the Screen
+  Recording permission, which it does not ask for.
 - Offer tiers (`offer_reader.rs`): no API reports the cards on screen, so
   while an ARAM Mayhem or Arena game is in front and the overlay is on, the
   app copies the strip with the three card titles from the screen every
@@ -798,6 +834,12 @@ every caller and this document.
   is the one on the player's champion, or, for an augment without one, the
   tier over all champions, marked "ALL CHAMPIONS". Demo mode sets the
   offers itself.
+- Creep score (`cs_reader.rs`): the Live Client Data API rounds CS down to
+  a multiple of ten, so while the benchmark box shows CSM the app reads the
+  exact number from the game's HUD every 500 ms, with the capture and text
+  recognition of `offer_reader.rs`. `accept` and `creep_score` decide which
+  readings count (DATA_SOURCES.md, "Screen"); without one the box uses the
+  API's value. Demo mode does not read the screen.
 - Profile page (`Page::Profile(ProfileTab)`: Overview, Champion Pool, LP
   History) shows the logged-in player or a looked-up player with one
   layout. Clicking a match card opens Match Details

@@ -194,7 +194,9 @@ pub struct LiveRoster {
     pub mode: LiveMode,
     /// Team of the local player (100 or 200).
     pub local_team: i64,
-    /// Players, team 100 first, in position order.
+    /// Players, team 100 first, in position order. Players without a
+    /// position keep the order of the game's own player list. Both match
+    /// the cards on League's loading screen.
     pub players: Vec<RosterPlayer>,
     /// Damage split by champion key (Blitz.gg). Empty when unavailable.
     pub damage: HashMap<i64, DamageShare>,
@@ -266,11 +268,28 @@ fn position_order(role: Option<Role>) -> u8 {
 
 /// Players from the gameflow session's two teams, with party sizes from
 /// shared `teamParticipantId`s. Players without a champion are skipped.
+///
+/// Each team is in position order, then in the order of `selections`: the
+/// two orders League uses for its player list, with and without assigned
+/// positions.
 pub fn session_players(
     team_one: &[GameflowPlayer],
     team_two: &[GameflowPlayer],
+    selections: &[GameflowPlayer],
     my_puuid: &str,
 ) -> Vec<RosterPlayer> {
+    let selected = |p: &RosterPlayer| {
+        let same_champion = |s: &GameflowPlayer| s.champion_id == p.champion_id;
+        selections
+            .iter()
+            .position(|s| !s.puuid.is_empty() && s.puuid == p.puuid)
+            // Both teams can have the same champion. Team one comes first.
+            .or_else(|| match p.team {
+                100 => selections.iter().position(same_champion),
+                _ => selections.iter().rposition(same_champion),
+            })
+            .unwrap_or(usize::MAX)
+    };
     let mut players = Vec::new();
     for (team, list) in [(100, team_one), (200, team_two)] {
         let mut parties: HashMap<u64, u8> = HashMap::new();
@@ -305,7 +324,7 @@ pub fn session_players(
                 }
             })
             .collect();
-        members.sort_by_key(|p| position_order(p.position));
+        members.sort_by_key(|p| (position_order(p.position), selected(p)));
         players.extend(members);
     }
     players
@@ -444,6 +463,8 @@ pub struct RosterRequest {
     /// Players from the gameflow session (may be empty).
     pub team_one: Vec<GameflowPlayer>,
     pub team_two: Vec<GameflowPlayer>,
+    /// Picks of both teams from the session, for the player order.
+    pub selections: Vec<GameflowPlayer>,
     /// The League client, when connected.
     pub lcu: Option<LcuClient>,
     /// Riot API client, when a key is set.
@@ -460,7 +481,7 @@ pub struct RosterRequest {
 pub async fn load_roster(req: RosterRequest) -> Result<LiveRoster, String> {
     let mut notes = Vec::new();
     let mut source = RosterSource::Client;
-    let mut players = session_players(&req.team_one, &req.team_two, &req.my_puuid);
+    let mut players = session_players(&req.team_one, &req.team_two, &req.selections, &req.my_puuid);
     let summoner_ids: HashMap<String, u64> = req
         .team_one
         .iter()
@@ -689,7 +710,7 @@ mod tests {
             gp("hidden", 0, "JUNGLE", None),
         ];
         let two = [gp("d", 4, "", None)];
-        let players = session_players(&one, &two, "c");
+        let players = session_players(&one, &two, &[], "c");
         let ids: Vec<&str> = players.iter().map(|p| p.puuid.as_str()).collect();
         assert_eq!(ids, ["b", "c", "a", "d"]);
         assert_eq!(players[0].party_size, 2);
@@ -699,6 +720,38 @@ mod tests {
         assert_eq!(players[3].team, 200);
         assert_eq!(players[0].game_name, "b");
         assert_eq!(players[0].tag_line, "TAG");
+    }
+
+    #[test]
+    fn players_without_positions_follow_the_selections() {
+        let ids = |players: &[RosterPlayer]| -> Vec<i64> {
+            players.iter().map(|p| p.champion_id).collect()
+        };
+        let one = [gp("a", 1, "", None), gp("b", 2, "", None)];
+        // Hidden PUUIDs fall back to the champion.
+        let two = [
+            gp("", 3, "", None),
+            gp("d", 4, "", None),
+            gp("e", 5, "", None),
+        ];
+        let picks = [("b", 2), ("a", 1), ("e", 5), ("", 3), ("d", 4)]
+            .map(|(puuid, champion)| gp(puuid, champion, "", None));
+        let players = session_players(&one, &two, &picks, "d");
+        assert_eq!(ids(&players), [2, 1, 5, 3, 4]);
+
+        // The same champion on both teams.
+        let mirror = [gp("", 4, "", None), gp("", 1, "", None)];
+        let picks = [1, 2, 4, 1].map(|champion| gp("", champion, "", None));
+        let players = session_players(&one, &mirror, &picks, "a");
+        assert_eq!(ids(&players), [1, 2, 4, 1]);
+
+        // Positions win over the order of the picks.
+        let roles = [gp("a", 1, "JUNGLE", None), gp("b", 2, "TOP", None)];
+        let picks = [gp("a", 1, "", None), gp("b", 2, "", None)];
+        assert_eq!(ids(&session_players(&roles, &[], &picks, "a")), [2, 1]);
+
+        // Without picks the session's order stays.
+        assert_eq!(ids(&session_players(&one, &two, &[], "d")), [1, 2, 3, 4, 5]);
     }
 
     #[test]

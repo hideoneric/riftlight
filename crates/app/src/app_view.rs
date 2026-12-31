@@ -422,12 +422,15 @@ impl AppView {
             .filter(|_| state.settings.check_for_updates || state.update_download.is_some());
         let update_download = state.update_download;
         let update_state = self.state.clone();
-        // The update button takes the place of the wordmark in windows too
-        // narrow for both.
         let has_update = update.is_some();
-        let width = window.viewport_size().width;
-        let compact = has_update && width < px(1300.);
-        let shows_version = width >= if has_update { px(1400.) } else { px(1080.) };
+        // macOS draws its own buttons over the left end of the title bar,
+        // except in full screen, where it hides them.
+        let mac_buttons = cfg!(target_os = "macos") && !window.is_fullscreen();
+        let TitleBarLayout {
+            left_padding,
+            compact,
+            shows_version,
+        } = title_bar_layout(window.viewport_size().width, has_update, mac_buttons);
         let unread_notes = state.settings.changelog_seen != env!("CARGO_PKG_VERSION");
 
         let drag_area = move || {
@@ -534,7 +537,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(theme::SPACE_2)
-                            .pl(px(16.))
+                            .pl(left_padding)
                             .when(has_update, |d| d.flex_initial())
                             .child(
                                 div()
@@ -1124,6 +1127,39 @@ fn game_switcher(state: &Entity<AppState>, cx: &mut Context<AppView>) -> impl In
             ),
     )
     .with_priority(2)
+}
+
+/// What the left side of the title bar shows.
+struct TitleBarLayout {
+    /// Space before the logo.
+    left_padding: Pixels,
+    /// Leaves out the wordmark and shortens the update button.
+    compact: bool,
+    shows_version: bool,
+}
+
+/// Lays out the left side of the title bar for a window `width`. The search
+/// field stays in the middle, so a narrow window drops the version first and
+/// then the wordmark, sooner when the update button or the macOS window
+/// buttons need room.
+fn title_bar_layout(width: Pixels, has_update: bool, mac_buttons: bool) -> TitleBarLayout {
+    let left_padding = if mac_buttons {
+        theme::MAC_WINDOW_BUTTONS_INSET
+    } else {
+        theme::SPACE_4
+    };
+    // The left side gets half of what the search field leaves, so each pixel
+    // of extra padding takes two pixels of window width.
+    let content_width = width - (left_padding - theme::SPACE_4) * 2.;
+    TitleBarLayout {
+        left_padding,
+        compact: if has_update {
+            content_width < px(1300.)
+        } else {
+            mac_buttons && width < px(1140.)
+        },
+        shows_version: content_width >= if has_update { px(1400.) } else { px(1080.) },
+    }
 }
 
 /// The title bar's "Update" button beside the logo, shown when a newer
@@ -1968,6 +2004,42 @@ fn demo_menu() -> (Option<usize>, bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_bar_leaves_room_for_the_mac_window_buttons() {
+        let layout = |width: f32, update, mac| title_bar_layout(px(width), update, mac);
+        for width in [960., 1200., 1600., 2560.] {
+            for update in [false, true] {
+                assert_eq!(layout(width, update, false).left_padding, px(16.));
+                // The buttons end at most 60px after their left edge.
+                assert!(
+                    layout(width, update, true).left_padding
+                        >= theme::MAC_WINDOW_BUTTONS.x + px(60.) + theme::SPACE_2
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn title_bar_drops_parts_in_narrow_windows() {
+        let parts = |width: f32, update, mac| {
+            let layout = title_bar_layout(px(width), update, mac);
+            (!layout.compact, layout.shows_version)
+        };
+        // (wordmark, version)
+        assert_eq!(parts(960., false, false), (true, false));
+        assert_eq!(parts(1080., false, false), (true, true));
+        assert_eq!(parts(1299., true, false), (false, false));
+        assert_eq!(parts(1300., true, false), (true, false));
+        assert_eq!(parts(1400., true, false), (true, true));
+
+        assert_eq!(parts(960., false, true), (false, false));
+        assert_eq!(parts(1140., false, true), (true, false));
+        assert_eq!(parts(1216., false, true), (true, true));
+        assert_eq!(parts(1435., true, true), (false, false));
+        assert_eq!(parts(1436., true, true), (true, false));
+        assert_eq!(parts(1536., true, true), (true, true));
+    }
 
     #[test]
     fn nav_marks_every_menu_with_the_page() {

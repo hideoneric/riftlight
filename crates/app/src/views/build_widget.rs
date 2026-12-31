@@ -58,6 +58,15 @@ const RUNE_SIZE: Pixels = px(46.);
 const RUNE_ROW_GAP: Pixels = px(10.);
 /// Width of the primary tree column (four keystones).
 const PRIMARY_WIDTH: Pixels = px(253.);
+/// Gap between the two tree columns.
+const TREE_GAP: Pixels = px(28.);
+/// Width of the whole rune page: the primary column, the gap and the
+/// secondary column (three minor runes, 158px).
+const RUNE_PAGE_WIDTH: Pixels = px(439.);
+/// Room a shrunk rune page leaves free. Runes that fill their space exactly
+/// make the page's smallest width equal to its real width. Taffy's size
+/// cache then mixes up the two, and the champion page's title wraps.
+const RUNE_PAGE_SLACK: Pixels = px(2.);
 /// Circle size of stat shards.
 const SHARD_SIZE: Pixels = px(30.);
 /// Gap between the stat shards of a row (38px pitch).
@@ -151,13 +160,15 @@ impl BuildExtras {
 /// The full build: runes, spells and items, and the skill order
 /// underneath, with the champion page's [`BuildExtras`]. `late_items`
 /// (Blitz.gg builds) get their own group. `list` becomes a fixed 328px
-/// column on the left.
+/// column on the left. `viewport` is the width of the window; in a narrow
+/// one the runes shrink to fit.
 pub fn build_card_full(
     id_prefix: &str,
     list: Option<AnyElement>,
     build: &Build,
     late_items: &[i64],
     extras: BuildExtras,
+    viewport: Pixels,
     state: &AppState,
 ) -> Div {
     let spells = if extras.spells.is_empty() {
@@ -202,7 +213,7 @@ pub fn build_card_full(
             .flex_col()
             .items_center()
             .flex_1()
-            .min_w(px(360.))
+            .min_w(px(0.))
             .gap(px(10.))
             .child(title("Runes"));
         if !extras.keystones.is_empty() {
@@ -216,16 +227,16 @@ pub fn build_card_full(
         }
         div()
             .flex()
-            .flex_wrap()
             .gap(theme::SPACE_4)
             .child(
                 runes.child(
-                    rune_page(
+                    rune_page_scaled(
                         id_prefix,
                         &build.runes,
                         extras.rune_stats.as_ref(),
                         false,
                         state,
+                        rune_scale(runes_width(viewport, theme::SPACE_4)),
                     )
                     .mt(px(9.)),
                 ),
@@ -627,7 +638,24 @@ pub fn rune_page(
     rune_page_scaled(id_prefix, page, stats, marks, state, 1.)
 }
 
-/// [`rune_page`] with every size multiplied by `scale`.
+/// Width left for the runes in a page's build card, between the build list
+/// and the spells and items. `viewport` is the width of the window,
+/// `list_gap` the gap after the build list.
+pub fn runes_width(viewport: Pixels, list_gap: Pixels) -> Pixels {
+    let page = (viewport - theme::SPACE_4 * 2.).min(theme::PAGE_MAX_WIDTH);
+    // The card has 12px padding and a 1px border.
+    let card = page - (theme::SPACE_3 + px(1.)) * 2.;
+    card - LIST_WIDTH - list_gap - theme::SPACE_4 - SIDE_WIDTH
+}
+
+/// The scale for [`rune_page_scaled`] at which both tree columns fit side by
+/// side in `width`: full size, or smaller where there is less room.
+pub fn rune_scale(width: Pixels) -> f32 {
+    ((width - RUNE_PAGE_SLACK) / RUNE_PAGE_WIDTH).clamp(0.5, 1.)
+}
+
+/// [`rune_page`] with every size multiplied by `scale`. The columns never
+/// wrap; pick a scale that fits with [`rune_scale`].
 pub fn rune_page_scaled(
     id_prefix: &str,
     page: &RunePage,
@@ -652,13 +680,13 @@ pub fn rune_page_scaled(
     let total = stats.map_or(0, |s| s.total_games);
     div()
         .flex()
-        .flex_wrap()
         .justify_center()
-        .gap(px(28.) * scale)
+        .gap(TREE_GAP * scale)
         .child(
             div()
                 .flex()
                 .flex_col()
+                .flex_none()
                 .items_center()
                 .w(PRIMARY_WIDTH * scale)
                 .child(tree_icons(&tree_ids, primary.id, None, state))
@@ -694,6 +722,7 @@ pub fn rune_page_scaled(
             div()
                 .flex()
                 .flex_col()
+                .flex_none()
                 .items_center()
                 .gap(RUNE_ROW_GAP * scale)
                 .child(
@@ -1777,6 +1806,23 @@ pub fn strip_html(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rune_columns_fit_side_by_side() {
+        let minor_row = RUNE_SIZE * 3. + RUNE_ROW_GAP * 2.;
+        assert_eq!(RUNE_PAGE_WIDTH, PRIMARY_WIDTH + TREE_GAP + minor_row);
+        // Champion select and the champion page, from the smallest window
+        // to a large one.
+        for gap in [theme::SPACE_6, theme::SPACE_4] {
+            for viewport in 960..2000 {
+                let width = runes_width(px(viewport as f32), gap);
+                let scale = rune_scale(width);
+                assert!(RUNE_PAGE_WIDTH * scale < width - px(1.), "{viewport}");
+                assert!(scale > 0.6, "{viewport}");
+            }
+            assert_eq!(rune_scale(runes_width(px(1088.), gap)), 1.);
+        }
+    }
 
     #[test]
     fn long_tooltip_text_wraps() {

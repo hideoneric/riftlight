@@ -8,9 +8,8 @@
 //! rows). The
 //! root view calls it; `main.rs` calls [`close`] when the app quits.
 //!
-//! Windows are small so the game under them stays clickable: gpui has no
-//! click-through windows, so a window takes every click inside its
-//! bounds. They ask for `WindowKind::PopUp` and a transparent background.
+//! Windows ask for `WindowKind::PopUp` and a transparent background. Clicks
+//! go through them to the game, except on their controls ([`mouse`]).
 //!
 //! On Windows, gpui gives a pop-up only `WS_EX_TOOLWINDOW` (no taskbar
 //! button), which does not keep it above the game. [`keep_on_top`] adds
@@ -24,7 +23,11 @@
 //! On macOS, gpui makes a pop-up a non-activating panel that joins every
 //! Space, including a fullscreen game's, but only at `NSPopUpWindowLevel`
 //! (101). League raises its own window to 1000 when it fills the screen, so
-//! [`keep_on_top`] moves the widgets above that.
+//! [`keep_on_top`] moves the widgets above that. It also stops a click on a
+//! control from making the panel the key window, which would take keyboard
+//! focus from the game.
+
+pub mod mouse;
 
 use std::collections::HashMap;
 
@@ -121,6 +124,7 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
             options(bounds, display.as_ref().map(|d| d.id())),
             |window, cx| {
                 keep_on_top(window);
+                mouse::prepare(widget, window, cx);
                 correct_height(window, cx);
                 let title = format!("{} {widget:?}", overlay_title());
                 tracing::debug!(
@@ -143,6 +147,11 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
             Err(e) => tracing::warn!(error = %e, ?widget, "could not open an overlay window"),
         }
     }
+    let ids: Vec<_> = keep
+        .values()
+        .map(|(handle, _)| handle.window_id())
+        .collect();
+    mouse::watch(&ids, cx);
     cx.set_global(OverlayWindows(keep));
 }
 
@@ -229,24 +238,19 @@ fn keep_on_top(window: &gpui::Window) {
 #[cfg(target_os = "macos")]
 fn keep_on_top(window: &gpui::Window) {
     use core_graphics::display::CGShieldingWindowLevel;
-    use objc::runtime::{NO, Object};
+    use objc::runtime::{NO, YES};
     use objc::{msg_send, sel, sel_impl};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
     /// `NSWindowStyleMaskTitled`.
     const TITLED: usize = 1;
 
-    let view = match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr().cast::<Object>(),
-        _ => {
-            tracing::warn!("no AppKit handle for an overlay window; it may stay behind the game");
-            return;
-        }
+    let Some(panel) = panel(window) else {
+        tracing::warn!("no AppKit handle for an overlay window; it may stay behind the game");
+        return;
     };
-    // SAFETY: `view` belongs to a live gpui window, and this is the main
-    // thread. A message to a nil window does nothing.
+    // SAFETY: `panel` belongs to a live gpui window, and this is the main
+    // thread.
     unsafe {
-        let panel: *mut Object = msg_send![view, window];
         let level = CGShieldingWindowLevel() as isize + 1;
         let current: isize = msg_send![panel, level];
         if current == level {
@@ -257,6 +261,11 @@ fn keep_on_top(window: &gpui::Window) {
         let _: () = msg_send![panel, setLevel: level];
         // AppKit can hide a panel while its application is not active.
         let _: () = msg_send![panel, setHidesOnDeactivate: NO];
+        // A click makes a panel the key window even when it does not
+        // activate the application, and the game then loses the keyboard.
+        // With this, only a view that asks for the keyboard does that, and
+        // gpui's view does not.
+        let _: () = msg_send![panel, setBecomesKeyOnlyIfNeeded: YES];
         // gpui gives every window the title bar style. macOS draws a thin
         // line and a shadow around such a window, which is larger than what
         // some widgets draw.
@@ -323,11 +332,29 @@ fn hwnd(window: &gpui::Window) -> Option<windows::Win32::Foundation::HWND> {
     }
 }
 
+/// The `NSPanel` of an overlay window.
+#[cfg(target_os = "macos")]
+fn panel(window: &gpui::Window) -> Option<*mut objc::runtime::Object> {
+    use objc::runtime::Object;
+    use objc::{msg_send, sel, sel_impl};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let view = match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr().cast::<Object>(),
+        _ => return None,
+    };
+    // SAFETY: `view` belongs to a live gpui window, and this is the main
+    // thread.
+    let panel: *mut Object = unsafe { msg_send![view, window] };
+    (!panel.is_null()).then_some(panel)
+}
+
 /// Closes every overlay window.
 pub fn close(cx: &mut App) {
     let Some(open) = cx.try_global::<OverlayWindows>().map(|w| w.0.clone()) else {
         return;
     };
+    mouse::watch(&[], cx);
     cx.set_global(OverlayWindows::default());
     for (handle, _) in open.into_values() {
         // Fails only when the window is already gone.

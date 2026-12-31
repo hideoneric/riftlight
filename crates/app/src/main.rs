@@ -28,6 +28,7 @@ mod app_view;
 mod assets;
 mod components;
 mod content;
+mod cs_reader;
 mod demo;
 mod format;
 mod game_art;
@@ -35,6 +36,7 @@ mod game_focus;
 mod keychain;
 mod offer_reader;
 mod overlay;
+mod scoreboard;
 mod sized_image;
 mod state;
 mod theme;
@@ -171,6 +173,7 @@ fn run(
         }
         if demo_mode {
             state.overlay_ui.offers = demo::live_game::offers();
+            state.overlay_ui.scoreboard_open = demo::live_game::scoreboard_open();
         }
         if demo_mode && !matches!(start_page, Some(StartPage::LookedUp(_))) {
             state.lookup_summoner(&demo::lookup_riot_id(), cx);
@@ -186,6 +189,8 @@ fn run(
     if !demo_mode {
         game_focus::watch(&state, cx);
         offer_reader::watch(&state, cx);
+        cs_reader::watch(&state, cx);
+        scoreboard::watch(&state, cx);
     }
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
@@ -211,7 +216,8 @@ fn run(
         titlebar: Some(TitlebarOptions {
             title: Some(title.clone().into()),
             appears_transparent: true,
-            ..Default::default()
+            // Only macOS reads this.
+            traffic_light_position: Some(theme::MAC_WINDOW_BUTTONS),
         }),
         // The title bar is drawn by `AppView` (window controls included)
         // where the platform allows it.

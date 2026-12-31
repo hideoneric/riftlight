@@ -264,6 +264,7 @@ impl ChampionPage {
                     &shown.build,
                     &shown.late_items,
                     shown.extras,
+                    ctx.viewport,
                     ctx.state,
                 ))
         })
