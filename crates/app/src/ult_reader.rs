@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, AppContext, Entity};
 use rl_engine::HudSettings;
 
-use crate::offer_reader::{Area, Strip, screen};
+use crate::offer_reader::{Area, Frame, Strip, screen};
 use crate::state::{AppState, LiveUpdated};
 use crate::views::overlay_widgets::{
     PORTRAITS, ULTIMATES_X, allies, champion_key, minimap_area, ultimates_on,
@@ -318,7 +318,7 @@ impl Tracker {
 /// Copies the strip and reads the four orbs.
 fn look_at_screen(hud: HudSettings) -> [Option<Orb>; 4] {
     let (area, scale): (Area, f32) = minimap_area(ULTIMATES_X, STRIP.0, STRIP_W, STRIP.1, hud);
-    let Some(strip) = screen::copy(area, 1) else {
+    let Some(strip) = screen::copy(area, Frame::FULL, 1) else {
         return [None; 4];
     };
     let k = strip.scale * scale;

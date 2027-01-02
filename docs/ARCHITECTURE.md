@@ -830,10 +830,16 @@ every caller and this document.
   app copies the strip with the three card titles from the screen every
   400 ms. When it looks like three cards, the system's text recognition
   reads it (`Windows.Media.Ocr`; Vision on macOS, which needs the Screen
-  Recording permission). The titles are matched with
+  Recording permission). Riftlight asks for that at startup or when the
+  overlay is turned on, not in game, and Settings, Overlays shows a row
+  while it is missing. The titles are matched with
   `ContentRequest::CardNames`, the names in the game's language. The tier
   is the one on the player's champion, or, for an augment without one, the
-  tier over all champions, marked "ALL CHAMPIONS". Demo mode sets the
+  tier over all champions, marked "ALL CHAMPIONS". The card places are
+  measured on 16:9. On a taller screen `frames` also gives the places for a
+  game that scales with the width or starts below a MacBook's notch. The
+  frame whose titles match best is used, and the tier boxes follow it
+  (`Offers::frame`). Demo mode sets the
   offers itself.
 - Creep score (`cs_reader.rs`): the Live Client Data API rounds CS down to
   a multiple of ten, so while the benchmark box shows CSM the app reads the

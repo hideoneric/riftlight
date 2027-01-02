@@ -90,6 +90,13 @@ pub fn sync(state: &Entity<AppState>, cx: &mut App) {
             .into_iter()
             .map(|w| {
                 let place = w.place(&s.settings, mode);
+                // The tier boxes go where the cards were found.
+                let screen = match (w, s.overlay_ui.offers) {
+                    (Widget::Augments | Widget::ArenaItems, Some(offers)) => {
+                        offers.frame.on(screen)
+                    }
+                    _ => screen,
+                };
                 let (bounds, k) = screen_bounds(place, screen, o.ui_scale(), s.hud);
                 (w, bounds, k)
             })

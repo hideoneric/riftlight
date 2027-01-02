@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, AppContext, Entity};
 use rl_engine::{KeyChord, ScoreboardKeys};
 
-use crate::offer_reader::{Area, Strip, screen};
+use crate::offer_reader::{Area, Frame, Strip, screen};
 use crate::state::{AppState, LiveUpdated};
 use crate::views::overlay_widgets::HAnchor;
 
@@ -229,7 +229,8 @@ impl Tracker {
 /// Riftlight see it. Does not ask for the permission, which would cover the
 /// game.
 fn shows_scoreboard() -> bool {
-    screen::allowed() && screen::copy(LINE_AREA, 1).is_some_and(|strip| line_shown(&strip))
+    screen::allowed()
+        && screen::copy(LINE_AREA, Frame::FULL, 1).is_some_and(|strip| line_shown(&strip))
 }
 
 /// True when `strip`, a copy of [`LINE_AREA`], shows the golden line between

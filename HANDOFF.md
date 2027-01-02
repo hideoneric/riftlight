@@ -260,8 +260,12 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
   is shown, not imported. None of this has been checked in a real Arena
   game. The loading overlay also lacks lane matchup win rates.
 - The offer overlays read the cards from the screen (`offer_reader.rs`).
-  Card positions are measured on 16:9 screenshots. The macOS code has never
-  run.
+  Card positions are measured on 16:9 screenshots. On macOS a player saw no
+  tiers; the permission and language handling were fixed since, but not
+  checked on a Mac. 16:10 screens and screens with a notch are unmeasured:
+  `frames` tries the places their resolution allows.
+  The ad hoc signature changes with every build, so macOS drops the Screen
+  Recording permission after each update.
 - CSM reads the creep score from the game's HUD (`cs_reader.rs`), at a place
   measured on 16:9 screenshots. It has not been checked in a live game, and
   the macOS code has never run.

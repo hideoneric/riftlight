@@ -12,26 +12,31 @@
 //! their titles ([`cards_shown`]). The titles are then matched with the
 //! names of the mode's augments and items in the game's language.
 //!
+//! The places of the cards are measured on 16:9 screens. On a taller screen
+//! the reader also tries the other places its resolution allows
+//! ([`frames`]), and the tier boxes go where the titles were found.
+//!
 //! - Windows: GDI copies the screen and `Windows.Media.Ocr` reads it. The
 //!   game must run Borderless or Windowed, like for every overlay.
-//! - macOS: CoreGraphics copies the screen and Vision reads it. macOS asks
-//!   the player for the Screen Recording permission.
+//! - macOS: CoreGraphics copies the screen and Vision reads it. This needs
+//!   the Screen Recording permission. [`watch`] asks for it before a game,
+//!   because the game would cover the system's question.
 //! - Other platforms read nothing.
 //!
 //! Demo mode does not start the reader; [`crate::demo`] sets the offers.
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use gpui::{App, AppContext, Context, Entity};
+use gpui::{App, AppContext, Bounds, Context, Entity, Pixels, point, size};
 use rl_engine::content::{AugmentMode, CardNames, ContentRequest};
-use rl_engine::{ChampionPart, Command, PartKey, PartRequest};
+use rl_engine::{ChampionPart, Command, NotificationLevel, PartKey, PartRequest};
 
 use crate::content::Slot;
 use crate::state::{AppState, PartState};
-use crate::views::overlay_widgets::{HAnchor, REF_W, my_champion};
+use crate::views::overlay_widgets::{HAnchor, REF_H, REF_W, my_champion};
 
 /// Time between two looks at the screen.
 const READ_EVERY: Duration = Duration::from_millis(400);
@@ -72,6 +77,8 @@ pub struct Offers {
     pub items: bool,
     /// Left to right; `None` for a card that is unknown or has no tier.
     pub cards: [Option<Offer>; 3],
+    /// Where on the screen the cards were found.
+    pub frame: Frame,
 }
 
 /// Horizontal centers of the three cards on the reference screen.
@@ -87,13 +94,54 @@ pub fn watch(state: &Entity<AppState>, cx: &mut App) {
     // Everything `offer_mode` looks at notifies the state when it changes,
     // so nothing runs outside of a game.
     let reading = Rc::new(Cell::new(false));
+    let asked = Cell::new(false);
+    ask_for_permission(state, &asked, cx);
     cx.observe(state, move |state, cx| {
+        ask_for_permission(&state, &asked, cx);
         if !reading.get() && offer_mode(state.read(cx)).is_some() {
             reading.set(true);
             read(state, Rc::clone(&reading), cx);
         }
     })
     .detach();
+}
+
+/// True when macOS does not let Riftlight see the screen. Checked once,
+/// because a new permission only counts after a restart.
+pub fn permission_missing() -> bool {
+    static MISSING: OnceLock<bool> = OnceLock::new();
+    cfg!(target_os = "macos") && *MISSING.get_or_init(|| !screen::allowed())
+}
+
+/// Makes macOS ask for the Screen Recording permission, which it does only
+/// the first time, and opens its page in System Settings.
+pub fn open_permission_settings(cx: &mut App) {
+    screen::request();
+    cx.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
+}
+
+/// Asks for a missing permission once per start, as soon as the setup is
+/// done and the player has an overlay on that needs it.
+fn ask_for_permission(state: &Entity<AppState>, asked: &Cell<bool>, cx: &mut App) {
+    let settings = &state.read(cx).settings;
+    let wanted = settings.onboarding_done
+        && settings.overlay.enabled
+        && (settings.overlays.augment_stats || settings.overlay.arena_items);
+    if asked.get() || !wanted {
+        return;
+    }
+    asked.set(true);
+    if !permission_missing() || screen::request() {
+        return;
+    }
+    tracing::warn!("no Screen Recording permission; augment and item tiers stay hidden");
+    state.update(cx, |s, cx| {
+        s.notify_user(
+            NotificationLevel::Warning,
+            "Augment tiers need the Screen Recording permission. See Settings, Overlays.",
+            cx,
+        );
+    });
 }
 
 /// Looks at the screen until the game ends or goes to the background.
@@ -144,7 +192,7 @@ fn read(state: Entity<AppState>, reading: Rc<Cell<bool>>, cx: &mut App) {
                         .spawn(async move { reader.titles(card_centers(mode)) })
                         .await
                 }
-                _ => None,
+                _ => Vec::new(),
             };
             let retry = checked.elapsed() >= RETRY_EVERY;
             if retry {
@@ -155,9 +203,7 @@ fn read(state: Entity<AppState>, reading: Rc<Cell<bool>>, cx: &mut App) {
                     load_again(s, mode, cx);
                 }
                 // The game may have gone to the background meanwhile.
-                let offers = offer_mode(s)
-                    .zip(titles.as_ref())
-                    .and_then(|(mode, titles)| find_offers(s, mode, titles));
+                let offers = offer_mode(s).and_then(|mode| best_offers(s, mode, &titles));
                 if s.overlay_ui.offers != offers {
                     tracing::debug!(?titles, ?offers, "augment or item offers changed");
                     s.overlay_ui.offers = offers;
@@ -231,9 +277,41 @@ fn card_names(s: &AppState, mode: AugmentMode) -> Option<&CardNames> {
     }
 }
 
+/// The offers from the frame that fits the cards best.
+fn best_offers(s: &AppState, mode: AugmentMode, found: &[Titles]) -> Option<Offers> {
+    let current = s.overlay_ui.offers.map(|offers| offers.frame);
+    let offers = found
+        .iter()
+        .filter_map(|titles| Some((find_offers(s, mode, titles)?, titles.dark)))
+        .collect();
+    best_fit(offers, current)
+}
+
+/// The offers with the most known cards. Frames can lie so close together
+/// that the titles are read in several. Then the `current` one stays, so
+/// the boxes do not jump, or else the one that is darkest where the cards
+/// must be dark wins, and the first of equals.
+fn best_fit(offers: Vec<(Offers, f32)>, current: Option<Frame>) -> Option<Offers> {
+    let rank = |(offers, dark): &(Offers, f32)| {
+        let known = offers.cards.iter().flatten().count();
+        (known, current == Some(offers.frame), *dark)
+    };
+    offers
+        .into_iter()
+        .reduce(|best, next| {
+            if rank(&next) > rank(&best) {
+                next
+            } else {
+                best
+            }
+        })
+        .map(|(offers, _)| offers)
+}
+
 /// The offers behind the text read from the three cards. `None` when no
 /// card has a known tier.
-fn find_offers(s: &AppState, mode: AugmentMode, titles: &[Vec<String>; 3]) -> Option<Offers> {
+fn find_offers(s: &AppState, mode: AugmentMode, found: &Titles) -> Option<Offers> {
+    let (titles, frame) = (&found.lines, found.frame);
     let names = card_names(s, mode)?;
     let part = tiers_request(s, mode).map(|request| s.champion_part(request));
     let part = match &part {
@@ -264,6 +342,7 @@ fn find_offers(s: &AppState, mode: AugmentMode, titles: &[Vec<String>; 3]) -> Op
             return Some(Offers {
                 items: false,
                 cards,
+                frame,
             });
         }
     }
@@ -291,7 +370,11 @@ fn find_offers(s: &AppState, mode: AugmentMode, titles: &[Vec<String>; 3]) -> Op
             })
         });
         if cards.iter().any(Option::is_some) {
-            return Some(Offers { items: true, cards });
+            return Some(Offers {
+                items: true,
+                cards,
+                frame,
+            });
         }
     }
     None
@@ -381,6 +464,72 @@ fn similarity(a: &[char], b: &[char]) -> f32 {
     1.0 - row[b.len()] as f32 / longest as f32
 }
 
+/// The rows of the screen that the reference screen's height covers. It is
+/// always centered from left to right.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// Top edge as a share of the screen's height.
+    top: f32,
+    /// Height as a share of the screen's height.
+    height: f32,
+}
+
+impl Frame {
+    /// The whole screen: the game scales with the screen's height.
+    pub const FULL: Frame = Frame {
+        top: 0.0,
+        height: 1.0,
+    };
+
+    /// The frame's place on `screen`.
+    pub fn on(self, screen: Bounds<Pixels>) -> Bounds<Pixels> {
+        let height = screen.size.height;
+        Bounds {
+            origin: point(screen.origin.x, screen.origin.y + height * self.top),
+            size: size(screen.size.width, height * self.height),
+        }
+    }
+}
+
+/// The text on the three cards, read in one frame.
+#[derive(Debug)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) struct Titles {
+    pub frame: Frame,
+    /// Share of dark pixels above the title of the least dark card.
+    pub dark: f32,
+    /// The lines on each card.
+    pub lines: [Vec<String>; 3],
+}
+
+/// The frames in which the cards can lie on a screen of this size, the
+/// likeliest first. Screens of 16:9 and wider have only [`Frame::FULL`]. On
+/// taller ones the game may scale with the width instead, and keep the
+/// cards in the middle. A screen a little taller than 16:10 is a MacBook's
+/// with a notch, where a fullscreen game can start below the notch.
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+fn frames(width: f32, height: f32) -> Vec<Frame> {
+    let mut frames = vec![Frame::FULL];
+    let by_width = (width / height) * (REF_H / REF_W);
+    if by_width > 0.99 {
+        return frames;
+    }
+    let fit = |bottom_part: f32| Frame {
+        top: 1.0 - bottom_part + (bottom_part - by_width) / 2.0,
+        height: by_width,
+    };
+    frames.push(fit(1.0));
+    let below_notch = (width / height) * (10.0 / 16.0);
+    if (0.95..0.99).contains(&below_notch) {
+        frames.push(Frame {
+            top: 1.0 - below_notch,
+            height: below_notch,
+        });
+        frames.push(fit(below_notch));
+    }
+    frames
+}
+
 /// A copy of a part of the screen, such as the strip that holds the card
 /// titles.
 #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
@@ -444,9 +593,17 @@ impl Strip {
 /// True when the strip shows three cards: each is dark above its title.
 #[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
 fn cards_shown(strip: &Strip, centers: [f32; 3]) -> bool {
+    dark_shares(strip, centers)
+        .iter()
+        .all(|share| *share >= DARK_SHARE)
+}
+
+/// The share of dark pixels above each card's title.
+#[cfg_attr(not(any(windows, target_os = "macos", test)), allow(dead_code))]
+fn dark_shares(strip: &Strip, centers: [f32; 3]) -> [f32; 3] {
     let (left, _) = Strip::span(centers);
     let px = |n: f32| (n * strip.scale) as usize;
-    centers.iter().all(|center| {
+    centers.map(|center| {
         let xs = px(center - 110.0 - left)..px(center + 110.0 - left);
         let ys = px(DARK_ROWS.0 - STRIP.0)..px(DARK_ROWS.1 - STRIP.0);
         let (mut dark, mut all) = (0, 0);
@@ -456,8 +613,22 @@ fn cards_shown(strip: &Strip, centers: [f32; 3]) -> bool {
                 dark += usize::from(strip.is_dark(x, y));
             }
         }
-        all > 0 && dark as f32 >= all as f32 * DARK_SHARE
+        dark as f32 / all.max(1) as f32
     })
+}
+
+/// The name Vision has for the language of `locale` (`en_US`). It knows one
+/// variant of most languages, and names Chinese by its script. A request
+/// with a name it does not know fails.
+#[cfg(any(target_os = "macos", test))]
+fn vision_language(locale: &str) -> String {
+    match locale.split(['_', '-']).next().unwrap_or_default() {
+        "en" => "en-US".to_owned(),
+        "es" => "es-ES".to_owned(),
+        "zh" if locale.ends_with("TW") => "zh-Hant".to_owned(),
+        "zh" => "zh-Hans".to_owned(),
+        _ => locale.replace('_', "-"),
+    }
 }
 
 #[cfg(windows)]
@@ -474,7 +645,7 @@ pub(crate) mod screen {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     use windows::core::HSTRING;
 
-    use super::{Area, CARD_HALF, STRIP, Strip, cards_shown};
+    use super::{Area, CARD_HALF, Frame, STRIP, Strip, Titles, cards_shown, dark_shares, frames};
     use crate::views::overlay_widgets::{HAnchor, REF_H};
 
     /// Screens lower than this are read at twice their size, because the
@@ -501,20 +672,35 @@ pub(crate) mod screen {
             }
         }
 
-        /// The lines of text on each card, or `None` when no cards show.
-        pub fn titles(&self, centers: [f32; 3]) -> Option<[Vec<String>; 3]> {
-            let strip = capture(centers)?;
+        /// The text on the cards in each frame that seems to show them.
+        pub fn titles(&self, centers: [f32; 3]) -> Vec<Titles> {
+            // SAFETY: plain queries without pointers.
+            let (width, height) =
+                unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+            frames(width as f32, height as f32)
+                .into_iter()
+                .filter_map(|frame| self.titles_in(frame, centers))
+                .collect()
+        }
+
+        fn titles_in(&self, frame: Frame, centers: [f32; 3]) -> Option<Titles> {
+            let strip = capture(centers, frame)?;
             if !cards_shown(&strip, centers) {
                 return None;
             }
             let (left, _) = Strip::span(centers);
-            Some(centers.map(|center| {
+            let lines = centers.map(|center| {
                 let x = ((center - CARD_HALF - left) * strip.scale) as usize;
                 self.lines(&strip, x).unwrap_or_else(|e| {
                     tracing::debug!(error = %e, "text recognition failed");
                     Vec::new()
                 })
-            }))
+            });
+            Some(Titles {
+                frame,
+                dark: dark_shares(&strip, centers).into_iter().fold(1.0, f32::min),
+                lines,
+            })
         }
 
         /// The text on the card that starts `x` pixels into the strip.
@@ -560,8 +746,13 @@ pub(crate) mod screen {
         true
     }
 
+    /// There is nothing to ask for.
+    pub fn request() -> bool {
+        true
+    }
+
     /// Copies the strip with the card titles.
-    fn capture(centers: [f32; 3]) -> Option<Strip> {
+    fn capture(centers: [f32; 3], frame: Frame) -> Option<Strip> {
         let (x, w) = Strip::span(centers);
         let area = Area {
             x,
@@ -572,19 +763,19 @@ pub(crate) mod screen {
         };
         // SAFETY: a plain query without pointers.
         let height = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-        copy(area, if height < FULL_SIZE_HEIGHT { 2 } else { 1 })
+        copy(area, frame, if height < FULL_SIZE_HEIGHT { 2 } else { 1 })
     }
 
-    /// Copies `area` from the primary screen, which the overlays use too,
-    /// `zoom` times as large.
-    pub fn copy(area: Area, zoom: i32) -> Option<Strip> {
+    /// Copies `area` of `frame` from the primary screen, which the overlays
+    /// use too, `zoom` times as large.
+    pub fn copy(area: Area, frame: Frame, zoom: i32) -> Option<Strip> {
         // SAFETY: plain GDI calls. Every object made here is released below,
         // and `bgrx` has room for the rows `GetDIBits` writes.
         unsafe {
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let k = sh as f32 / REF_H;
+            let k = sh as f32 * frame.height / REF_H;
             let x = area.left(sw as f32, k) as i32;
-            let y = (area.y * k) as i32;
+            let y = (sh as f32 * frame.top + area.y * k) as i32;
             let (w, h) = ((area.w * k) as i32, (area.h * k) as i32);
             if w <= 0 || h <= 0 {
                 return None;
@@ -665,7 +856,10 @@ pub(crate) mod screen {
     use objc::runtime::{BOOL, NO, Object};
     use objc::{class, msg_send, sel, sel_impl};
 
-    use super::{Area, CARD_HALF, STRIP, Strip, cards_shown};
+    use super::{
+        Area, CARD_HALF, Frame, STRIP, Strip, Titles, cards_shown, dark_shares, frames,
+        vision_language,
+    };
     use crate::views::overlay_widgets::{REF_H, REF_W};
 
     #[link(name = "Vision", kind = "framework")]
@@ -678,34 +872,50 @@ pub(crate) mod screen {
     }
 
     impl Reader {
-        /// A reader for the language of `locale` (`en_US`). The first call
-        /// makes macOS ask for the Screen Recording permission.
+        /// A reader for the language of `locale` (`en_US`). `None` without
+        /// the Screen Recording permission.
         pub fn new(locale: &str) -> Option<Reader> {
-            if !ScreenCaptureAccess.preflight() && !ScreenCaptureAccess.request() {
+            if !allowed() {
                 tracing::warn!(
                     "no Screen Recording permission; augment tiers stay hidden until Riftlight \
                      gets it and restarts"
                 );
                 return None;
             }
-            let language = CString::new(locale.replace('_', "-")).ok()?;
+            let language = CString::new(vision_language(locale)).ok()?;
             Some(Reader { language })
         }
 
-        /// The lines of text on each card, or `None` when no cards show.
-        pub fn titles(&self, centers: [f32; 3]) -> Option<[Vec<String>; 3]> {
+        /// The text on the cards in each frame that seems to show them.
+        pub fn titles(&self, centers: [f32; 3]) -> Vec<Titles> {
+            let size = CGDisplay::main().bounds().size;
+            frames(size.width as f32, size.height as f32)
+                .into_iter()
+                .filter_map(|frame| self.titles_in(frame, centers))
+                .collect()
+        }
+
+        fn titles_in(&self, frame: Frame, centers: [f32; 3]) -> Option<Titles> {
             let screen = CGDisplay::main();
             let bounds = screen.bounds();
             // Points per reference pixel.
-            let k = bounds.size.height / f64::from(REF_H);
+            let k = bounds.size.height * f64::from(frame.height) / f64::from(REF_H);
+            let top = bounds.origin.y + bounds.size.height * f64::from(frame.top);
             let (left, width) = Strip::span(centers);
-            let image = screen.image_for_rect(rect(
+            let Some(image) = screen.image_for_rect(rect(
                 bounds.origin.x + bounds.size.width / 2.0 + f64::from(left - REF_W / 2.0) * k,
-                bounds.origin.y + f64::from(STRIP.0) * k,
+                top + f64::from(STRIP.0) * k,
                 f64::from(width) * k,
                 f64::from(STRIP.1 - STRIP.0) * k,
-            ))?;
+            )) else {
+                tracing::debug!("macOS gave no copy of the screen");
+                return None;
+            };
             if image.bits_per_pixel() != 32 {
+                tracing::debug!(
+                    bits = image.bits_per_pixel(),
+                    "the copy of the screen has an unknown pixel format"
+                );
                 return None;
             }
             // Retina screens have more pixels than points.
@@ -715,10 +925,20 @@ pub(crate) mod screen {
                 stride: image.bytes_per_row(),
                 scale,
             };
+            let dark = dark_shares(&strip, centers);
+            tracing::trace!(
+                ?frame,
+                screen_width = bounds.size.width,
+                screen_height = bounds.size.height,
+                strip_width = image.width(),
+                strip_height = image.height(),
+                ?dark,
+                "looked for cards"
+            );
             if !cards_shown(&strip, centers) {
                 return None;
             }
-            Some(centers.map(|center| {
+            let lines = centers.map(|center| {
                 let card = rect(
                     f64::from((center - CARD_HALF - left) * scale),
                     0.0,
@@ -729,7 +949,12 @@ pub(crate) mod screen {
                     .cropped(card)
                     .map(|card| self.lines(&card))
                     .unwrap_or_default()
-            }))
+            });
+            Some(Titles {
+                frame,
+                dark: dark.into_iter().fold(1.0, f32::min),
+                lines,
+            })
         }
 
         /// The lines of text in a picture `width` pixels wide, with four
@@ -754,48 +979,64 @@ pub(crate) mod screen {
             self.lines(&image)
         }
 
+        /// The lines of text in `image`. Older macOS versions do not know
+        /// every language; English then still reads Latin letters.
         fn lines(&self, image: &CGImage) -> Vec<String> {
-            let image: *const CGImageRef = &**image;
-            // SAFETY: standard Vision calls. `image` outlives them, objects
-            // made with `new` or `alloc` are released, and every returned
-            // object is checked for nil by the loop bounds or `is_null`.
-            autoreleasepool(|| unsafe {
-                let language: *mut Object =
-                    msg_send![class!(NSString), stringWithUTF8String: self.language.as_ptr()];
-                let languages: *mut Object = msg_send![class!(NSArray), arrayWithObject: language];
-                let request: *mut Object = msg_send![class!(VNRecognizeTextRequest), new];
-                let _: () = msg_send![request, setRecognitionLanguages: languages];
-                let _: () = msg_send![request, setUsesLanguageCorrection: NO];
-                let options: *mut Object = msg_send![class!(NSDictionary), dictionary];
-                let handler: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
-                let handler: *mut Object = msg_send![
-                    handler,
-                    initWithCGImage: image.cast::<c_void>()
-                    options: options
-                ];
-                let requests: *mut Object = msg_send![class!(NSArray), arrayWithObject: request];
-                let error: *mut *mut Object = std::ptr::null_mut();
-                let done: BOOL = msg_send![handler, performRequests: requests error: error];
-                let mut lines = Vec::new();
-                if done != NO {
-                    let results: *mut Object = msg_send![request, results];
-                    let count: usize = msg_send![results, count];
-                    for i in 0..count {
-                        let found: *mut Object = msg_send![results, objectAtIndex: i];
-                        let best: *mut Object = msg_send![found, topCandidates: 1usize];
-                        let best: *mut Object = msg_send![best, firstObject];
-                        let text: *mut Object = msg_send![best, string];
-                        let text: *const c_char = msg_send![text, UTF8String];
-                        if !text.is_null() {
-                            lines.push(CStr::from_ptr(text).to_string_lossy().into_owned());
-                        }
+            recognize(image, &self.language)
+                .or_else(|| recognize(image, c"en-US"))
+                .unwrap_or_default()
+        }
+    }
+
+    /// The lines of text in `image`, or `None` when Vision fails, as it does
+    /// for a language it does not know.
+    fn recognize(image: &CGImage, language: &CStr) -> Option<Vec<String>> {
+        let image: *const CGImageRef = &**image;
+        // SAFETY: standard Vision calls. `image` outlives them, objects
+        // made with `new` or `alloc` are released, and every returned
+        // object is checked for nil by the loop bounds or `is_null`.
+        autoreleasepool(|| unsafe {
+            let language: *mut Object =
+                msg_send![class!(NSString), stringWithUTF8String: language.as_ptr()];
+            let languages: *mut Object = msg_send![class!(NSArray), arrayWithObject: language];
+            let request: *mut Object = msg_send![class!(VNRecognizeTextRequest), new];
+            let _: () = msg_send![request, setRecognitionLanguages: languages];
+            let _: () = msg_send![request, setUsesLanguageCorrection: NO];
+            let options: *mut Object = msg_send![class!(NSDictionary), dictionary];
+            let handler: *mut Object = msg_send![class!(VNImageRequestHandler), alloc];
+            let handler: *mut Object = msg_send![
+                handler,
+                initWithCGImage: image.cast::<c_void>()
+                options: options
+            ];
+            let requests: *mut Object = msg_send![class!(NSArray), arrayWithObject: request];
+            let mut error: *mut Object = std::ptr::null_mut();
+            let error_out: *mut *mut Object = &mut error;
+            let done: BOOL = msg_send![handler, performRequests: requests error: error_out];
+            let mut lines = Vec::new();
+            if done == NO {
+                let text: *mut Object = msg_send![error, localizedDescription];
+                let text: *const c_char = msg_send![text, UTF8String];
+                let error = (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy());
+                tracing::debug!(?language, ?error, "text recognition failed");
+            } else {
+                let results: *mut Object = msg_send![request, results];
+                let count: usize = msg_send![results, count];
+                for i in 0..count {
+                    let found: *mut Object = msg_send![results, objectAtIndex: i];
+                    let best: *mut Object = msg_send![found, topCandidates: 1usize];
+                    let best: *mut Object = msg_send![best, firstObject];
+                    let text: *mut Object = msg_send![best, string];
+                    let text: *const c_char = msg_send![text, UTF8String];
+                    if !text.is_null() {
+                        lines.push(CStr::from_ptr(text).to_string_lossy().into_owned());
                     }
                 }
-                let _: () = msg_send![handler, release];
-                let _: () = msg_send![request, release];
-                lines
-            })
-        }
+            }
+            let _: () = msg_send![handler, release];
+            let _: () = msg_send![request, release];
+            (done != NO).then_some(lines)
+        })
     }
 
     /// True when Riftlight has the Screen Recording permission. Does not
@@ -804,16 +1045,23 @@ pub(crate) mod screen {
         ScreenCaptureAccess.preflight()
     }
 
-    /// Copies `area` from the main screen. Retina screens give more pixels
+    /// Asks for the Screen Recording permission and returns whether
+    /// Riftlight has it. macOS shows its question only the first time.
+    pub fn request() -> bool {
+        ScreenCaptureAccess.request()
+    }
+
+    /// Copies `area` of `frame` from the main screen. Retina screens give more pixels
     /// than points, so `_zoom` is not needed.
-    pub fn copy(area: Area, _zoom: i32) -> Option<Strip> {
+    pub fn copy(area: Area, frame: Frame, _zoom: i32) -> Option<Strip> {
         let screen = CGDisplay::main();
         let bounds = screen.bounds();
         // Points per reference pixel.
-        let k = (bounds.size.height / f64::from(REF_H)) as f32;
+        let height = bounds.size.height as f32;
+        let k = height * frame.height / REF_H;
         let image = screen.image_for_rect(rect(
             bounds.origin.x + f64::from(area.left(bounds.size.width as f32, k)),
-            bounds.origin.y + f64::from(area.y * k),
+            bounds.origin.y + f64::from(height * frame.top + area.y * k),
             f64::from(area.w * k),
             f64::from(area.h * k),
         ))?;
@@ -831,7 +1079,7 @@ pub(crate) mod screen {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) mod screen {
-    use super::{Area, Strip};
+    use super::{Area, Frame, Strip, Titles};
 
     /// League does not run here, so nothing is read.
     pub struct Reader;
@@ -841,8 +1089,8 @@ pub(crate) mod screen {
             None
         }
 
-        pub fn titles(&self, _centers: [f32; 3]) -> Option<[Vec<String>; 3]> {
-            None
+        pub fn titles(&self, _centers: [f32; 3]) -> Vec<Titles> {
+            Vec::new()
         }
 
         pub fn text(&self, _bgrx: Vec<u8>, _width: usize) -> Vec<String> {
@@ -854,7 +1102,11 @@ pub(crate) mod screen {
         false
     }
 
-    pub fn copy(_area: Area, _zoom: i32) -> Option<Strip> {
+    pub fn request() -> bool {
+        false
+    }
+
+    pub fn copy(_area: Area, _frame: Frame, _zoom: i32) -> Option<Strip> {
         None
     }
 }
@@ -911,6 +1163,82 @@ mod tests {
         assert!(items(["Warmog's Armor", "Goliath", "Goredrinker"]));
         assert!(!items(["Goliath", "Dual Wield", "Twilight's Edge"]));
         assert!(!items(["", "", ""]));
+    }
+
+    #[test]
+    fn taller_screens_have_more_frames() {
+        // 16:9 and wider.
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (3440.0, 1440.0)] {
+            assert_eq!(frames(w, h), [Frame::FULL], "{w}x{h}");
+        }
+        let px = |h: f32, f: &Frame| ((f.top * h).round(), (f.height * h).round());
+        // 16:10: the whole screen, or 16:9 in the middle.
+        let found = frames(1440.0, 900.0);
+        assert_eq!(found.len(), 2);
+        assert_eq!(px(900.0, &found[1]), (45.0, 810.0));
+        // 14 inch MacBook: 16:10 below a notch of 37 points.
+        let found: Vec<_> = frames(1512.0, 982.0).iter().map(|f| px(982.0, f)).collect();
+        assert_eq!(
+            found,
+            [(0.0, 982.0), (66.0, 851.0), (37.0, 945.0), (84.0, 851.0)]
+        );
+        // 4:3 has no notch.
+        assert_eq!(frames(1600.0, 1200.0).len(), 2);
+    }
+
+    #[test]
+    fn a_frame_moves_the_boxes_with_the_cards() {
+        let px = gpui::px;
+        let screen = Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(1440.0), px(900.0)),
+        };
+        assert_eq!(Frame::FULL.on(screen), screen);
+        let on = frames(1440.0, 900.0)[1].on(screen);
+        assert!((f32::from(on.origin.y) - 45.0).abs() < 0.01);
+        assert!((f32::from(on.size.height) - 810.0).abs() < 0.01);
+        assert_eq!(on.size.width, screen.size.width);
+    }
+
+    #[test]
+    fn the_best_frame_wins_and_stays() {
+        let [full, fit] = frames(1440.0, 900.0)[..] else {
+            panic!("16:10 has two frames");
+        };
+        let offers = |known: usize, frame| Offers {
+            items: false,
+            cards: std::array::from_fn(|i| {
+                (i < known).then_some(Offer {
+                    tier: 1,
+                    pick_rate: None,
+                    all_champions: false,
+                })
+            }),
+            frame,
+        };
+        let best = |a, b, current| best_fit(vec![a, b], current).map(|o| o.frame);
+        let (a, b) = ((offers(3, full), 0.8), (offers(3, fit), 0.9));
+        assert_eq!(best(a, b, None), Some(fit));
+        assert_eq!(best(a, b, Some(full)), Some(full));
+        assert_eq!(best((a.0, 0.9), b, None), Some(full));
+        // More known cards count more than the current frame.
+        assert_eq!(best((offers(1, full), 1.0), b, Some(full)), Some(fit));
+        assert_eq!(best_fit(Vec::new(), Some(full)), None);
+    }
+
+    #[test]
+    fn vision_gets_language_names_it_knows() {
+        for (locale, name) in [
+            ("en_US", "en-US"),
+            ("en_GB", "en-US"),
+            ("es_MX", "es-ES"),
+            ("de_DE", "de-DE"),
+            ("zh_CN", "zh-Hans"),
+            ("zh_MY", "zh-Hans"),
+            ("zh_TW", "zh-Hant"),
+        ] {
+            assert_eq!(vision_language(locale), name);
+        }
     }
 
     #[test]
