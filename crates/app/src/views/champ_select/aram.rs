@@ -103,22 +103,28 @@ impl StripLook<'_> {
         };
         div()
             .relative()
-            .flex()
             .flex_none()
-            .items_center()
-            .justify_center()
             .size(STRIP_SLOT)
-            .rounded(px(6.))
-            .border_2()
-            .border_color(theme::alpha(frame, 0.85))
-            .bg(theme::alpha(theme::SHADE10, 0.6))
-            .child(portrait)
+            // gpui paints a border after the children, so the frame is its
+            // own element and the label comes after it.
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size_full()
+                    .rounded(px(6.))
+                    .border_2()
+                    .border_color(theme::alpha(frame, 0.85))
+                    .bg(theme::alpha(theme::SHADE10, 0.6))
+                    .child(portrait),
+            )
             .children(label.map(|label| {
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(if self.rates { px(-6.) } else { px(-15.) })
+                    .bottom(if self.rates { px(-4.) } else { px(-13.) })
                     .flex()
                     .justify_center()
                     .child(label)
