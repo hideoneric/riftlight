@@ -269,6 +269,12 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 - CSM reads the creep score from the game's HUD (`cs_reader.rs`), at a place
   measured on 16:9 screenshots. It has not been checked in a live game, and
   the macOS code has never run.
+- The ultimate timers read the orbs over the ally portraits
+  (`ult_reader.rs`). Place and colors are measured on one 1440p screenshot.
+  Not checked in a live game: how the orb looks without mana or before level
+  6, whether a dead ally's sweep is the ultimate or the respawn, and the order
+  of the portraits (only the rough time depends on it). The macOS code has
+  never run.
 - The item difference follows the scoreboard (`scoreboard.rs`). The place of
   the scoreboard, and of the line that shows it is open, is measured at one
   HUD scale. Not yet checked in a live game, and the macOS code has never
@@ -295,7 +301,7 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
 - Missing content includes the Previous Build group, analysis percentiles,
   the Arena God Challenge for looked-up players, ability videos, article
   video thumbnails and the changelog unread dot. The news feed has no
-  guides. The ultimate widget shows ranks only.
+  guides.
 - The ARAM Mayhem section buttons filter the page. They do not stay pinned
   or follow the scroll. Article contents lists do not jump to headings.
 
@@ -329,9 +335,9 @@ compared the demo against 130 reference screenshots. Demo fixtures live in
   undocumented and may change. The client uses `Riftlight/<version>` as its
   user agent and caches build responses in memory for two hours. Keep
   Blitz.gg data out of the repo.
-- Riftlight never reads game memory. Enemy summoner spell cooldowns, teammate
-  ult timers and automatic camp detection are out of scope. Camp timers are
-  manual.
+- Riftlight never reads game memory. Enemy summoner spell cooldowns and
+  automatic camp detection are out of scope. Camp timers are manual. Teammate
+  ult timers come from the screen.
 - Rune pages are overwritten in place and never deleted.
 - The [xattr patch](vendor/xattr/PATCHED.md) fixes the Linux build with
   current `libc`. The [gpui patch](vendor/gpui/PATCHED.md) lets the Windows

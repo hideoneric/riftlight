@@ -52,8 +52,9 @@ when present.
 
 Blitz shows some things that Riftlight deliberately leaves out, because the
 only way to get the data is reading game memory: enemy summoner spell
-cooldowns detected automatically, teammate ultimate cooldowns, and jungle camp
-kill detection. Camp timers are manual (click to start).
+cooldowns detected automatically, and jungle camp kill detection. Camp timers
+are manual (click to start). Teammate ultimate cooldowns are read from the
+orbs on the screen instead (`ult_reader.rs`).
 
 ## Workspace layout
 
@@ -457,7 +458,7 @@ every caller and this document.
   | `locale` | "en_US" | Data Dragon locale |
   | `overlay.enabled` | false | Show the in-game overlay windows |
   | `overlay.objective_timers` / `.camp_timers` | true / true | Objective notifications and minimap timers (the timer panel and the objective alert) |
-  | `overlay.ultimate_timers` | true | Ally ultimate ranks (cooldowns need game memory) |
+  | `overlay.ultimate_timers` | true | Seconds left on the allies' ultimates, read from the screen |
   | `overlay.arena_items` | true | Tier boxes under Arena item offers |
   | `overlay.ui_scale_pct` | 100 | Overlay size, 50 to 200 |
   | `overlay.bg_transparency_pct` | 30 | Panel background transparency |
@@ -794,9 +795,9 @@ every caller and this document.
   per widget, placed like the reference screenshots: loading screen,
   benchmark box and its settings panel, objective alert, item difference
   per scoreboard row and of the whole teams, skill order, trinket reminder,
-  ultimate ranks, ARAM relic timers, augment and Arena item offer tiers,
+  ultimate timers, ARAM relic timers, augment and Arena item offer tiers,
   and the objective and camp timer panel.
-  The ultimate ranks and relic timers follow the minimap's size and corner
+  The ultimate timers and relic timers follow the minimap's size and corner
   (`EngineEvent::Hud`). The item differences lie on League's scoreboard and
   the loading screen cards on League's own cards (blue team on top, players
   in `LiveRoster` order), at any UI scale. The overlays use the primary

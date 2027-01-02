@@ -18,6 +18,7 @@ use rl_engine::{
 
 use super::{ME_PUUID, MY_TEAM, NAMES, THEIR_TEAM};
 use crate::offer_reader::{Frame, Offer, Offers};
+use crate::ult_reader::UltTimer;
 
 /// The demo game mode from `RIFTLIGHT_PAGE`.
 pub fn mode() -> LiveMode {
@@ -54,6 +55,13 @@ pub fn scene_time() -> Option<f64> {
 /// True for the scene that stands for an open scoreboard.
 pub fn scoreboard_open() -> bool {
     scene().is_some_and(|scene| scene == "item_difference")
+}
+
+/// Ultimates for the overlay scenes: one just cast, two on cooldown and one
+/// ready.
+pub fn ultimates() -> [Option<UltTimer>; 4] {
+    let timer = |seconds, rough| Some(UltTimer { seconds, rough });
+    [timer(118, true), timer(42, false), None, timer(7, false)]
 }
 
 /// Adjusts the demo game for the mode and scene: the map, whether the

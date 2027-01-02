@@ -40,6 +40,7 @@ mod scoreboard;
 mod sized_image;
 mod state;
 mod theme;
+mod ult_reader;
 mod views;
 mod window_image;
 
@@ -174,6 +175,7 @@ fn run(
         if demo_mode {
             state.overlay_ui.offers = demo::live_game::offers();
             state.overlay_ui.scoreboard_open = demo::live_game::scoreboard_open();
+            state.overlay_ui.ultimates = demo::live_game::ultimates();
         }
         if demo_mode && !matches!(start_page, Some(StartPage::LookedUp(_))) {
             state.lookup_summoner(&demo::lookup_riot_id(), cx);
@@ -191,6 +193,7 @@ fn run(
         offer_reader::watch(&state, cx);
         cs_reader::watch(&state, cx);
         scoreboard::watch(&state, cx);
+        ult_reader::watch(&state, cx);
     }
 
     // Stop the engine thread when the app quits. `shutdown` joins it, which
