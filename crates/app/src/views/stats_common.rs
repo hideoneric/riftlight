@@ -607,15 +607,19 @@ fn shield(grade: TierGrade, width: f32, thick_outline: bool) -> Div {
         .child(layer(outline_path, theme::SHADE9))
         .child(layer(fill, color))
         .child(
+            // The layout rounds boxes to whole pixels. The letter's box has
+            // the left edge and width of the layers, so it rounds like them,
+            // and the text is centered when painted, which is not rounded.
             div()
                 .absolute()
-                .left_0()
+                .left(px(-outline * k))
                 .top_0()
-                .w(px(width))
+                .w(px(view_w * k))
                 .h(px(width * 0.932))
                 .flex()
-                .items_center()
+                .flex_col()
                 .justify_center()
+                .text_center()
                 .text_size(px(width * 0.72))
                 .font_weight(theme::BOLD)
                 .text_color(theme::SHADE9)
