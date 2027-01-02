@@ -17,7 +17,7 @@ use rl_engine::{
 };
 
 use super::{ME_PUUID, MY_TEAM, NAMES, THEIR_TEAM};
-use crate::offer_reader::{Offer, Offers};
+use crate::offer_reader::{Frame, Offer, Offers};
 
 /// The demo game mode from `RIFTLIGHT_PAGE`.
 pub fn mode() -> LiveMode {
@@ -539,6 +539,7 @@ pub fn offers() -> Option<Offers> {
                 all_champions,
             })
         }),
+        frame: Frame::FULL,
     })
 }
 

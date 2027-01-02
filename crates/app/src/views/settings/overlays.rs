@@ -19,9 +19,10 @@ use gpui::{
 use rl_engine::Settings;
 use rl_engine::settings::{BenchmarkDivision, DisplayMode, OverlaySize, SkillOrderMode};
 
-use super::{Menu, SettingsPage, group};
+use super::{Menu, SettingsPage, group, row, soft_button};
 use crate::assets::icons;
 use crate::components::{champion_icon, icon, item_icon, toggle};
+use crate::offer_reader;
 use crate::state::AppState;
 use crate::theme;
 use crate::views::{Modal, OverlayKind, SettingsTab};
@@ -172,16 +173,27 @@ impl SettingsPage {
         // all on or off. It is also in the App tab and the nav row, but a
         // player who sets up overlays here must see it, or every card reads
         // "Enabled" while nothing shows in game.
-        let master = group(vec![self.toggle_row(
+        let mut rows = vec![self.toggle_row(
             "settings-overlays-master",
             "Enable overlays",
             "Show the overlays below over League of Legends while you are in a game. Run \
              the game in Borderless or Windowed mode: nothing can draw over Fullscreen.",
             settings.overlay.enabled,
             |s, on| s.overlay.enabled = on,
-        )]);
+        )];
+        if offer_reader::permission_missing() {
+            rows.push(row(
+                "Screen Recording permission",
+                "Riftlight reads augment names, Arena items and your exact CS from the screen. \
+                 Allow it in System Settings, then restart Riftlight. If Riftlight is already \
+                 on in that list, remove it with the minus button and add it again: macOS \
+                 forgets the permission after an update.",
+                soft_button("settings-screen-recording", "Open System Settings")
+                    .on_click(|_, _, cx| offer_reader::open_permission_settings(cx)),
+            ));
+        }
         vec![
-            master.into_any_element(),
+            group(rows).into_any_element(),
             div()
                 .flex()
                 .flex_wrap()

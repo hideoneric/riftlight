@@ -68,7 +68,8 @@ Settings under **Apps** leaves your settings and cache on disk.
 
 On macOS the update replaces the app bundle where it is, or reopens the
 old one if that fails. A new build has a new signature, so Keychain may
-ask again before sharing your Riot API key.
+ask again before sharing your Riot API key, and the Screen Recording
+permission must be given again (see the notes on overlays below).
 
 </details>
 
@@ -173,8 +174,11 @@ Choose **Return to game** on another page to get back to the roster.
   Arena builds are for reference only.
 - When ARAM Mayhem or Arena offers you three augments or items, Riftlight
   reads their names from the screen and shows their tiers under the cards.
-  Windows needs the language pack of your game's language. macOS asks for
-  the Screen Recording permission.
+  Windows needs the language pack of your game's language. macOS needs the
+  Screen Recording permission: allow Riftlight in **System Settings**,
+  **Privacy & Security**, and restart it. After an update, remove Riftlight
+  from that list and add it again, because macOS ties the permission to the
+  old build.
 - The CSM benchmark reads your creep score from the top right corner of the
   screen, because the game's API counts it in tens. On macOS it does so only
   when Riftlight has the Screen Recording permission.

@@ -34,7 +34,7 @@ use image::imageops::{self, FilterType};
 use image::{GrayImage, Luma};
 use rl_engine::live_client::models::AllGameData;
 
-use crate::offer_reader::{Area, Strip, screen};
+use crate::offer_reader::{Area, Frame, Strip, screen};
 use crate::state::{AppState, LiveUpdated};
 use crate::views::overlay_widgets::{HAnchor, Widget, me, visible};
 
@@ -240,7 +240,7 @@ fn run(state: Entity<AppState>, reading: Rc<Cell<bool>>, cx: &mut App) {
         loop {
             let reader = Arc::clone(&reader);
             let seen = background
-                .spawn(async move { read(&reader, &screen::copy(AREA, 1)?) })
+                .spawn(async move { read(&reader, &screen::copy(AREA, Frame::FULL, 1)?) })
                 .await;
             let Some(state) = weak.upgrade() else {
                 return;

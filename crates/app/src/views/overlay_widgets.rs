@@ -2697,6 +2697,7 @@ mod tests {
         let mut offers = Offers {
             items: false,
             cards: [None, Some(offer), None],
+            frame: crate::offer_reader::Frame::FULL,
         };
         state.overlay_ui.offers = Some(offers);
         assert_eq!(visible(&state), [Widget::Augments]);
