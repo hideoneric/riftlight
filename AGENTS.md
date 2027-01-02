@@ -69,6 +69,7 @@ crates/app/             riftlight: gpui binary
   src/game_focus.rs     hides the overlays while the game is not in front
   src/offer_reader.rs   reads the offered augments and items from the screen
   src/cs_reader.rs      reads the player's creep score from the screen
+  src/ult_reader.rs     reads the allies' ultimate cooldowns from the screen
   src/scoreboard.rs     knows when League's scoreboard is open
   src/sized_image.rs    images decoded at the size they are drawn
   src/window_image.rs   copies a part of the app's window for the Share button
@@ -115,8 +116,8 @@ Tests live in `crates/<name>/tests/`, fixtures in `tests/fixtures/`.
   read `AppState` in `render` and send commands. Never call `block_on`, never
   use tokio, and never do I/O in the UI. The only UI timer is the one-second
   ticker in `AppState`, apart from the loops that run during a game:
-  `offer_reader.rs`, `cs_reader.rs`, `scoreboard.rs`, `overlay/mouse.rs`, and
-  on macOS `game_focus.rs`.
+  `offer_reader.rs`, `cs_reader.rs`, `ult_reader.rs`, `scoreboard.rs`,
+  `overlay/mouse.rs`, and on macOS `game_focus.rs`.
 - Demo mode replaces the engine with `demo::start_backend`, which speaks the
   same channels.
 

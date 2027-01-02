@@ -1156,7 +1156,7 @@ scoreboard, so the UI scale does not apply to them either.
 | Item difference of the teams | 974, 226, 52 x 47, no UI scale | with the rows |
 | Skill order | 842, 970, 174 x 18 | while a skill point is unspent |
 | Trinket reminder | 1219, 1017, 24 x 18 | level 9+ with a Stealth Ward |
-| Ultimate ranks | 1650, 640, 340 x 26, follows the minimap | Summoner's Rift and ARAM, unless the portraits are on the left |
+| Ultimate timers | 1650, 610, 340 x 18, follows the minimap | Summoner's Rift and ARAM, while an ally's ultimate is on cooldown, unless the portraits are on the left |
 | ARAM relic timers | 1730, 880, 180 x 135, follows the minimap | ARAM, before 2:30 |
 | Augments / Arena items | 540, 682, 920 x 68 (Mayhem 548, 695, 904 x 67) | while cards with known tiers are on screen |
 | Timer panel | 24, 180, 300 x 515 px, not scaled; 323 px high with only the camps, 234 px with only the objectives | Summoner's Rift |
@@ -1247,7 +1247,9 @@ value centered.
   button of the next ability. The reference also frames the button in gold;
   Riftlight leaves the button uncovered so it stays clickable.
 - Trinket reminder: the same chevron over the trinket slot.
-- Ultimate ranks: "R1" to "R3" pills over the four ally portraits.
+- Ultimate timers: a pill with the seconds left above the orb of each ally
+  whose ultimate is on cooldown, "~118" while the time is rough. Nothing over
+  a ready one.
 - ARAM relic timers: four m:ss countdowns at the relic spots on the minimap,
   white with a black edge and no box.
 - Augments and Arena items: a box under each of the three offers with the
@@ -1307,8 +1309,7 @@ See "Benchmark box and settings" under "In-game overlays".
 
 ### Ultimate timers, skill order, trinket reminder, augments
 
-These are in-game overlay widgets now (see "In-game overlays"). Ultimate
-cooldowns need game memory, so Riftlight shows ultimate ranks instead.
+These are in-game overlay widgets now (see "In-game overlays").
 
 ## Settings dialog
 

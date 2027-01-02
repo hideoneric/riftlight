@@ -122,8 +122,7 @@ pub struct OverlaySettings {
     pub objective_timers: bool,
     /// Manual camp timers in the timer panel.
     pub camp_timers: bool,
-    /// Ultimate rank of allies, from their levels (cooldowns are not
-    /// available without reading game memory).
+    /// Seconds left on the allies' ultimates, read from the screen.
     pub ultimate_timers: bool,
     /// Arena item tier list.
     pub arena_items: bool,

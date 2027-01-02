@@ -37,11 +37,12 @@ use rl_engine::{HudSettings, LiveMode, LiveRoster, RosterPlayer};
 use crate::assets::icons;
 use crate::components::{rank_crest, tabular, truncate_chars};
 use crate::cs_reader::creep_score;
-use crate::offer_reader::Offers;
+use crate::offer_reader::{Area, Offers};
 use crate::overlay::mouse;
 use crate::sized_image::sized_img;
 use crate::state::{AppState, LiveUpdated};
 use crate::theme;
+use crate::ult_reader::UltTimer;
 use crate::views::live_game::{party_label, roman, tier_letter};
 use crate::views::overlay::panel_height;
 
@@ -119,7 +120,7 @@ pub enum Widget {
     SkillOrder,
     /// Chevron over the trinket slot: swap to Oracle Lens.
     Trinket,
-    /// Ultimate rank of allies over their HUD portraits.
+    /// Seconds left on the allies' ultimates, over their HUD portraits.
     Ultimates,
     /// Health relic spawn timers on the ARAM minimap.
     Relics,
@@ -256,7 +257,8 @@ impl Widget {
             Widget::Trinket => place(1219.0, 1017.0, 24.0, 18.0, Center, true),
             Widget::Ultimates => Place {
                 minimap: true,
-                ..place(1650.0, 640.0, 340.0, 26.0, Right, true)
+                // Ends above the orbs' rings, which start at 629.5.
+                ..place(ULTIMATES_X, 610.0, 340.0, 18.0, Right, true)
             },
             Widget::Relics => Place {
                 minimap: true,
@@ -328,6 +330,27 @@ pub fn screen_bounds(
     )
 }
 
+/// The part of the reference screen to copy for a box that is measured at
+/// the reference minimap size, as [`screen_bounds`] places a
+/// [`Place::minimap`] widget, and how much larger it is than measured.
+pub(crate) fn minimap_area(x: f32, y: f32, w: f32, h: f32, hud: HudSettings) -> (Area, f32) {
+    let ref_side = minimap_side(HudSettings::default().minimap_scale);
+    let scale = minimap_side(hud.minimap_scale) / ref_side;
+    let (x, anchor) = if hud.minimap_left {
+        ((x - (REF_W - ref_side)) * scale, HAnchor::Left)
+    } else {
+        (REF_W - (REF_W - x) * scale, HAnchor::Right)
+    };
+    let area = Area {
+        x,
+        y: REF_H - (REF_H - y) * scale,
+        w: w * scale,
+        h: h * scale,
+        anchor,
+    };
+    (area, scale)
+}
+
 // ---------------------------------------------------------------- visibility
 
 /// The local player's entry in the Live Client player list.
@@ -341,7 +364,11 @@ pub(crate) fn me(data: &AllGameData) -> Option<&Player> {
 
 /// Champion key of the local player in the running game.
 pub fn my_champion(state: &AppState) -> Option<i64> {
-    let player = me(&state.live_game.as_ref()?.data)?;
+    champion_key(state, me(&state.live_game.as_ref()?.data)?)
+}
+
+/// Champion key of a player in the running game.
+pub(crate) fn champion_key(state: &AppState, player: &Player) -> Option<i64> {
     // "game_character_displayname_MonkeyKing". The game and Data Dragon do
     // not agree on the capitals of every name.
     let id = player.raw_champion_name.rsplit('_').next()?;
@@ -430,9 +457,8 @@ pub fn visible(state: &AppState) -> Vec<Widget> {
                     && live.and_then(|l| me(&l.data)).is_some_and(needs_lens)
             }
             Widget::Ultimates => {
-                // With the portraits on the left edge, their places are not
-                // known.
-                (classic || aram) && o.ultimate_timers && !state.hud.team_frames_left
+                // `crate::ult_reader` reads the orbs on screen.
+                ultimates_on(state) && state.overlay_ui.ultimates.iter().any(Option::is_some)
             }
             Widget::Relics => {
                 aram && v.aram_health_timers && time < RELIC_SPAWNS[1] && live.is_some()
@@ -522,10 +548,7 @@ pub fn render(
             None => empty(),
         },
         Widget::Trinket => trinket_marker().into_any_element(),
-        Widget::Ultimates => match live {
-            Some(l) => ultimates(&l.data).into_any_element(),
-            None => empty(),
-        },
+        Widget::Ultimates => ultimates(&state.overlay_ui.ultimates).into_any_element(),
         Widget::Relics => match live {
             Some(l) => relics(l.data.game_data.game_time).into_any_element(),
             None => empty(),
@@ -1644,51 +1667,66 @@ fn trinket_marker() -> Div {
 
 // ---------------------------------------------------------------- ultimates
 
-/// Ultimate rank at a champion level (Live Client levels; the API has no
-/// ability ranks or cooldowns for other players).
-pub fn ult_rank(level: u32) -> u32 {
-    match level {
-        0..=5 => 0,
-        6..=10 => 1,
-        11..=15 => 2,
-        _ => 3,
-    }
+/// Middles of the four ally portraits above the minimap, from
+/// [`ULTIMATES_X`]. `crate::ult_reader` reads the orbs there.
+pub(crate) const PORTRAITS: [f32; 4] = [39.0, 127.0, 215.0, 303.0];
+/// Left edge of the ultimate timers on the reference screen.
+pub(crate) const ULTIMATES_X: f32 = 1650.0;
+
+/// The local player's teammates, one per portrait.
+pub(crate) fn allies(data: &AllGameData) -> Vec<&Player> {
+    let Some(me) = me(data) else {
+        return Vec::new();
+    };
+    data.all_players
+        .iter()
+        .filter(|p| p.team == me.team && p.riot_id != me.riot_id)
+        .take(PORTRAITS.len())
+        .collect()
 }
 
-fn ultimates(data: &AllGameData) -> Div {
-    const CENTERS: [f32; 4] = [39.0, 127.0, 215.0, 303.0];
-    let allies: Vec<&Player> = match me(data) {
-        Some(me) => data
-            .all_players
-            .iter()
-            .filter(|p| p.team == me.team && p.riot_id != me.riot_id)
-            .take(4)
-            .collect(),
-        None => Vec::new(),
-    };
+/// True while `crate::ult_reader` should read the allies' ultimates.
+pub(crate) fn ultimates_on(state: &AppState) -> bool {
+    let o = &state.settings.overlay;
+    let map = state
+        .live_game
+        .as_ref()
+        .map(|l| l.data.game_data.map_number);
+    o.enabled
+        && o.ultimate_timers
+        && !state.overlay_ui.game_in_background
+        && matches!(map, Some(11 | 12))
+        // With the portraits on the left edge, their places are not known.
+        && !state.hud.team_frames_left
+}
+
+/// Seconds left over the orbs of ultimates on cooldown, "~" before a rough
+/// time. Ready ones show nothing.
+fn ultimates(timers: &[Option<UltTimer>; 4]) -> Div {
     div()
         .size_full()
         .relative()
         .font_family(theme::FONT_FAMILY)
-        .children(allies.into_iter().zip(CENTERS).filter_map(|(p, x)| {
-            let rank = ult_rank(p.level);
-            (rank > 0).then(|| {
-                div()
+        .children(timers.iter().zip(PORTRAITS).filter_map(|(timer, x)| {
+            let timer = (*timer)?;
+            let about = if timer.rough { "~" } else { "" };
+            Some(
+                tabular(div())
                     .absolute()
-                    .top(u(5.0))
-                    .left(u(x - 14.0))
-                    .w(u(28.0))
-                    .h(u(16.0))
+                    .top_0()
+                    .left(u(x - 21.0))
+                    .w(u(42.0))
+                    .h_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded(u(8.0))
                     .bg(theme::alpha(theme::SHADE10, 0.75))
-                    .text_size(u(11.0))
+                    .text_size(u(13.0))
                     .font_weight(theme::BOLD)
                     .text_color(theme::SHADE0)
-                    .child(format!("R{rank}"))
-            })
+                    .child(format!("{about}{}", timer.seconds)),
+            )
         }))
 }
 
@@ -3288,11 +3326,56 @@ mod tests {
     }
 
     #[test]
-    fn ultimate_ranks() {
-        assert_eq!(ult_rank(5), 0);
-        assert_eq!(ult_rank(6), 1);
-        assert_eq!(ult_rank(11), 2);
-        assert_eq!(ult_rank(18), 3);
+    fn minimap_areas_match_the_widgets() {
+        let screen = Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: gpui::size(px(3440.0), px(1440.0)),
+        };
+        let place = Widget::Ultimates.place(&Settings::default(), LiveMode::Aram);
+        for minimap_left in [false, true] {
+            for minimap_scale in [0.0, 1.47, 2.25, 3.0] {
+                let hud = HudSettings {
+                    minimap_scale,
+                    minimap_left,
+                    team_frames_left: false,
+                };
+                let (bounds, _) = screen_bounds(place, screen, 1.5, hud);
+                let (area, _) = minimap_area(place.x, place.y, place.w, place.h, hud);
+                let k = 1440.0 / REF_H;
+                let left = match area.anchor {
+                    HAnchor::Left => area.x * k,
+                    _ => 3440.0 - (REF_W - area.x) * k,
+                };
+                assert!((f32::from(bounds.origin.x) - left).abs() <= 0.51);
+                assert!((f32::from(bounds.origin.y) - area.y * k).abs() <= 0.51);
+                assert!((f32::from(bounds.size.width) - area.w * k).abs() <= 0.51);
+            }
+        }
+    }
+
+    #[test]
+    fn ultimates_show_only_on_cooldown() {
+        let (sender, _receiver) = async_channel::unbounded();
+        let mut settings = Settings::default();
+        settings.overlay.enabled = true;
+        let mut state = AppState::new(settings, crate::state::Commands::new(sender), Vec::new());
+        let shows = |state: &AppState| visible(state).contains(&Widget::Ultimates);
+        for (map_number, has_timers) in [(11, true), (12, true), (30, false)] {
+            let mut data = AllGameData::default();
+            data.game_data.map_number = map_number;
+            state.live_game = Some(rl_engine::LiveGameSnapshot {
+                objectives: Vec::new(),
+                data: std::sync::Arc::new(data),
+                camps: Vec::new(),
+            });
+            state.overlay_ui.ultimates = [None; 4];
+            assert!(!shows(&state));
+            state.overlay_ui.ultimates[2] = Some(UltTimer {
+                seconds: 42,
+                rough: false,
+            });
+            assert_eq!(shows(&state), has_timers);
+        }
     }
 
     #[test]

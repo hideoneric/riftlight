@@ -104,7 +104,7 @@ the Windows demo checks and remaining live tests.
 | Benchmarking overlay and its settings panel | Built | Live Client Data API, creep score read from the screen, Data Dragon item costs, Blitz.gg postmatch averages | CSM, GPM, KP, KDA and LVL against the target tier, as numbers from the first second. The API rounds CS down to tens, so CSM uses the number in the game's HUD when it can be read. macOS needs the Screen Recording permission for that. Not yet checked in a live game. |
 | Item value difference | Built | Live Client Data API items, Data Dragon item costs, League's key bindings, the screen | One diamond per scoreboard row and one for the whole teams above the kill score. Compares item cost, since the API has no gold for other players. Shown while the scoreboard is open. A scoreboard opened with the toggle key is found on the screen, which on macOS needs the Screen Recording permission. Needs a check in a live game. |
 | Skill order and trinket reminders | Built | Live Client Data API, build of the current champion | The skill marker sits above the level-up button so the button stays clickable |
-| Ultimate timers | Partial | Live Client Data API levels | Shows ally ultimate ranks; cooldowns need game memory |
+| Ultimate timers | Partial | Ally ultimate orbs read from the screen, Data Dragon base cooldowns | Seconds left over each ally's orb, measured from the speed of its sweep. Right after a cast it shows the base cooldown with a "~". Not shown with the portraits on the left edge. macOS needs the Screen Recording permission. Needs a check in a live game. |
 | ARAM health relic timers | Partial | Game clock | First spawns only; pickups are not in the API |
 | Augment and Arena item offer overlays | Built | Card titles read from the screen, Blitz.gg tiers | Windows needs text recognition for the game's language. macOS needs the Screen Recording permission and is untested. |
 | Overlay windows | Partial | gpui pop-ups, Windows window flags and the macOS window level | Use Borderless or Windowed mode. Clicks go through to the game, except on controls and the settings panel. The Windows and macOS visibility and click fixes need a live retest. |
@@ -126,7 +126,7 @@ the Windows demo checks and remaining live tests.
 | Feature | Why |
 | --- | --- |
 | Automatic enemy summoner spell cooldowns | The game exposes them only in memory. Reading game memory breaks Riot's third-party rules |
-| Teammate and enemy ultimate timers | Same: memory only |
+| Enemy ultimate timers | Same: memory only. Teammates' orbs are on the screen |
 | Automatic jungle camp kill detection | Same: memory only. Camp timers are manual instead |
 | Anything that plays for you (auto-dodge, scripted inputs) | Gameplay automation breaks Riot's rules |
 | Clip recording and highlights | Screen recording, not League data; outside this project |
