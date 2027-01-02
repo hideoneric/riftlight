@@ -5,8 +5,8 @@
 //! options panel in place (route `SettingsTab::Overlay(kind)`); the panel's
 //! close button goes back to the list.
 //!
-//! Teammates' ultimate timers are left out: the game exposes other
-//! players' cooldowns only in memory (docs/FEATURES.md, out of scope).
+//! Teammates' ultimate timers have no card here. Their switch is in the
+//! in-game settings panel (`crate::views::overlay_widgets`).
 //!
 //! The previews are drawn with plain elements and Data Dragon icons, not
 //! screenshots, so they stay Riftlight's own.

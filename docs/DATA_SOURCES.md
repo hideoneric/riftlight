@@ -125,9 +125,9 @@ Crate `rl-live-client`.
   the last step of its recipe, so GPM and the item value difference take the full
   cost from Data Dragon's `gold.total`. The API has no ability
   cooldowns, no ability ranks of other players, no augment or item offers
-  and no relic pickups, so the ultimate overlay shows ranks from levels and
-  relic timers stop at the first spawn. The augment and Arena item offers
-  come from the screen instead (see "Screen").
+  and no relic pickups, so relic timers stop at the first spawn. The allies'
+  ultimate cooldowns and the augment and Arena item offers come from the
+  screen instead (see "Screen").
 - `creepScore` is rounded down to a multiple of ten. Riot does this on
   purpose, so that tools cannot follow the enemy jungler by CS
   (<https://github.com/RiotGames/developer-relations/issues/416>). The
@@ -159,6 +159,15 @@ the item difference is on, a press of the scoreboard's toggle key makes
 Riftlight copy a strip of 620x26 (on a 2000x1125 screen) around the line under
 the scoreboard's header, to see whether the scoreboard is open. The same
 rules hold: the pixels stay in memory.
+
+`crates/app/src/ult_reader.rs`. While a Summoner's Rift or Howling Abyss game
+is in front and the ultimate timers are on, Riftlight copies the strip of
+340x26 (on a 2000x1125 screen, following the minimap's size and corner) with
+the ultimate orbs over the four ally portraits twice a second. It measures how
+much of each orb is blue and how fast that changes. Until the speed is known,
+the timer uses the ultimate's base cooldown from Data Dragon. The same rules
+hold: the pixels stay in memory. On macOS it uses the Screen Recording
+permission when Riftlight has it and does not ask for it.
 
 ## Keyboard
 

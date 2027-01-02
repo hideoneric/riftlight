@@ -240,6 +240,9 @@ pub struct OverlayUi {
     /// The player's creep score as last read from the game's HUD (set by
     /// `crate::cs_reader`, which also decides when it still counts).
     pub creep_score: Option<u32>,
+    /// Time left on the allies' ultimates, by portrait (set by
+    /// `crate::ult_reader`). `None` for one that is ready or not known.
+    pub ultimates: [Option<crate::ult_reader::UltTimer>; 4],
     /// League's scoreboard is open (set by `crate::scoreboard`).
     pub scoreboard_open: bool,
 }
@@ -1404,13 +1407,9 @@ impl AppState {
         self.image(ImageKind::ChampionSplash, &format!("{id}_0.jpg"))
     }
 
-    /// Q, W, E, R and passive icons of a champion, by key. Requests the
-    /// champion's Data Dragon detail the first time; `None` until it
-    /// arrives.
-    pub fn ability_icons(
-        &self,
-        champion_id: i64,
-    ) -> Option<crate::views::build_widget::AbilityIcons> {
+    /// Data Dragon detail of a champion, by key. Requests it the first
+    /// time; `None` until it arrives.
+    fn champion_detail(&self, champion_id: i64) -> Option<&ChampionDetail> {
         let Some(detail) = self.champion_details.get(&champion_id) else {
             if self.static_data.is_some() && self.requested_details.borrow_mut().insert(champion_id)
             {
@@ -1418,7 +1417,31 @@ impl AppState {
             }
             return None;
         };
-        let detail = detail.as_ref()?;
+        detail.as_deref()
+    }
+
+    /// Base cooldown of a champion's ultimate at a champion level, in
+    /// seconds, for the usual ranks at levels 6, 11 and 16. `None` before
+    /// level 6 and until the champion's detail arrives.
+    pub fn ultimate_cooldown(&self, champion_id: i64, level: u32) -> Option<f64> {
+        let cooldowns = &self.champion_detail(champion_id)?.spells.get(3)?.cooldown;
+        let rank = match level {
+            0..=5 => return None,
+            6..=10 => 0,
+            11..=15 => 1,
+            _ => 2,
+        };
+        cooldowns.get(rank).or(cooldowns.last()).copied()
+    }
+
+    /// Q, W, E, R and passive icons of a champion, by key. Requests the
+    /// champion's Data Dragon detail the first time; `None` until it
+    /// arrives.
+    pub fn ability_icons(
+        &self,
+        champion_id: i64,
+    ) -> Option<crate::views::build_widget::AbilityIcons> {
+        let detail = self.champion_detail(champion_id)?;
         let icon = |i: usize| {
             detail
                 .spells
@@ -1475,8 +1498,8 @@ impl EventEmitter<CrawlerUpdated> for AppState {}
 
 /// Emitted by [`AppState`] instead of a notify when only `live_game`
 /// (see [`AppState::apply`]), the creep score read from the screen
-/// (`crate::cs_reader`) or the scoreboard (`crate::scoreboard`) changed. The
-/// overlay views subscribe to it.
+/// (`crate::cs_reader`), the allies' ultimates (`crate::ult_reader`) or the
+/// scoreboard (`crate::scoreboard`) changed. The overlay views subscribe to it.
 #[derive(Debug, Clone, Copy)]
 pub struct LiveUpdated;
 
